@@ -8,7 +8,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J00 smoke test | `job/00-smoke` | 5d6f7df2 | 2026-10-12 | merged | pass, 1 round |
 | J01 skeleton | `job/01-skeleton` | 7da7e797 | 2026-10-12 | merged | pass, 2 rounds (log not O_APPEND) |
 | J02 PNG optimiser + watcher | `job/02-png` | 011ba217 | 2026-10-12 | merged | pass, 2 rounds (8 robustness fixes) |
-| J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | running | |
+| J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | merged | pass, 2 rounds (card memory leak) — user check pending |
 
 <!-- Entry template, add below for each job:
 
@@ -71,4 +71,23 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Side effects none; fixtures unchanged; general pasteboard changeCount unchanged during the test run (332; later
   336 — not Cloppy: every run with pasteboard code used a test pasteboard; likely the user copying / Clop).
 - Merged: `d228986` on 2026-10-12
+
+## J03 — result cards
+- Brief: `ResultCards` (§5.4) for folder-PNG results and errors: non-activating NSPanels + SwiftUI, bottom-right
+  stack (16 pt margins, 340 pt wide, 8 pt gaps, newest at bottom, max 5), 8 s auto-hide paused on hover,
+  Restore original / Show in Finder / Copy / Close, thumbnail drag-out, `sharingType = .none` unless
+  `--show-in-screenshots`; debug channel `--debug-commands` (distributed notification `com.lez.cloppy.debug`:
+  dump / snapshot / action / hover / drag) because screenshots don't work from the Paseo session. Also errno
+  text in xattr errors.
+- Worker: pi/zai/glm-5.3 (max), agent 87ea65dd, worktree `~/Customization/cloppy-worktrees/job-03-cards`
+- Rounds: 2. Follow-up: closed cards were never freed (Card ↔ hosting view ↔ CardView retain cycle, full-size
+  decoded thumbnail each). Supervisor measurement (`/tmp/cloppy-qc/J03/leak.sh`, 30 results): footprint
+  8.3 → 67.5 MB (5 cards) → 284.7 MB (30 results, all hidden). After the fix (weak model→card link, ImageIO
+  thumbnails at 64 pt × scale): 8.5 → 19.5 → 20.5 MB.
+- QC: build ok, no warnings; `tests/J03.sh` 57/57 (round 1), 61/61 (round 2, incl. C16 memory and J02 54/54).
+  Snapshots checked visually: optimised (`146 KB → 40 KB (−73 %)`), Restored original (Restore greyed),
+  Already optimal (Restore greyed), error (`cannot set xattr …: Permission denied`, Close only) — layout clean,
+  thumbnails sharp. Side effects none; general pasteboard changeCount unchanged (336).
+- Not checkable here (no Screen Recording, no synthetic mouse): real hover pause, button clicks, thumbnail
+  drag-out, Show in Finder, on-screen look → user check at the Phase 2 gate (`/tmp/cloppy-qc/demo-cards.sh`).
 
