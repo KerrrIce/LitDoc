@@ -1,0 +1,134 @@
+// Launch arguments and the paths they control (PLAN.md §6).
+// Everything is optional; the defaults point at the user's real folders, so tests redirect
+// each path with a launch argument into a scratch folder instead (like dmg-watch's folder arg).
+
+import Foundation
+
+struct Config {
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+
+    let watch: String?           // nil = no folder watching (FolderWatcher arrives with job J02)
+    let optimizedDir: String     // never created at startup, only when first needed (job J05)
+    let cacheDir: String         // backups/ clipboard/ work/ are created at startup
+    let logFile: String
+    let showInScreenshots: Bool  // debug flag: let cards appear in screenshots (job J03)
+
+    private static let usage = [
+        "usage: Cloppy [--watch <folder>] [--optimized-dir <folder>] [--cache-dir <folder>]",
+        "              [--log <file>] [--show-in-screenshots] [--print-config] [--help]",
+        "",
+        "  --watch <folder>           folder to watch for new PNGs (default: none)",
+        "  --optimized-dir <folder>   where dropped PNGs are saved",
+        "                             (default: ~/Documents/OptimizedPics)",
+        "  --cache-dir <folder>       cache root with backups/, clipboard/ and work/ inside",
+        "                             (default: ~/Library/Caches/Cloppy)",
+        "  --log <file>               log file (default: ~/Library/Logs/cloppy.log)",
+        "  --show-in-screenshots      let result cards appear in screenshots (debug)",
+        "  --print-config             print the resolved settings and exit",
+        "  --help                     show this help and exit",
+    ].joined(separator: "\n")
+
+    // Parses argv (argv[0] skipped). Exits by itself for --help, --print-config and bad
+    // input, before anything is created or logged.
+    static func parse(_ args: [String]) -> Config {
+        var watch: String?
+        var optimizedDir: String?
+        var cacheDir: String?
+        var logFile: String?
+        var showInScreenshots = false
+        var printConfig = false
+
+        var i = 1
+        while i < args.count {
+            let arg = args[i]
+            switch arg {
+            case "--watch", "--optimized-dir", "--cache-dir", "--log":
+                guard i + 1 < args.count, !args[i + 1].hasPrefix("-") else {
+                    usageError("missing value for \(arg)")
+                }
+                let value = args[i + 1]
+                switch arg {
+                case "--watch": watch = resolveWatchFolder(value)
+                case "--optimized-dir": optimizedDir = expand(value)
+                case "--cache-dir": cacheDir = expand(value)
+                default: logFile = expand(value)
+                }
+                i += 2
+            case "--show-in-screenshots":
+                showInScreenshots = true
+                i += 1
+            case "--print-config":
+                printConfig = true
+                i += 1
+            case "--help":
+                print(usage)
+                exit(0)
+            default:
+                if arg.hasPrefix("-psn_") { i += 1; continue }  // old LaunchServices launch argument
+                usageError("unknown argument: \(arg)")
+            }
+        }
+
+        let config = Config(
+            watch: watch,
+            optimizedDir: optimizedDir ?? expand("~/Documents/OptimizedPics"),
+            cacheDir: cacheDir ?? expand("~/Library/Caches/Cloppy"),
+            logFile: logFile ?? expand("~/Library/Logs/cloppy.log"),
+            showInScreenshots: showInScreenshots
+        )
+        if printConfig {  // resolved settings only: nothing is created, nothing is logged
+            print("watch: \(watch ?? "none")")
+            print("optimizedDir: \(config.optimizedDir)")
+            print("cacheDir: \(config.cacheDir)")
+            print("logFile: \(config.logFile)")
+            print("showInScreenshots: \(showInScreenshots)")
+            exit(0)
+        }
+        return config
+    }
+
+    // Startup side effects (skipped entirely by --print-config): the cache subfolders and the
+    // log's parent folder. The optimized dir is deliberately NOT created here.
+    func prepareFilesystem() {
+        let fm = FileManager.default
+        for sub in ["backups", "clipboard", "work"] {
+            let dir = (cacheDir as NSString).appendingPathComponent(sub)
+            do { try fm.createDirectory(atPath: dir, withIntermediateDirectories: true) }
+            catch { creationError(dir) }
+        }
+        let logDir = (logFile as NSString).deletingLastPathComponent
+        do { try fm.createDirectory(atPath: logDir, withIntermediateDirectories: true) }
+        catch { creationError(logDir) }
+    }
+
+    // "~" and relative paths become absolute. No symlink resolution (that's resolveWatchFolder's
+    // job, via realpath).
+    private static func expand(_ path: String) -> String {
+        let tilde = (path as NSString).expandingTildeInPath
+        return URL(fileURLWithPath: tilde).standardizedFileURL.path
+    }
+
+    // realpath, not URL.resolvingSymlinksInPath: the latter maps /private/tmp back to /tmp,
+    // unlike FSEvents (dmg-watch.swift). The folder must exist.
+    private static func resolveWatchFolder(_ raw: String) -> String {
+        let path = expand(raw)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+              isDirectory.boolValue,
+              let resolved = realpath(path, nil) else {
+            FileHandle.standardError.write("Cloppy: --watch folder does not exist: \(raw)\n".data(using: .utf8)!)
+            exit(66)
+        }
+        return String(cString: resolved)
+    }
+
+    private static func usageError(_ problem: String) -> Never {
+        FileHandle.standardError.write("Cloppy: \(problem)\n\(usage)\n".data(using: .utf8)!)
+        exit(64)
+    }
+
+    private func creationError(_ dir: String) -> Never {
+        FileHandle.standardError.write("Cloppy: cannot create \(dir)\n".data(using: .utf8)!)
+        exit(73)
+    }
+}
