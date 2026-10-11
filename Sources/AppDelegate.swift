@@ -1,0 +1,37 @@
+// App lifecycle: the startup log line, and clean shutdown on SIGTERM/SIGINT.
+// The app itself is an accessory (no Dock icon); panels/cards arrive with later jobs.
+
+import AppKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let config: Config
+    private var signalSources: [DispatchSourceSignal] = []  // kept alive, or their handlers never fire
+
+    init(config: Config) {
+        self.config = config
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Log.write("started Cloppy \(Config.version) pid=\(ProcessInfo.processInfo.processIdentifier)"
+                  + " watch=\(config.watch ?? "none")"
+                  + " optimized=\(config.optimizedDir)"
+                  + " cache=\(config.cacheDir)"
+                  + " showInScreenshots=\(config.showInScreenshots)")
+    }
+
+    // DispatchSource handlers, not a raw C signal handler: the handler runs as ordinary Swift
+    // code on a queue, so it may log and call exit() safely.
+    func installSignalHandlers() {
+        for sig in [SIGTERM, SIGINT] {
+            signal(sig, SIG_IGN)  // hand the signal over to the dispatch source
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler {
+                Log.write("stopped (signal \(sig))")
+                exit(0)
+            }
+            source.resume()
+            signalSources.append(source)
+        }
+    }
+}
