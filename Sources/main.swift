@@ -21,6 +21,10 @@ if let source = config.optimiseCopy {
     case .failed(let message):
         FileHandle.standardError.write("Cloppy: \(message)\n".data(using: .utf8)!)
         exit(1)
+    case .retry:
+        // Unreachable in copy mode (no in-place write); the switch must still be exhaustive.
+        FileHandle.standardError.write("Cloppy: unexpected retry in copy mode\n".data(using: .utf8)!)
+        exit(1)
     }
 }
 

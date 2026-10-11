@@ -23,6 +23,12 @@ enum Xattr {
             return setxattr(path, name, base, buffer.count, 0, 0) == 0
         }
     }
+
+    // Best-effort removal; false just means it was not there (or is already gone).
+    @discardableResult
+    static func remove(_ name: String, path: String) -> Bool {
+        removexattr(path, name, 0) == 0
+    }
 }
 
 final class PNGOptimizer {
@@ -35,23 +41,26 @@ final class PNGOptimizer {
         case optimised(before: Int, after: Int, output: String)
         case alreadyOptimal(output: String, size: Int)
         case failed(String)
+        case retry   // in place only: the source changed while the tools ran — watcher re-queues it
     }
 
     static let tag = "com.lez.cloppy.optimised"   // xattr on files, type on the pasteboard
 
     private let config: Config
     private let queue = DispatchQueue(label: "com.lez.cloppy.optimiser")  // serial: one file at a time
+    private var retries: [String: Int] = [:]   // on queue: changed-during-optimisation rounds per path
 
     init(config: Config) {
         self.config = config
     }
 
     // Watcher entry (folder mode): enqueues on the serial queue; the completion fires once the
-    // file is fully done — any outcome, including errors — so the watcher may consider it again.
-    func optimise(path: String, mode: Mode, completion: (() -> Void)? = nil) {
+    // file is fully done — any outcome, including errors and retries — so the watcher can react
+    // (failure memory, re-queue) and only then consider the path free again.
+    func optimise(path: String, mode: Mode, completion: @escaping (Outcome) -> Void) {
         queue.async {
-            _ = self.run(sourcePath: path, mode: mode)
-            completion?()
+            let outcome = self.run(sourcePath: path, mode: mode)
+            completion(outcome)
         }
     }
 
@@ -63,6 +72,12 @@ final class PNGOptimizer {
     // MARK: - the pipeline (§5.1)
 
     private func run(sourcePath: String, mode: Mode) -> Outcome {
+        let outcome = pipeline(sourcePath: sourcePath, mode: mode)
+        if case .retry = outcome {} else { retries.removeValue(forKey: sourcePath) }  // fresh count next time
+        return outcome
+    }
+
+    private func pipeline(sourcePath: String, mode: Mode) -> Outcome {
         // A missing or non-executable tool is an error for this file only: log it, keep running,
         // leave the source untouched (PLAN.md §4). Checked per run so --tools-dir tests work.
         let pngquant = URL(fileURLWithPath: config.toolsDir).appendingPathComponent("pngquant")
@@ -78,6 +93,10 @@ final class PNGOptimizer {
               let before = (attributes[.size] as? NSNumber)?.intValue else {
             return fail(sourcePath, "cannot read file")
         }
+        // Snapshot for the changed-during-optimisation guard (in place mode): the tools take a
+        // moment, and if the file on disk is not exactly this one (same inode/size/mtime) when
+        // the result is about to be written, someone rewrote it meanwhile — write nothing then.
+        let sourceStamp = SourceStamp(attributes: attributes)
 
         // 1. Work copy: the tools never touch anything outside <cache>/work/.
         let workDir = URL(fileURLWithPath: config.cacheDir)
@@ -117,7 +136,9 @@ final class PNGOptimizer {
             // 4. Keep the result only when strictly smaller (§5.1 step 4).
             if data.count < before {
                 switch mode {
-                case .inPlace: return writeInPlace(sourcePath, data: data, before: before)
+                case .inPlace:
+                    guard unchanged(sourcePath, since: sourceStamp) else { return retryChanged(sourcePath) }
+                    return writeInPlace(sourcePath, data: data, before: before)
                 case .copy(let dir): return writeCopy(sourcePath, dir: dir, data: data, before: before, changed: true)
                 }
             }
@@ -125,7 +146,9 @@ final class PNGOptimizer {
             // still writes an unchanged copy so the target folder holds what was dropped.
             let original = fm.contents(atPath: sourcePath) ?? data
             switch mode {
-            case .inPlace: return tagInPlace(sourcePath, data: original)
+            case .inPlace:
+                guard unchanged(sourcePath, since: sourceStamp) else { return retryChanged(sourcePath) }
+                return tagInPlace(sourcePath, data: original)
             case .copy(let dir): return writeCopy(sourcePath, dir: dir, data: original, before: before, changed: false)
             }
         } catch {
@@ -138,6 +161,7 @@ final class PNGOptimizer {
     private func writeInPlace(_ path: String, data: Data, before: Int) -> Outcome {
         let fm = FileManager.default
         // Back up the original first (§5.2): no backup, no overwrite.
+        var backupPath = ""
         do {
             let backupDir = URL(fileURLWithPath: config.cacheDir).appendingPathComponent("backups")
             try fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
@@ -145,6 +169,7 @@ final class PNGOptimizer {
             let name = (((path as NSString).lastPathComponent as NSString).deletingPathExtension)
             let backup = backupDir.appendingPathComponent("\(stamp)-\(name).png")
             try fm.copyItem(at: URL(fileURLWithPath: path), to: backup)
+            backupPath = backup.path
         } catch {
             return fail(path, "cannot back up original: \(error)")
         }
@@ -156,16 +181,40 @@ final class PNGOptimizer {
         }
         do {
             let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
-            defer { try? handle.close() }
-            try handle.truncate(atOffset: 0)
-            try handle.write(contentsOf: data)
-            try handle.synchronize()
+            do {
+                try handle.truncate(atOffset: 0)
+                try handle.write(contentsOf: data)
+                try handle.synchronize()
+                try? handle.close()
+            } catch {
+                // A failed write must never leave a damaged screenshot: roll the backup's bytes
+                // back into the same inode and drop the tag again (it is not optimised now).
+                try? handle.close()
+                return fail(path, "cannot write in place: \(error); \(restore(path: path, from: backupPath))")
+            }
         } catch {
             return fail(path, "cannot write in place: \(error)")
         }
         Log.write("optimised \(path) \(before) -> \(data.count) bytes (\(percent(before, data.count))) [folder]")
         putOnPasteboard(path: path, data: data)
         return .optimised(before: before, after: data.count, output: path)
+    }
+
+    // Best-effort rollback after a failed in-place write; returns a short outcome for the log.
+    private func restore(path: String, from backup: String) -> String {
+        let fm = FileManager.default
+        guard let data = fm.contents(atPath: backup) else { return "restore failed: cannot read backup" }
+        do {
+            let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
+            defer { try? handle.close() }
+            try handle.truncate(atOffset: 0)
+            try handle.write(contentsOf: data)
+            try handle.synchronize()
+        } catch {
+            return "restore failed: \(error)"
+        }
+        Xattr.remove(PNGOptimizer.tag, path: path)
+        return "original restored from backup"
     }
 
     private func tagInPlace(_ path: String, data: Data) -> Outcome {
@@ -250,17 +299,17 @@ final class PNGOptimizer {
         process.executableURL = tool
         process.arguments = arguments
         let stderrPipe = Pipe()
-        let stdoutPipe = Pipe()
         process.standardError = stderrPipe
-        process.standardOutput = stdoutPipe
+        // stdout goes to the null device, not a pipe: nothing needs it, and a chatty tool would
+        // fill a pipe nobody drains until after waitUntilExit and deadlock.
+        process.standardOutput = FileHandle.nullDevice
         do {
             try process.run()
         } catch {
             return ToolRun(code: -1, stderr: " \(error)")
         }
-        // Read before waiting, so a chatty tool cannot fill the pipe and deadlock.
+        // Drain stderr before waiting, so the tool cannot block on a full error pipe either.
         let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-        _ = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         return ToolRun(code: process.terminationStatus,
                        stderr: String(data: stderrData, encoding: .utf8) ?? "")
@@ -281,6 +330,47 @@ final class PNGOptimizer {
         formatter.dateFormat = "yyyyMMdd'T'HHmmss.SSS"
         formatter.timeZone = TimeZone(identifier: "UTC")
         return formatter.string(from: Date()) + "-" + UUID().uuidString.prefix(6)
+    }
+
+    // MARK: - changed-during-optimisation guard
+
+    // In place mode, compared against a fresh stat right before any mutation of the source.
+    private struct SourceStamp {
+        let inode: UInt64
+        let size: Int
+        let modified: Date
+
+        init?(attributes: [FileAttributeKey: Any]) {
+            guard let inodeNumber = attributes[.systemFileNumber] as? NSNumber,
+                  let size = attributes[.size] as? NSNumber,
+                  let modified = attributes[.modificationDate] as? Date else { return nil }
+            self.inode = inodeNumber.uint64Value
+            self.size = size.intValue
+            self.modified = modified
+        }
+
+        func matches(_ other: SourceStamp) -> Bool {
+            inode == other.inode && size == other.size && modified == other.modified
+        }
+    }
+
+    private func unchanged(_ path: String, since stamp: SourceStamp?) -> Bool {
+        guard let stamp else { return true }   // nothing recorded → nothing to compare
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let now = SourceStamp(attributes: attributes) else { return false }  // gone/unreadable: changed
+        return stamp.matches(now)
+    }
+
+    // At most 3 rounds of "changed during optimisation", then one error line; the watcher turns
+    // .retry into a fresh wait-until-stable cycle (the file is still settling).
+    private func retryChanged(_ path: String) -> Outcome {
+        let count = (retries[path] ?? 0) + 1
+        if count <= 3 {
+            retries[path] = count
+            Log.write("changed during optimisation, retrying \(path)")
+            return .retry
+        }
+        return fail(path, "changed \(count - 1) times during optimisation, giving up")
     }
 
     private func fail(_ path: String, _ message: String) -> Outcome {

@@ -24,6 +24,8 @@ final class FolderWatcher {
     static let minBytes = 50_000        // Clop's minImageSizeKB / maxImageSizeMB filters
     static let maxBytes = 50_000_000
     private static let recentWindow: TimeInterval = 10 * 60   // rescan look-back
+    private static let pngTrailer = Data([0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,   // IEND chunk:
+                                          0xAE, 0x42, 0x60, 0x82])                          // len+type+CRC
 
     // FSEventStreamCallback is a C function pointer and cannot capture context; the app has at
     // most one watcher, parked here for the callback to find.
@@ -35,7 +37,25 @@ final class FolderWatcher {
     private let eventQueue = DispatchQueue(label: "com.lez.cloppy.watcher")  // serial; owns everything below
     private var pending = Set<String>() // queued or being waited on or being optimised
     private var stream: FSEventStreamRef?
+    private var restartScheduled = false
     private var rescanTimer: DispatchSourceTimer?
+
+    // One error line per failure: a file that failed optimisation is remembered by size +
+    // modification date and skipped by events and rescans until it actually changes.
+    private struct FailureRecord {
+        let size: Int
+        let modified: Date
+
+        init?(path: String) {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+                  attributes[.type] as? FileAttributeType == .typeRegular,
+                  let size = attributes[.size] as? NSNumber,
+                  let modified = attributes[.modificationDate] as? Date else { return nil }
+            self.size = size.intValue
+            self.modified = modified
+        }
+    }
+    private var failures: [String: FailureRecord] = [:]
 
     init(folder: String, config: Config, optimizer: PNGOptimizer) {
         self.folder = folder
@@ -64,34 +84,50 @@ final class FolderWatcher {
     private static let callback: FSEventStreamCallback = { _, _, count, eventPaths, eventFlags, _ in
         let paths = unsafeBitCast(eventPaths, to: NSArray.self) as! [String]
         guard let watcher = FolderWatcher.current else { return }
+        var trouble = false
         for i in 0..<count {
-            watcher.handleEvent(path: paths[i], flags: Int(eventFlags[i]))
+            if watcher.processEvent(path: paths[i], flags: Int(eventFlags[i])) { trouble = true }
         }
+        // Restart only after the whole batch, off the FSEvents callback stack (see below).
+        if trouble { watcher.scheduleStreamRestart() }
     }
 
-    private func handleEvent(path: String, flags: Int) {
-        if flags & FolderWatcher.troubleFlags != 0 {
-            Log.write("event stream trouble on \(folder); restarting stream and rescanning")
-            stopStream()
-            startStream()
-            rescan()
-            return
-        }
+    // One event from the stream; true = trouble flag seen (stream should be restarted).
+    private func processEvent(path: String, flags: Int) -> Bool {
+        if flags & FolderWatcher.troubleFlags != 0 { return true }
         guard flags & FolderWatcher.appearedFlags != 0,
               flags & Int(kFSEventStreamEventFlagItemIsFile) != 0,
               (path as NSString).deletingLastPathComponent == folder,   // not subfolders
               path.lowercased().hasSuffix(".png"),
               !pending.contains(path),
+              !failedUnchanged(path),
               isCandidate(path, logIgnored: true)
-        else { return }
+        else { return false }
         pending.insert(path)
         waitUntilStable(path)
+        return false
+    }
+
+    // Stopping/invalidating/releasing the stream from inside its own event delivery would pull
+    // the branch out from under FSEvents' iteration. Instead: finish the callback, then restart
+    // once (per batch, even with several trouble flags) on the serial queue.
+    private func scheduleStreamRestart() {
+        guard !restartScheduled else { return }
+        restartScheduled = true
+        eventQueue.async { [weak self] in
+            guard let self else { return }
+            self.restartScheduled = false
+            Log.write("event stream trouble on \(self.folder); restarting stream and rescanning")
+            self.stopStream()
+            self.startStream()
+            self.rescan()
+        }
     }
 
     private func startStream() {
         var context = FSEventStreamContext()
         let flags = kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes
-            | kFSEventStreamCreateFlagNoDefer
+            | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot   // RootChanged delivery
         guard let created = FSEventStreamCreate(
             nil, FolderWatcher.callback, &context, [folder] as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.5, FSEventStreamCreateFlags(flags)
@@ -103,23 +139,27 @@ final class FolderWatcher {
         guard FSEventStreamStart(created) else {
             Log.write("error \(folder): cannot start FSEvents stream")
             FSEventStreamInvalidate(created)
+            FSEventStreamRelease(created)
             return
         }
         stream = created
     }
 
     private func stopStream() {
-        guard let current = stream else { return }
-        FSEventStreamStop(current)
-        FSEventStreamInvalidate(current)
-        FSEventStreamSetDispatchQueue(current, nil)
+        guard let old = stream else { return }
+        FSEventStreamStop(old)
+        FSEventStreamInvalidate(old)
+        FSEventStreamSetDispatchQueue(old, nil)
+        FSEventStreamRelease(old)
         stream = nil
     }
 
     // MARK: - candidates
 
-    // .png, not hidden, a regular file, within the size window, not tagged. Vanished paths (the
-    // old name of a rename) stay silent; the rest get an "ignored" line for diagnosability.
+    // .png, not hidden, a regular file, within the size window. Tagged files are skipped
+    // silently: FSEvents keeps the Created flag on events that follow our own in-place writes,
+    // and logging those would echo every optimisation back into the log. Vanished paths (the
+    // old name of a rename) stay silent too.
     private func isCandidate(_ path: String, logIgnored: Bool) -> Bool {
         func ignore(_ reason: String) -> Bool {
             if logIgnored { Log.write("ignored \(path): \(reason)") }
@@ -129,7 +169,7 @@ final class FolderWatcher {
         guard let size = regularFileSize(path) else { return false }
         guard size >= FolderWatcher.minBytes else { return ignore("too small (\(size) bytes)") }
         guard size <= FolderWatcher.maxBytes else { return ignore("too large (\(size) bytes)") }
-        guard !Xattr.has(PNGOptimizer.tag, path: path) else { return ignore("already optimised") }
+        guard !Xattr.has(PNGOptimizer.tag, path: path) else { return false }   // no echo noise
         return true
     }
 
@@ -139,19 +179,41 @@ final class FolderWatcher {
         return (attributes[.size] as? NSNumber)?.intValue
     }
 
-    // Poll every 0.5 s; hand over once the size is non-zero and unchanged between two polls
-    // (dmg-watch's wait-until-size-stable). Give up after 60 s.
-    private func waitUntilStable(_ path: String, lastSize: Int? = nil, startedAt: Date = Date()) {
+    // A complete PNG ends with its IEND chunk; a half-written one does not.
+    private func hasPNGEnding(_ path: String, size: Int) -> Bool {
+        guard size >= FolderWatcher.pngTrailer.count,
+              let handle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+        else { return false }
+        defer { try? handle.close() }
+        try? handle.seek(toOffset: UInt64(size - FolderWatcher.pngTrailer.count))
+        let tail = (try? handle.read(upToCount: FolderWatcher.pngTrailer.count)) ?? nil
+        return tail == FolderWatcher.pngTrailer
+    }
+
+    // Poll every 0.5 s (dmg-watch's wait-until-size-stable): hand over once the size is non-zero
+    // and unchanged between two polls AND the file ends with the IEND chunk — a file still being
+    // written can look size-stable between writes. Size-stable but IEND-less for 10 s → hand it
+    // over anyway and let pngquant decide; 60 s overall → give up.
+    private func waitUntilStable(_ path: String, lastSize: Int? = nil, stableSince: Date? = nil,
+                                 startedAt: Date = Date()) {
         eventQueue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self, self.pending.contains(path) else { return }
             guard let size = self.regularFileSize(path) else {
                 self.pending.remove(path)   // gone (e.g. the old name of a rename)
+                self.failures.removeValue(forKey: path)
                 return
             }
             if size > 0, size == lastSize {
-                self.handOff(path)
+                if self.hasPNGEnding(path, size: size) {
+                    self.handOff(path)
+                } else if let since = stableSince, Date().timeIntervalSince(since) >= 10 {
+                    self.handOff(path)
+                } else {
+                    self.waitUntilStable(path, lastSize: size, stableSince: stableSince ?? Date(),
+                                         startedAt: startedAt)
+                }
             } else if Date().timeIntervalSince(startedAt) < 60 {
-                self.waitUntilStable(path, lastSize: size, startedAt: startedAt)
+                self.waitUntilStable(path, lastSize: size, stableSince: nil, startedAt: startedAt)
             } else {
                 Log.write("gave up waiting on \(path): size never stabilised")
                 self.pending.remove(path)
@@ -160,12 +222,39 @@ final class FolderWatcher {
     }
 
     private func handOff(_ path: String) {
-        optimizer.optimise(path: path, mode: .inPlace) { [weak self] in
+        optimizer.optimise(path: path, mode: .inPlace) { [weak self] outcome in
             guard let self else { return }
-            // Only now may the path be queued again; until then every event/rescan skips it,
-            // so a file is never optimised twice at once.
-            self.eventQueue.async { self.pending.remove(path) }
+            self.eventQueue.async { self.finished(path, outcome: outcome) }
         }
+    }
+
+    // Optimiser done (any outcome); runs on eventQueue. Only now may the path be queued again.
+    private func finished(_ path: String, outcome: PNGOptimizer.Outcome) {
+        pending.remove(path)
+        switch outcome {
+        case .optimised, .alreadyOptimal:
+            failures.removeValue(forKey: path)
+        case .failed:
+            // Remember the failure so events/rescans skip this file until it changes; if it is
+            // already gone, forget it instead.
+            if let record = FailureRecord(path: path) { failures[path] = record }
+            else { failures.removeValue(forKey: path) }
+        case .retry:
+            // The source changed while the tools ran (logged by the optimiser): a fresh
+            // wait-until-stable round; pending was removed above, so re-queue it.
+            pending.insert(path)
+            waitUntilStable(path)
+        }
+    }
+
+    // True when the file failed before and has not changed since (same size + mtime).
+    private func failedUnchanged(_ path: String) -> Bool {
+        guard let record = failures[path] else { return false }
+        guard let now = FailureRecord(path: path) else {
+            failures.removeValue(forKey: path)   // gone: forget the failure
+            return false
+        }
+        return now.size == record.size && now.modified == record.modified
     }
 
     // MARK: - safety rescan
@@ -178,8 +267,8 @@ final class FolderWatcher {
         for name in names.sorted() {
             guard name.lowercased().hasSuffix(".png"), !name.hasPrefix(".") else { continue }
             let path = (folder as NSString).appendingPathComponent(name)
-            guard !pending.contains(path), isCandidate(path, logIgnored: false) else { continue }
-            guard addedRecently(path) else { continue }
+            guard !pending.contains(path), !failedUnchanged(path) else { continue }
+            guard isCandidate(path, logIgnored: false), addedRecently(path) else { continue }
             Log.write("found by rescan \(path)")
             pending.insert(path)
             waitUntilStable(path)

@@ -279,7 +279,8 @@ parse_result "$WATCH/slow.png"
 SLOW_ERRORS=$(count_log "error $WATCH/slow.png")
 check T5-one-line $(( SLOW_OK && $(count_log "optimised $WATCH/slow.png ") == 1 )) \
   "exactly one optimised line for slow.png after ${WAITED}s ($BEFORE -> $AFTER bytes)"
-print "info T5 — early handoff of the truncated first half produced $SLOW_ERRORS error line(s) (recovered by the rescan)"
+check T5-no-error-lines $(( SLOW_ERRORS == 0 )) \
+  "$SLOW_ERRORS error line(s) for slow.png (IEND check keeps the truncated first half out of the optimiser)"
 PW=$(sips_val pixelWidth "$WATCH/slow.png"); PH=$(sips_val pixelHeight "$WATCH/slow.png")
 check T5-valid-png $(( PW == 3138 && PH == 662 )) "result is a valid PNG, ${PW}x${PH} (fixture 3138x662)"
 
@@ -338,7 +339,21 @@ chmod u+w "$WATCH/notools.png"
 NOTOOLS_SHA0=$(sha "$WATCH/notools.png")
 wait_for "error $WATCH/notools.png" 15
 check T8-error-line $(( $(count_log "error $WATCH/notools.png") >= 1 )) \
-  "error line(s) with --tools-dir empty: $(grep -F "error $WATCH/notools.png" "$LOG" | head -1 | sed 's/^[^ ]* //')"
+  "error line with --tools-dir empty: $(grep -F "error $WATCH/notools.png" "$LOG" | head -1 | sed 's/^[^ ]* //')"
+sleep 12   # two+ rescans at 5 s: the failure memory must suppress any retry
+E1=$(count_log "error $WATCH/notools.png")
+check T8-one-error-line $(( E1 == 1 )) "$E1 error line(s) after 12 s (failure memory; need exactly 1)"
+touch "$WATCH/notools.png"   # the file changed: one retry, one new error line
+E2=0
+WAITED=0
+while (( WAITED < 10 )); do
+  E2=$(count_log "error $WATCH/notools.png")
+  (( E2 == 2 )) && break
+  sleep 0.5
+  WAITED=$(( WAITED + 0.5 ))
+done
+check T8-retry-on-change $(( E2 == 2 )) \
+  "after touch: $E2 error line(s) in total within ${WAITED}s (changed file retried exactly once more)"
 sleep 1
 T8_OK=0; [[ $(sha "$WATCH/notools.png") == $NOTOOLS_SHA0 ]] && T8_OK=1
 check T8-byte-identical $T8_OK "file byte-identical after failed optimisation"
@@ -397,6 +412,19 @@ STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
 STDERR_LEFT=$(wc -c < "$S/app-stderr.log" | tr -d ' ')
 check T12-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \
   "app wrote $STDOUT_LEFT bytes to stdout, $STDERR_LEFT to stderr (should be none)"
+
+# ---------------------------------------------------------------- T13 log format
+
+BADLINES=$(grep -cvE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z ' "$LOG")
+TOTALLINES=$(wc -l < "$LOG" | tr -d ' ')
+check T13-log-format $(( BADLINES == 0 )) \
+  "$BADLINES malformed line(s) out of $TOTALLINES (every line: ISO-8601 UTC prefix, single line)"
+
+# ---------------------------------------------------------------- T14 echo noise
+
+ECHO=$(grep -c 'ignored .*: already optimised' "$LOG")
+check T14-no-echo-noise $(( ECHO == 0 )) \
+  "$ECHO 'ignored …: already optimised' line(s) for files Cloppy optimised itself in T1/T2"
 
 # ---------------------------------------------------------------- summary
 
