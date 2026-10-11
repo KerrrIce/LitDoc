@@ -1,10 +1,33 @@
 // Cloppy — PNG optimiser + PDF compressor as a menu-bar app (PLAN.md §1).
-// Job J01 is only the skeleton: parse launch arguments, open the log, run the app loop.
-// No watching, optimising or UI yet; later jobs hang off Config and Log from here.
+// Parse launch arguments, open the log, then either run the one-shot --optimise-copy mode or
+// the app loop (which starts the FolderWatcher when --watch is given; job J02).
+// Cards/menu bar arrive with later jobs.
 
 import AppKit
 
 let config = Config.parse(CommandLine.arguments)  // exits 0/64/66 for --help/--print-config/errors
+
+// One-shot mode (--optimise-copy, job J02): optimise a copy into --optimized-dir, print the
+// result path, exit. No app loop, no watching, no pasteboard.
+if let source = config.optimiseCopy {
+    config.prepareFilesystem()
+    Log.open(path: config.logFile)
+    let outcome = PNGOptimizer(config: config)
+        .optimiseSync(path: source, mode: .copy(to: config.optimizedDir))
+    switch outcome {
+    case .optimised(_, _, let output), .alreadyOptimal(let output, _):
+        print(output)
+        exit(0)
+    case .failed(let message):
+        FileHandle.standardError.write("Cloppy: \(message)\n".data(using: .utf8)!)
+        exit(1)
+    case .retry:
+        // Unreachable in copy mode (no in-place write); the switch must still be exhaustive.
+        FileHandle.standardError.write("Cloppy: unexpected retry in copy mode\n".data(using: .utf8)!)
+        exit(1)
+    }
+}
+
 config.prepareFilesystem()
 Log.open(path: config.logFile)
 

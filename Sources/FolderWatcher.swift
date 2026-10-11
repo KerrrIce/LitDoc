@@ -1,0 +1,284 @@
+// FSEvents watcher for one folder (PLAN.md §4, pattern from dmg-watch.swift): .png items created
+// or renamed directly in the folder, not hidden, 50,000–50,000,000 bytes (Clop's filters), not
+// already tagged. Each candidate is handed to PNGOptimizer only once its size has stopped
+// changing (screenshots and downloads appear progressively). Because an FSEvents event can be
+// missed (Clop's watcher once died silently), a safety rescan — at startup and every
+// --rescan-interval seconds — picks up untagged PNGs added in the last 10 minutes, and the event
+// stream is restarted when FSEvents reports trouble.
+
+import CoreServices
+import Foundation
+
+final class FolderWatcher {
+    // Restart the stream (and rescan) when FSEvents tells us events were lost or the root changed.
+    private static let troubleFlags = Int(kFSEventStreamEventFlagMustScanSubDirs)
+        | Int(kFSEventStreamEventFlagUserDropped)
+        | Int(kFSEventStreamEventFlagKernelDropped)
+        | Int(kFSEventStreamEventFlagRootChanged)
+    // Only arrivals count: Created or Renamed into place (a browser finishing a download, or
+    // screencapture mv-ing its hidden temp file to the final name). Our own in-place writes are
+    // plain modifications and must not re-trigger anything.
+    private static let appearedFlags = Int(kFSEventStreamEventFlagItemCreated)
+        | Int(kFSEventStreamEventFlagItemRenamed)
+
+    static let minBytes = 50_000        // Clop's minImageSizeKB / maxImageSizeMB filters
+    static let maxBytes = 50_000_000
+    private static let recentWindow: TimeInterval = 10 * 60   // rescan look-back
+    private static let pngTrailer = Data([0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,   // IEND chunk:
+                                          0xAE, 0x42, 0x60, 0x82])                          // len+type+CRC
+
+    // FSEventStreamCallback is a C function pointer and cannot capture context; the app has at
+    // most one watcher, parked here for the callback to find.
+    static var current: FolderWatcher?
+
+    private let folder: String          // realpath'd (Config), like dmg-watch: FSEvents reports /private/…
+    private let config: Config
+    private let optimizer: PNGOptimizer
+    private let eventQueue = DispatchQueue(label: "com.lez.cloppy.watcher")  // serial; owns everything below
+    private var pending = Set<String>() // queued or being waited on or being optimised
+    private var stream: FSEventStreamRef?
+    private var restartScheduled = false
+    private var rescanTimer: DispatchSourceTimer?
+
+    // One error line per failure: a file that failed optimisation is remembered by size +
+    // modification date and skipped by events and rescans until it actually changes.
+    private struct FailureRecord {
+        let size: Int
+        let modified: Date
+
+        init?(path: String) {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+                  attributes[.type] as? FileAttributeType == .typeRegular,
+                  let size = attributes[.size] as? NSNumber,
+                  let modified = attributes[.modificationDate] as? Date else { return nil }
+            self.size = size.intValue
+            self.modified = modified
+        }
+    }
+    private var failures: [String: FailureRecord] = [:]
+
+    init(folder: String, config: Config, optimizer: PNGOptimizer) {
+        self.folder = folder
+        self.config = config
+        self.optimizer = optimizer
+    }
+
+    func start() {
+        FolderWatcher.current = self
+        if config.debugNoFSEvents {
+            Log.write("fsevents disabled (--debug-no-fsevents); rescans every \(config.rescanInterval) s only")
+        } else {
+            startStream()
+        }
+        rescan()
+        let timer = DispatchSource.makeTimerSource(queue: eventQueue)
+        timer.schedule(deadline: .now() + config.rescanInterval, repeating: config.rescanInterval)
+        timer.setEventHandler { [weak self] in self?.rescan() }
+        timer.resume()
+        rescanTimer = timer
+        Log.write("watching \(folder)")
+    }
+
+    // MARK: - FSEvents (dmg-watch.swift pattern)
+
+    private static let callback: FSEventStreamCallback = { _, _, count, eventPaths, eventFlags, _ in
+        let paths = unsafeBitCast(eventPaths, to: NSArray.self) as! [String]
+        guard let watcher = FolderWatcher.current else { return }
+        var trouble = false
+        for i in 0..<count {
+            if watcher.processEvent(path: paths[i], flags: Int(eventFlags[i])) { trouble = true }
+        }
+        // Restart only after the whole batch, off the FSEvents callback stack (see below).
+        if trouble { watcher.scheduleStreamRestart() }
+    }
+
+    // One event from the stream; true = trouble flag seen (stream should be restarted).
+    private func processEvent(path: String, flags: Int) -> Bool {
+        if flags & FolderWatcher.troubleFlags != 0 { return true }
+        guard flags & FolderWatcher.appearedFlags != 0,
+              flags & Int(kFSEventStreamEventFlagItemIsFile) != 0,
+              (path as NSString).deletingLastPathComponent == folder,   // not subfolders
+              path.lowercased().hasSuffix(".png"),
+              !pending.contains(path),
+              !failedUnchanged(path),
+              isCandidate(path, logIgnored: true)
+        else { return false }
+        pending.insert(path)
+        waitUntilStable(path)
+        return false
+    }
+
+    // Stopping/invalidating/releasing the stream from inside its own event delivery would pull
+    // the branch out from under FSEvents' iteration. Instead: finish the callback, then restart
+    // once (per batch, even with several trouble flags) on the serial queue.
+    private func scheduleStreamRestart() {
+        guard !restartScheduled else { return }
+        restartScheduled = true
+        eventQueue.async { [weak self] in
+            guard let self else { return }
+            self.restartScheduled = false
+            Log.write("event stream trouble on \(self.folder); restarting stream and rescanning")
+            self.stopStream()
+            self.startStream()
+            self.rescan()
+        }
+    }
+
+    private func startStream() {
+        var context = FSEventStreamContext()
+        let flags = kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes
+            | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot   // RootChanged delivery
+        guard let created = FSEventStreamCreate(
+            nil, FolderWatcher.callback, &context, [folder] as CFArray,
+            FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.5, FSEventStreamCreateFlags(flags)
+        ) else {
+            Log.write("error \(folder): cannot create FSEvents stream")
+            return
+        }
+        FSEventStreamSetDispatchQueue(created, eventQueue)
+        guard FSEventStreamStart(created) else {
+            Log.write("error \(folder): cannot start FSEvents stream")
+            FSEventStreamInvalidate(created)
+            FSEventStreamRelease(created)
+            return
+        }
+        stream = created
+    }
+
+    private func stopStream() {
+        guard let old = stream else { return }
+        FSEventStreamStop(old)
+        FSEventStreamInvalidate(old)
+        FSEventStreamSetDispatchQueue(old, nil)
+        FSEventStreamRelease(old)
+        stream = nil
+    }
+
+    // MARK: - candidates
+
+    // .png, not hidden, a regular file, within the size window. Tagged files are skipped
+    // silently: FSEvents keeps the Created flag on events that follow our own in-place writes,
+    // and logging those would echo every optimisation back into the log. Vanished paths (the
+    // old name of a rename) stay silent too.
+    private func isCandidate(_ path: String, logIgnored: Bool) -> Bool {
+        func ignore(_ reason: String) -> Bool {
+            if logIgnored { Log.write("ignored \(path): \(reason)") }
+            return false
+        }
+        guard !((path as NSString).lastPathComponent.hasPrefix(".")) else { return ignore("hidden") }
+        guard let size = regularFileSize(path) else { return false }
+        guard size >= FolderWatcher.minBytes else { return ignore("too small (\(size) bytes)") }
+        guard size <= FolderWatcher.maxBytes else { return ignore("too large (\(size) bytes)") }
+        guard !Xattr.has(PNGOptimizer.tag, path: path) else { return false }   // no echo noise
+        return true
+    }
+
+    private func regularFileSize(_ path: String) -> Int? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              attributes[.type] as? FileAttributeType == .typeRegular else { return nil }
+        return (attributes[.size] as? NSNumber)?.intValue
+    }
+
+    // A complete PNG ends with its IEND chunk; a half-written one does not.
+    private func hasPNGEnding(_ path: String, size: Int) -> Bool {
+        guard size >= FolderWatcher.pngTrailer.count,
+              let handle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+        else { return false }
+        defer { try? handle.close() }
+        try? handle.seek(toOffset: UInt64(size - FolderWatcher.pngTrailer.count))
+        let tail = (try? handle.read(upToCount: FolderWatcher.pngTrailer.count)) ?? nil
+        return tail == FolderWatcher.pngTrailer
+    }
+
+    // Poll every 0.5 s (dmg-watch's wait-until-size-stable): hand over once the size is non-zero
+    // and unchanged between two polls AND the file ends with the IEND chunk — a file still being
+    // written can look size-stable between writes. Size-stable but IEND-less for 10 s → hand it
+    // over anyway and let pngquant decide; 60 s overall → give up.
+    private func waitUntilStable(_ path: String, lastSize: Int? = nil, stableSince: Date? = nil,
+                                 startedAt: Date = Date()) {
+        eventQueue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, self.pending.contains(path) else { return }
+            guard let size = self.regularFileSize(path) else {
+                self.pending.remove(path)   // gone (e.g. the old name of a rename)
+                self.failures.removeValue(forKey: path)
+                return
+            }
+            if size > 0, size == lastSize {
+                if self.hasPNGEnding(path, size: size) {
+                    self.handOff(path)
+                } else if let since = stableSince, Date().timeIntervalSince(since) >= 10 {
+                    self.handOff(path)
+                } else {
+                    self.waitUntilStable(path, lastSize: size, stableSince: stableSince ?? Date(),
+                                         startedAt: startedAt)
+                }
+            } else if Date().timeIntervalSince(startedAt) < 60 {
+                self.waitUntilStable(path, lastSize: size, stableSince: nil, startedAt: startedAt)
+            } else {
+                Log.write("gave up waiting on \(path): size never stabilised")
+                self.pending.remove(path)
+            }
+        }
+    }
+
+    private func handOff(_ path: String) {
+        optimizer.optimise(path: path, mode: .inPlace) { [weak self] outcome in
+            guard let self else { return }
+            self.eventQueue.async { self.finished(path, outcome: outcome) }
+        }
+    }
+
+    // Optimiser done (any outcome); runs on eventQueue. Only now may the path be queued again.
+    private func finished(_ path: String, outcome: PNGOptimizer.Outcome) {
+        pending.remove(path)
+        switch outcome {
+        case .optimised, .alreadyOptimal:
+            failures.removeValue(forKey: path)
+        case .failed:
+            // Remember the failure so events/rescans skip this file until it changes; if it is
+            // already gone, forget it instead.
+            if let record = FailureRecord(path: path) { failures[path] = record }
+            else { failures.removeValue(forKey: path) }
+        case .retry:
+            // The source changed while the tools ran (logged by the optimiser): a fresh
+            // wait-until-stable round; pending was removed above, so re-queue it.
+            pending.insert(path)
+            waitUntilStable(path)
+        }
+    }
+
+    // True when the file failed before and has not changed since (same size + mtime).
+    private func failedUnchanged(_ path: String) -> Bool {
+        guard let record = failures[path] else { return false }
+        guard let now = FailureRecord(path: path) else {
+            failures.removeValue(forKey: path)   // gone: forget the failure
+            return false
+        }
+        return now.size == record.size && now.modified == record.modified
+    }
+
+    // MARK: - safety rescan
+
+    // Untagged candidates added to the folder in the last 10 minutes ("date added" resource
+    // value, falling back to the creation date) that are not already pending. Catches files
+    // whose FSEvents event never arrived.
+    private func rescan() {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder) else { return }
+        for name in names.sorted() {
+            guard name.lowercased().hasSuffix(".png"), !name.hasPrefix(".") else { continue }
+            let path = (folder as NSString).appendingPathComponent(name)
+            guard !pending.contains(path), !failedUnchanged(path) else { continue }
+            guard isCandidate(path, logIgnored: false), addedRecently(path) else { continue }
+            Log.write("found by rescan \(path)")
+            pending.insert(path)
+            waitUntilStable(path)
+        }
+    }
+
+    private func addedRecently(_ path: String) -> Bool {
+        let keys: Set<URLResourceKey> = [.addedToDirectoryDateKey, .creationDateKey]
+        guard let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: keys) else { return false }
+        let added = values.addedToDirectoryDate ?? values.creationDate ?? .distantPast
+        return Date().timeIntervalSince(added) <= FolderWatcher.recentWindow
+    }
+}

@@ -5,6 +5,7 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let config: Config
+    private var watcher: FolderWatcher?
     private var signalSources: [DispatchSourceSignal] = []  // kept alive, or their handlers never fire
 
     init(config: Config) {
@@ -17,7 +18,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   + " watch=\(config.watch ?? "none")"
                   + " optimized=\(config.optimizedDir)"
                   + " cache=\(config.cacheDir)"
-                  + " showInScreenshots=\(config.showInScreenshots)")
+                  + " showInScreenshots=\(config.showInScreenshots)"
+                  + " tools=\(config.toolsDir)"
+                  + " pasteboard=\(config.pasteboardName ?? "general")"
+                  + " rescan=\(config.rescanInterval)s"
+                  + " noFSEvents=\(config.debugNoFSEvents)")
+        if let watch = config.watch {
+            let optimizer = PNGOptimizer(config: config)
+            let watcher = FolderWatcher(folder: watch, config: config, optimizer: optimizer)
+            watcher.start()
+            self.watcher = watcher
+        }
     }
 
     // DispatchSource handlers, not a raw C signal handler: the handler runs as ordinary Swift

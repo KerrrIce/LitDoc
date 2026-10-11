@@ -27,10 +27,19 @@ enum Log {
     }
 
     // Appends one line and fsyncs it, so lines are on disk even if the process dies abruptly.
+    // Multi-line messages (e.g. a tool's stderr) are collapsed onto one line with " | ": the
+    // log must stay grep-able — one physical line per event.
     static func write(_ message: String) {
+        let flattened = message
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " | ")
         queue.sync {
             guard let handle = handle,
-                  let data = "\(formatter.string(from: Date())) \(message)\n".data(using: .utf8)
+                  let data = "\(formatter.string(from: Date())) \(flattened)\n".data(using: .utf8)
             else { return }
             try? handle.write(contentsOf: data)
             try? handle.synchronize()
