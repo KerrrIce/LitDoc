@@ -6,6 +6,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | Job | Branch | Worker (agent id) | Started | Status | QC verdict / notes |
 |---|---|---|---|---|---|
 | J00 smoke test | `job/00-smoke` | 5d6f7df2 | 2026-10-12 | merged | pass, 1 round |
+| J01 skeleton | `job/01-skeleton` | 7da7e797 | 2026-10-12 | merged | pass, 2 rounds (log not O_APPEND) |
 
 <!-- Entry template, add below for each job:
 
@@ -32,4 +33,19 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   with the repo identity.
 - QC: diff = `SMOKE.md` only; versions re-run by supervisor and identical (pi 0.87.1, Swift 6.4, pngquant 3.0.3,
   oxipng 10.2.1, gs 10.08.0); side effects none (`side-effects.sh` all OK).
+- Merged: `028f45d` on 2026-10-12
+
+## J01 — project skeleton
+- Brief: `build.sh` (swiftc → ad-hoc signed `build/Cloppy.app`, LSUIElement), `Config` (launch args `--watch`,
+  `--optimized-dir`, `--cache-dir`, `--log`, `--show-in-screenshots`, `--print-config`, `--help`), `Log`, clean
+  SIGTERM/SIGINT shutdown.
+- Worker: pi/zai/glm-5.3 (max), agent 7da7e797, worktree `~/Customization/cloppy-worktrees/job-01-skeleton`
+- Rounds: 2. Follow-up: the log was opened without O_APPEND, so another writer's line was overwritten
+  (reproduced: an external `echo >>` line lost its first half). Fixed with `open(O_WRONLY|O_APPEND|O_CREAT|O_CLOEXEC)`.
+- QC (supervisor script `/tmp/cloppy-qc/J01/qc.sh`, run twice): build rc 0, no compiler warnings; Info.plist keys ok;
+  `Identifier=com.lez.cloppy`, `Signature=adhoc`, `codesign --verify --strict` 0; `--print-config` prints defaults
+  under /Users/lez and creates nothing; tilde/relative paths expanded, `--watch` realpath'd to /private/tmp;
+  SIGTERM → exit 0 + `stopped (signal 15)`; SIGINT → `stopped (signal 2)`; `open -n -g` → `type="UIElement"`;
+  errors: missing watch folder 66, unknown arg 64 (usage on stderr), missing value 64, `--help` 0; append test
+  keeps the external line intact; nothing left running; side effects none.
 
