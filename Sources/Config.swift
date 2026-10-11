@@ -12,20 +12,35 @@ struct Config {
     let cacheDir: String         // backups/ clipboard/ work/ are created at startup
     let logFile: String
     let showInScreenshots: Bool  // debug flag: let cards appear in screenshots (job J03)
+    let toolsDir: String          // pngquant/oxipng live here; absolute paths only (PLAN.md §4)
+    let pasteboardName: String?   // nil = the general pasteboard (job J02: --pasteboard)
+    let rescanInterval: Double    // seconds between safety rescans (PLAN.md §4, job J02)
+    let debugNoFSEvents: Bool     // tests: no FSEvents stream, rescans only (simulates a missed event)
+    let optimiseCopy: String?     // one-shot: optimise a copy of this file into --optimized-dir, then exit
 
     private static let usage = [
         "usage: Cloppy [--watch <folder>] [--optimized-dir <folder>] [--cache-dir <folder>]",
-        "              [--log <file>] [--show-in-screenshots] [--print-config] [--help]",
+        "              [--log <file>] [--tools-dir <folder>] [--pasteboard <name>]",
+        "              [--rescan-interval <seconds>] [--optimise-copy <file>]",
+        "              [--show-in-screenshots] [--debug-no-fsevents] [--print-config] [--help]",
         "",
-        "  --watch <folder>           folder to watch for new PNGs (default: none)",
-        "  --optimized-dir <folder>   where dropped PNGs are saved",
-        "                             (default: ~/Documents/OptimizedPics)",
-        "  --cache-dir <folder>       cache root with backups/, clipboard/ and work/ inside",
-        "                             (default: ~/Library/Caches/Cloppy)",
-        "  --log <file>               log file (default: ~/Library/Logs/cloppy.log)",
-        "  --show-in-screenshots      let result cards appear in screenshots (debug)",
-        "  --print-config             print the resolved settings and exit",
-        "  --help                     show this help and exit",
+        "  --watch <folder>            folder to watch for new PNGs (default: none)",
+        "  --optimized-dir <folder>    where dropped PNGs are saved",
+        "                              (default: ~/Documents/OptimizedPics)",
+        "  --cache-dir <folder>        cache root with backups/, clipboard/ and work/ inside",
+        "                              (default: ~/Library/Caches/Cloppy)",
+        "  --log <file>                log file (default: ~/Library/Logs/cloppy.log)",
+        "  --tools-dir <folder>        directory holding pngquant and oxipng",
+        "                              (default: /opt/homebrew/bin)",
+        "  --pasteboard <name>         write results to NSPasteboard(name:) instead of the general",
+        "                              pasteboard (tests use this to leave the real clipboard alone)",
+        "  --rescan-interval <seconds> safety rescan every N seconds, default 60",
+        "  --optimise-copy <file>      one-shot: optimise a copy of <file> into --optimized-dir,",
+        "                              print its path and exit (no watching, no pasteboard)",
+        "  --show-in-screenshots       let result cards appear in screenshots (debug)",
+        "  --debug-no-fsevents         don't start the FSEvents stream; rely on rescans (tests)",
+        "  --print-config              print the resolved settings and exit",
+        "  --help                      show this help and exit",
     ].joined(separator: "\n")
 
     // Parses argv (argv[0] skipped). Exits by itself for --help, --print-config and bad
@@ -35,14 +50,20 @@ struct Config {
         var optimizedDir: String?
         var cacheDir: String?
         var logFile: String?
+        var toolsDir: String?
+        var pasteboardName: String?
+        var rescanInterval: Double?
+        var optimiseCopy: String?
         var showInScreenshots = false
+        var debugNoFSEvents = false
         var printConfig = false
 
         var i = 1
         while i < args.count {
             let arg = args[i]
             switch arg {
-            case "--watch", "--optimized-dir", "--cache-dir", "--log":
+            case "--watch", "--optimized-dir", "--cache-dir", "--log", "--tools-dir",
+                 "--pasteboard", "--rescan-interval", "--optimise-copy":
                 guard i + 1 < args.count, !args[i + 1].hasPrefix("-") else {
                     usageError("missing value for \(arg)")
                 }
@@ -51,11 +72,22 @@ struct Config {
                 case "--watch": watch = resolveWatchFolder(value)
                 case "--optimized-dir": optimizedDir = expand(value)
                 case "--cache-dir": cacheDir = expand(value)
-                default: logFile = expand(value)
+                case "--log": logFile = expand(value)
+                case "--tools-dir": toolsDir = expand(value)
+                case "--pasteboard": pasteboardName = value
+                case "--rescan-interval":
+                    guard let seconds = Double(value), seconds > 0 else {
+                        usageError("--rescan-interval needs a positive number of seconds, got: \(value)")
+                    }
+                    rescanInterval = seconds
+                default: optimiseCopy = expand(value)
                 }
                 i += 2
             case "--show-in-screenshots":
                 showInScreenshots = true
+                i += 1
+            case "--debug-no-fsevents":
+                debugNoFSEvents = true
                 i += 1
             case "--print-config":
                 printConfig = true
@@ -74,7 +106,12 @@ struct Config {
             optimizedDir: optimizedDir ?? expand("~/Documents/OptimizedPics"),
             cacheDir: cacheDir ?? expand("~/Library/Caches/Cloppy"),
             logFile: logFile ?? expand("~/Library/Logs/cloppy.log"),
-            showInScreenshots: showInScreenshots
+            showInScreenshots: showInScreenshots,
+            toolsDir: toolsDir ?? "/opt/homebrew/bin",
+            pasteboardName: pasteboardName,
+            rescanInterval: rescanInterval ?? 60,
+            debugNoFSEvents: debugNoFSEvents,
+            optimiseCopy: optimiseCopy
         )
         if printConfig {  // resolved settings only: nothing is created, nothing is logged
             print("watch: \(watch ?? "none")")
@@ -82,6 +119,11 @@ struct Config {
             print("cacheDir: \(config.cacheDir)")
             print("logFile: \(config.logFile)")
             print("showInScreenshots: \(showInScreenshots)")
+            print("toolsDir: \(config.toolsDir)")
+            print("pasteboard: \(pasteboardName ?? "general")")
+            print("rescanInterval: \(config.rescanInterval)")
+            print("debugNoFSEvents: \(debugNoFSEvents)")
+            print("optimiseCopy: \(optimiseCopy ?? "none")")
             exit(0)
         }
         return config
