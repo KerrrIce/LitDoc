@@ -1,0 +1,77 @@
+# Cloppy — instructions for worker agents
+
+> If you are the **Claude supervisor**, this file is not for you: your role is in `CLAUDE.md`.
+> Everything below is for the **Pi worker agents** that write the code.
+
+You are a worker on **Cloppy**, a small macOS menu-bar app (Swift/AppKit) that replaces part of Clop:
+automatic PNG optimisation (screenshot folder + clipboard), a drag-and-drop zone, and PDF compression
+into a copy. A supervisor gives you **one job at a time**; do that job and nothing else.
+
+## Before you start
+
+1. Read the job prompt fully. It names the `PLAN.md` sections and `notes/` files you need — read them.
+   `PLAN.md` is the specification; when the job and the plan disagree, stop and say so in your report.
+2. Check where you are: you normally work in a git worktree on a `job/…` branch. `git status` first.
+
+## Hard rules
+
+- **Stay inside the repository** you were started in. Do not edit files anywhere else.
+- **Test only on copies in a scratch folder** you create under `/tmp/cloppy-<job>/`. Never write to,
+  move, or delete the user's real files. In particular do **not** touch `~/Documents/ScreenShots`,
+  `~/Documents/OptimizedPics`, `~/Academía`, the Desktop or Downloads, except **reading** the test PDFs
+  listed in `notes/pdf-research.md` (copy them to your scratch folder first).
+- **Do not change the live system** unless the job explicitly says so: no Clop settings
+  (`ClopCLI settings set`, `pipeline attach/detach`), no `launchctl`, nothing under
+  `~/Library/LaunchAgents` or `~/Library/Application Support`, no `defaults write`, no login items.
+- **No installs or upgrades** (`brew`, `npm`, `pip`, `pi update`) and no network calls besides what the
+  job needs. The tools you need are already installed (below).
+- **No `git push`, no repository creation, no rewriting history** (`reset --hard`, `rebase`, force).
+  Commit your work on your branch with clear messages.
+- Don't delete anything outside your scratch folder. If a cleanup seems needed, list it in your report.
+- If you are blocked or the job is ambiguous, stop and explain in the report — don't guess.
+
+## Report (end every job with this)
+
+```
+## Report
+- Done: <what you built/changed, file by file>
+- Commits: <hashes + messages>
+- How to build/run: <exact commands>
+- Tests run: <commands + actual output/numbers; say which acceptance criteria passed or failed>
+- Not done / doubts: <anything skipped, risky, or unclear>
+```
+Report real output only. Never claim a test passed that you did not run.
+
+## Machine facts (checked 2026-10-10/12; re-verify before relying on them)
+
+- macOS (Darwin 27), Apple Silicon, Swift 6.4 — build with `swiftc -O -swift-version 5` like the sibling
+  projects. Homebrew at `/opt/homebrew`; launchd jobs don't have it on `PATH`, so use absolute paths.
+- Installed: `pngquant` 3.0.3, `oxipng` 10.2.1, `ghostscript` 10.08.0 (`/opt/homebrew/bin/gs`),
+  `qpdf` 12.4.2, `mupdf` 1.28.5 (`mutool`).
+- Clop 3.4.5 is installed and stays for videos. CLI: `/Applications/Clop.app/Contents/SharedSupport/ClopCLI`
+  (read-only use only, e.g. `pipeline list`, `settings get`).
+- macOS screenshots save to `~/Documents/ScreenShots`.
+
+## Conventions (copy the sibling projects)
+
+- `~/Customization/dmg-installer` — FSEvents folder watcher in an app bundle + LaunchAgent + `install.sh`
+  (`--uninstall`) + README. `dmg-watch.swift` is the reference for the watcher (wait-until-size-stable,
+  `realpath` vs `/private/tmp`, rename events).
+- `~/Customization/screenshot-cleanup` — at every login trashes ScreenShots files > 30 days old and
+  clears Clop's backups (PLAN.md §8 extends it).
+- Installed apps live in `~/Library/Application Support/<Name>/`, logs in `~/Library/Logs/`,
+  LaunchAgents `com.lez.<name>`. Log lines: ISO-8601 UTC timestamp + message.
+- Git identity is set per repo (`KerrrIce`, `82423277+KerrrIce@users.noreply.github.com`); never use
+  another email.
+
+## Lessons already learned (don't repeat these mistakes)
+
+- `~/Documents` is privacy-protected: a script run by launchd as `/bin/zsh` gets "Operation not
+  permitted". Run as (a child of) a signed app bundle so macOS grants access to that app.
+- `pngquant --strip` removes the PNG `pHYs` chunk (144 dpi) → Retina screenshots paste at 2× size.
+  Strip with `oxipng --strip safe` instead.
+- Any `pngquant` quality ceiling below 100 drops rare colours (icons, thin coloured lines). Use exactly
+  `--speed 4 --quality 0-100` (PLAN.md §5.1).
+- Ghostscript can **silently drop figures** (exit 0; `-q` hides even the message). Use Clop's exact
+  recipe (`notes/clop-ghostscript-recipe.md`), never a bare `-dPDFSETTINGS` preset, never `-q`.
+- Validate every checker against known-bad input before trusting it.

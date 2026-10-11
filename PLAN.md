@@ -1,0 +1,258 @@
+# Cloppy — build plan
+
+Written 2026-10-10, updated 2026-10-11 with the user's answers and 2026-10-12 with the supervisor/worker
+setup (§10). Nothing is built yet. All questions are settled; start only after the user says **"go"**.
+
+## 1. Goal
+
+Replace Clop's image/PDF work for the user's own needs, without Clop's 5-files-per-session limit:
+
+1. **PNG, automatic** — same behaviour as the current Clop setup (`notes/clop-current-config.md`):
+   - new PNGs in `~/Documents/ScreenShots` → optimised **in place** → put on the clipboard → result card;
+   - PNGs copied to the clipboard (image data, or PNG files copied in Finder) → optimised → the clipboard
+     is **replaced** with the optimised image → result card. Finder originals are never modified.
+2. **Drop zone** — while the user drags a PNG or PDF file anywhere on screen, a **"Drag to optimize"**
+   area appears in the card corner:
+   - a dropped **PNG** → optimised copy saved in **`~/Documents/OptimizedPics`** (original untouched) and
+     put on the clipboard;
+   - a dropped **PDF** → compressed copy **next to the original** using Clop's Ghostscript recipe and
+     Clop's own resolution choice. This is the only way PDFs are handled.
+
+Clop stays installed for videos only: its `~/Desktop` video automation is left untouched, and the user
+optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboard optimiser are switched off.
+
+## 2. Decisions made by the user
+
+| Topic | Decision |
+|---|---|
+| Name | **Cloppy** (`com.lez.cloppy`) |
+| Image formats | **PNG only.** No JPEG/HEIC/TIFF/WebP support. |
+| PNG quality | **Clop's setting**: `pngquant --speed 4 --quality 0-100` (256 colours), then `oxipng -o 2 --strip safe`. ≈ −73 % on a real screenshot with no visible loss (`notes/png-research.md`). Lower ceilings were rejected: they drop rare colours. |
+| PNG metadata | Strip EXIF/text, **keep `pHYs`** (144 dpi Retina marker) — never `pngquant --strip`. |
+| PNG resolution | **Never changed** (same as Clop: no DPI target for PNGs, pixels kept). |
+| Folder watch | `~/Documents/ScreenShots`, replace original in place, put the result on the clipboard. |
+| Clipboard | Copied PNGs are optimised and the clipboard is **replaced** with the optimised version. **Latest only** — no accumulation (Clop's `copyConsecutiveClipboardImages` is not carried over). |
+| Result card | Floating card, **bottom-right**, auto-hides after **8 s**, stays while hovered. |
+| Drop zone | Appears while a **PNG or PDF** file is being dragged, showing "Drag to optimize". |
+| Dropped PNG | Optimised **copy** in **`/Users/lez/Documents/OptimizedPics`**; original untouched; result on the clipboard; name clash → `<name> 2.png`. |
+| OptimizedPics cleanup | **Yes**: the login cleanup trashes files there older than 30 days, same rule as ScreenShots (§8). |
+| PDF trigger | **Drag-and-drop onto the drop zone only.** No PDF automation, no menu item, no Finder action. |
+| PDF engine | **Clop's Ghostscript settings** (`notes/clop-ghostscript-recipe.md`). |
+| PDF resolution | **Clop's adaptive choice, exactly** (same notes file → "Adaptive DPI"; on LaTeX papers this means no downsampling, e.g. the paper only −25 %). |
+| PDF output | Copy next to the original named **`<name>-optimised.pdf`** (clash → `<name>-optimised 2.pdf`). |
+| PDF metadata | **Like Clop**: blank Producer, CreationDate, ModDate; keep Author/Title/Subject/Keywords. |
+| Clop | Stays installed for **videos only**: its `~/Desktop` video automation is left alone; other videos via its CLI (`clop optimise video <file>`). Its **drop zone is switched off completely** and its clipboard optimiser too; Cloppy takes over the ScreenShots folder, the clipboard and drag-and-drop (§7). |
+
+## 3. Open questions
+
+None — all settled on 2026-10-11. New questions that come up while building go here.
+
+## 4. Architecture
+
+One signed app bundle, Swift + AppKit (SwiftUI inside the panels), no Dock icon (`LSUIElement`), small
+menu-bar icon, started at login by a LaunchAgent. Same build/install pattern as
+`~/Customization/dmg-installer`.
+
+| Component | Responsibility |
+|---|---|
+| `FolderWatcher` | FSEvents on the watched folder (pattern from `dmg-watch.swift`): `.png` created/renamed directly in the folder, not hidden, 50 KB–50 MB (Clop's filters), not tagged; waits until the size is stable. Plus a **safety rescan every 60 s** for untagged PNGs added in the last 10 min (Clop's watcher once died silently) and a stream restart on FSEvents error flags. |
+| `ClipboardWatcher` | Polls `NSPasteboard.general.changeCount` every 0.5 s (macOS has no clipboard notification). Applies Clop's filters (one item; skip concealed/transient/remote/design-app types; skip our own marker). Takes `public.png` data, or a file URL to an existing `.png`. |
+| `DragMonitor` + `DropZone` | Global `.leftMouseDragged` monitor → reads `NSPasteboard(name: .drag)` off the main thread when its `changeCount` changes (Clop's approach, §5.5) → shows/hides the drop zone. |
+| `PNGOptimizer` | Serial queue. `pngquant` (Clop's setting) → `oxipng`, keep only when smaller, backups, xattr tag. Three output modes: in place (folder), clipboard cache, OptimizedPics copy. |
+| `PDFCompressor` | Clop's adaptive DPI (`notes/clop-adaptive-dpi.swift`) + Clop's Ghostscript recipe, render check, writes the `-optimised` copy. |
+| `RenderCheck` | Port of `notes/pdf-render-check.swift` (validated; warn above 10 % ink lost per page). |
+| `ResultCards` | Floating cards (§5.4). |
+| `MenuBar` | Status icon with: Pause automatic optimisation, Open log, Quit. |
+| `Log` | One line per event to `~/Library/Logs/cloppy.log`, ISO-8601 UTC like the sibling projects. |
+
+Tool paths are absolute (`/opt/homebrew/bin/pngquant`, `oxipng`, `gs`); a missing tool shows an error
+card instead of failing silently.
+
+## 5. Behaviour spec
+
+### 5.1 PNG optimisation (shared by all PNG sources)
+
+1. The app reads the source and copies it to a work file in `~/Library/Caches/Cloppy/work/`. External
+   tools only ever touch the work folder (keeps the Documents permission on the app itself).
+2. `pngquant --speed 4 --quality 0-100 --skip-if-larger --force --output q.png -- in.png` (Clop's
+   setting for compression factor 30; with a floor of 0 it never refuses on quality).
+   Exit 0 → use `q.png`; exit 98 (not smaller) → fall back to the original; any other error → error card.
+3. `oxipng -o 2 --strip safe --quiet q.png`.
+4. Result kept only if smaller; otherwise the card says "Already optimal".
+5. The clipboard is replaced with one item: PNG data + file URL + path string + marker type
+   `com.lez.cloppy.optimised` (mirrors Clop's `copyImageFilePath = true`).
+6. Show a card.
+
+### 5.2 Where the result goes, per source
+
+- **Watched folder** — back up the original to `~/Library/Caches/Cloppy/backups/<id>-<name>.png`, set
+  xattr `com.lez.cloppy.optimised` **first**, then overwrite the original's bytes in place (truncate +
+  write): keeps the creation date (used by screenshot-cleanup) and Finder xattrs such as
+  `kMDItemIsScreenCapture`. If not smaller: tag only.
+- **Clipboard** — latest only: each new copy replaces the previous one; the optimised version replaces
+  the clipboard as soon as it is ready (typically under a second; pasting before that gives the
+  original). Finder-copied `.png`: optimise a copy in `~/Library/Caches/Cloppy/clipboard/` (original never
+  touched; pasting into Finder then creates the optimised file — same as Clop). Image data (⌘⌃⇧4 to
+  clipboard, "Copy Image"): saved as `…/clipboard/Clipboard <date>.png` first. The original clipboard data
+  is kept for "Restore". TIFF/JPEG-only clipboard content is ignored.
+- **Dropped on the drop zone** — write `~/Documents/OptimizedPics/<name>.png` (folder created if missing;
+  clash → `<name> 2.png`, `<name> 3.png`, …); original untouched; tag the new file. If the result is not
+  smaller, the copy is still written (unchanged) so the folder always holds what was dropped.
+  OptimizedPics is never watched.
+
+### 5.3 PDF (dropped on the drop zone)
+
+1. Refuse encrypted PDFs (error card).
+2. Resolution: Clop's adaptive choice (`notes/clop-adaptive-dpi.swift`). 300 → Clop's lossless pass.
+3. Run Ghostscript with Clop's full recipe — including its `pdfmark` handling, so Producer/dates are
+   blanked and Author/Title kept — on a work copy, **without `-q`**, capturing stderr.
+4. If the result is not smaller → no copy, card "Already optimal".
+5. Render check against the original. Write `<name>-optimised.pdf` next to the original either way,
+   but if any page lost > 10 % of its ink or Ghostscript reported an error, the card shows a **warning
+   naming the pages** to look at.
+6. Card: sizes and saving, chosen DPI, Open, Show in Finder.
+
+### 5.4 Result cards
+
+- Non-activating panel, bottom-right, stacked (newest at the bottom, max 5), hidden from screenshots
+  (`sharingType = .none`, matches Clop's `allowClopToAppearInScreenshots = false`), all Spaces.
+- Thumbnail (draggable out to other apps; PDF: first page), file name, "1.22 MB → 410 KB (−66 %)".
+- Actions:
+  - folder PNG: **Restore original** (writes the backup back in place and copies it), Show in Finder, Copy, Close;
+  - clipboard PNG: **Restore original** (puts the original back on the clipboard), Show in Finder, Copy, Close;
+  - dropped PNG: Show in Finder, Copy, Close (the original was never changed);
+  - PDF: Open, Show in Finder, Close; warning/error text when relevant.
+- Auto-hide after 8 s; hovering pauses it.
+- Debug flag `--show-in-screenshots` (launch argument) turns off the screenshot hiding for cards and the
+  drop zone, so the supervisor can capture them for QC. Off in the installed LaunchAgent.
+
+### 5.5 Drop zone
+
+- Detection (Clop's method, `Clop/ClopApp.swift` → `dragMonitor`): a global `NSEvent` monitor for
+  `.leftMouseDragged`; when `NSPasteboard(name: .drag).changeCount` changes, read the dragged file URLs
+  **on a background queue** (Clop notes pasteboard reads can block for 30 s+ when the pasteboard server is
+  slow) and only show the zone if at least one item is a `.png` or `.pdf` file. A global `.leftMouseUp`
+  monitor hides it again unless a drop is in progress.
+- Look: a rounded panel in the bottom-right card corner (above any cards) reading **"Drag to optimize"**
+  with PNG/PDF icons; highlights while hovered. Non-activating, hidden from screenshots, all Spaces.
+- On drop: each PNG → §5.1 + §5.2 (OptimizedPics), each PDF → §5.3, anything else ignored (folders too,
+  in v1). Several files at once are queued; each gets its own card; the clipboard ends up with the last PNG.
+
+## 6. Paths and identifiers
+
+| Thing | Value |
+|---|---|
+| Source | `~/Customization/cloppy` — `Sources/*.swift`, `build.sh`, `install.sh`, README, PLAN, notes |
+| App | `~/Library/Application Support/Cloppy/Cloppy.app` (same convention as the sibling projects) |
+| LaunchAgent | `~/Library/LaunchAgents/com.lez.cloppy.plist`, `RunAtLoad`, `KeepAlive {SuccessfulExit: false}` so "Quit" stays quit but crashes restart |
+| Watched folder | `~/Documents/ScreenShots` |
+| Dropped-PNG output | `~/Documents/OptimizedPics` |
+| Caches | `~/Library/Caches/Cloppy/{backups,clipboard,work}` |
+| Log | `~/Library/Logs/cloppy.log` |
+| Markers | xattr `com.lez.cloppy.optimised` on files; pasteboard type `com.lez.cloppy.optimised` |
+| Repo | private `KerrrIce/cloppy` (create only when the user asks) |
+
+## 7. Cut-over from Clop (only after Cloppy passes its tests)
+
+Clop keeps running for videos (Desktop automation + CLI). Cloppy takes over everything else it did; they
+must not both handle the ScreenShots folder or the clipboard, or both pop up a drop zone. Order:
+
+1. Build and test against a scratch folder (watched folder is a launch argument, like `dmg-watch`).
+2. Turn off Clop's overlapping features (leave `videoDirs` / video settings untouched):
+   ```
+   C=/Applications/Clop.app/Contents/SharedSupport/ClopCLI
+   $C pipeline detach --source ~/Documents/ScreenShots --type image --all
+   $C pipeline detach --source clipboard --type image --all
+   $C settings set enableClipboardOptimiser false
+   $C settings set enableDragAndDrop false
+   ```
+   Verify with `$C pipeline list`, `defaults read com.lowtechguys.Clop imageDirs` (empty) and `videoDirs`
+   (still `~/Desktop`), and by dragging a PNG and a video (Clop's zone never appears).
+3. Install Cloppy pointing at `~/Documents/ScreenShots`; approve the Documents-folder prompt.
+4. Videos by hand afterwards: `$C optimise video <file>` (Clop must be running; counts toward Clop's free
+   limit of 5 per session). Optional: link the CLI onto the PATH as `clop` if the user wants a shorter command.
+5. Rollback (if needed): `$C pipeline attach 'optimise -> copyToClipboard(format: imageData)' --source '~/Documents/ScreenShots' --type image --skip-optimisation`,
+   `settings set enableClipboardOptimiser true`, `settings set enableDragAndDrop true`, unload `com.lez.cloppy`.
+
+## 8. Changes to `~/Customization/screenshot-cleanup`
+
+- Clear `~/Library/Caches/Cloppy/backups` and `~/Library/Caches/Cloppy/clipboard` at login (keep clearing
+  Clop's backups too — Clop still makes them for videos).
+- Trash files in `~/Documents/OptimizedPics` created more than 30 days ago, with the same rule as
+  ScreenShots (top level only, hidden files skipped, `/usr/bin/trash`). A missing folder is not an error.
+- Its "Screenshot Cleanup.app" already has Documents access; check the run log after the change.
+- Update its README, re-run its `install.sh`, commit (push when asked).
+
+## 9. Test plan
+
+Always on copies; confirm originals are byte-identical afterwards (sha256) where they must not change.
+
+**PNG quality** — on the screenshot used in `notes/png-research.md`, expect ≈ 134 KB (−73 %); compare
+1:1 crops against the original (small coloured icons, thin coloured lines, dark gradients): no visible
+difference.
+
+**PNG, folder** — real screenshot (⌘⇧4); a burst of 5; a non-PNG and a hidden file (ignored); < 50 KB
+(ignored); file keeps `pHYs` 144 dpi, pixel size, creation date and `kMDItemIsScreenCapture`; no
+re-processing of our own write; clipboard holds the optimised PNG; Restore works; app restart via
+launchd; the safety rescan catches a simulated missed event.
+
+**PNG, clipboard** — ⌘⌃⇧4 to clipboard; "Copy Image" in a browser; PNG copied in Finder (original
+unchanged); two copies in a row (only the latest on the clipboard); a password from a password manager
+(ignored); text (ignored); Cloppy's own output (no loop); Restore puts the original back.
+
+**Drop zone** — appears only while dragging a PNG or PDF (not a .txt, not text selections, not a folder);
+disappears on release outside; "Drag to optimize" visible; a dropped PNG lands in OptimizedPics with the
+original unchanged; name clash → `<name> 2.png`; several files at once; no UI freeze while dragging;
+not visible in screenshots; Clop's zone never appears.
+
+**Cleanup** — a file in OptimizedPics back-dated 40 days is trashed at the next cleanup run; a recent one
+stays; Cloppy's backups/clipboard caches are emptied.
+
+**PDF** — the 4 test PDFs in `notes/pdf-research.md` with Clop's adaptive DPI: expected paper ≈ −25 %
+(300, lossless pass), tng ≈ −92 % (150), thesis ≈ −52 % (150), manual ≈ −65 % (100); copies named
+`-optimised`, render check passes, originals unchanged, Author/Title kept; a known-bad output
+(Ghostscript `/ebook` at PDF 1.5 on the paper) must trigger the warning; encrypted PDF; name clash;
+a PDF inside `~/Documents` (permission prompt).
+
+**Cards** — position, stacking, hover pause, 8 s hide, drag-out, not visible in screenshots.
+
+## 10. Build phases and jobs
+
+The code is written by Pi worker agents (`pi/zai/glm-5.3`, thinking max) dispatched through Paseo; Claude
+supervises, checks and merges (see `CLAUDE.md`, worker rules in `AGENTS.md`, log in `JOBS.md`). Each job
+runs in its own worktree branch `job/NN-…`, and its acceptance criteria come from §9.
+
+**Phase 0 — supervisor only** (folder already moved to `~/Customization/cloppy` on 2026-10-11):
+`git init -b main`, per-repo identity (see `AGENTS.md`), `.gitignore` (`.DS_Store`, build output), commit
+the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 0).
+
+| Job | Phase | Content | Acceptance (§9) | Gate |
+|---|---|---|---|---|
+| J01 | 1 | Project skeleton: `Sources/`, `build.sh` (swiftc → unsigned/ad-hoc signed `.app` in `build/`), `Log` | builds clean; app launches and logs | — |
+| J02 | 1 | `PNGOptimizer` (§5.1, three output modes) + `FolderWatcher` (§4) on a scratch folder given as argument; headless | PNG quality + PNG folder tests that don't need UI (sizes, `pHYs`, pixel size, creation date, xattrs, no re-processing, burst of 5, ignored files, safety rescan) | — |
+| J03 | 2 | `ResultCards` (§5.4) incl. a debug flag `--show-in-screenshots` so QC can capture them | card position/stacking/hover/8 s/drag-out; Restore for folder PNGs | **show user** |
+| J04 | 3 | `ClipboardWatcher` (§5.2) | PNG clipboard tests | warn user: clipboard prompt |
+| J05 | 4 | `DragMonitor` + `DropZone` (§5.5) + OptimizedPics output | drop zone tests | — |
+| J06 | 4 | `PDFCompressor` (Clop adaptive DPI + recipe) + `RenderCheck` (§5.3) | PDF tests incl. the known-bad warning | **show user** |
+| J07 | 5 | `MenuBar` + `install.sh` (`--uninstall`) + LaunchAgent plist + README | install/uninstall into a **test** label and scratch folder first | — |
+| J08 | 5 | Live install (§6 paths) + Clop cut-over (§7) | §7 verification steps | **user OK first** |
+| J09 | 5 | `~/Customization/screenshot-cleanup` changes (§8), in that repo | cleanup tests | **user OK first** |
+
+Jobs may be split further if a worker struggles; record that in `JOBS.md`. Pushing / creating the GitHub
+repo only when the user asks.
+
+## 11. Risks
+
+- **Clipboard privacy prompts**: recent macOS versions can ask before an app reads the clipboard
+  programmatically. Verify early in phase 3; may need "Allow" in Privacy & Security.
+- **Global drag monitoring**: mouse-event monitors normally need no permission (keyboard ones do) —
+  verify on this macOS version in phase 4.
+- **Permission prompts**: Documents (watched folder, OptimizedPics), plus one per protected folder where
+  a dropped PDF's copy is written.
+- **Ghostscript** can still drop content on unseen PDFs → mitigated by writing a copy and the render-check warning.
+- **PNG-only clipboard**: apps that only offer TIFF (some Safari copies) won't be optimised — by decision.
+- **Licensing**: Clop's recipe and DPI algorithm come from GPL-3.0 code; fine privately — revisit before
+  making the repo public.
+- **Workers**: Pi runs commands without approval prompts, and GLM-5.3 can't see images → strict rules in
+  `AGENTS.md`, one worktree per job, side-effect checks and all visual checks by the supervisor.
+- **Paseo + Pi untested here**: no Pi agent has run through Paseo yet → smoke test J00 before real work.
