@@ -90,4 +90,5 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   thumbnails sharp. Side effects none; general pasteboard changeCount unchanged (336).
 - Not checkable here (no Screen Recording, no synthetic mouse): real hover pause, button clicks, thumbnail
   drag-out, Show in Finder, on-screen look → user check at the Phase 2 gate (`/tmp/cloppy-qc/demo-cards.sh`).
+- Merged: `7d13559` on 2026-10-12
 
