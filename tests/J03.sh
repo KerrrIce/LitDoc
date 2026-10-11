@@ -513,6 +513,42 @@ check SF-snapshots $SF_OK "${#SF_PNGS[@]} snapshot PNG(s) in $SNAPFINAL ($(ls -l
 
 stop_app_checked C-stop
 
+# ================================================================ C16 memory: closed cards are freed
+
+# 30 results through a fresh app; "Physical footprint" (vmmap -summary) at three points.
+# PASS when 5 visible cards cost ≤ 50 MB and the 20 results between (b) and (c) — whose cards
+# have all auto-hidden — grow the footprint by ≤ 10 MB (the old Card↔hosting-view retain cycle
+# + full-size thumbnails leaked ≈ 8.7 MB per card: 284.9 MB after 30).
+footprint() {  # prints MB (float) of the running $APP_PID
+  vmmap -summary $APP_PID 2>/dev/null | awk '/Physical footprint:/ {print $3; exit}' | awk '
+    /^[0-9.]+G/ { printf "%.1f", $1 * 1024; exit }
+    /^[0-9.]+M/ { printf "%.1f", $1; exit }
+    /^[0-9.]+K/ { printf "%.1f", $1 / 1024; exit }'
+}
+
+start_app
+wait_for "started Cloppy" 10
+rm -f "$WATCH/readonly.png" "$WATCH/readonly2.png"   # keep run-3's untagged 444 failures out of the startup rescan
+for i in {1..30}; do
+  fresh_copy "$REF"
+  wait_for "optimised $WATCH/$REPLY " 25
+  if (( i == 5 )); then
+    sleep 1   # 5 cards visible
+    FP_A=$(footprint)
+  elif (( i == 10 )); then
+    sleep 9.5   # every card auto-hid (8 s) — nothing visible, all freed
+    FP_B=$(footprint)
+  fi
+done
+sleep 9.5   # last cards hidden; 20 more results came and went since (b)
+FP_C=$(footprint)
+OPT30=$(grep -c ' optimised ' "$LOG")
+C16_A=$(awk -v a="$FP_A" 'BEGIN { print (a <= 50) ? 1 : 0 }')
+C16_D=$(awk -v c="$FP_C" -v b="$FP_B" 'BEGIN { print (c - b <= 10) ? 1 : 0 }')
+check C16-five-cards $C16_A "after 5 results (cards visible): $FP_A MB (limit 50)"
+check C16-no-leak $C16_D "after 30: $FP_C MB vs $FP_B MB at 10 — growth $(awk -v c="$FP_C" -v b="$FP_B" 'BEGIN { printf "%.1f", c - b }') MB (limit 10), $OPT30 optimised lines total"
+stop_app_checked D-stop
+
 # ================================================================ C14 regression + hygiene
 
 GENERAL1=$($PB --general-changecount)

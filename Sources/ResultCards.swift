@@ -7,6 +7,7 @@
 
 import AppKit
 import Combine
+import ImageIO
 import SwiftUI
 
 // What one card shows. Built by PNGOptimizer right where it writes its result log line,
@@ -68,7 +69,7 @@ final class ResultCards {
     // directly above it, so it must keep working through this method only).
 
     func layoutStack() {
-        guard let visible = anchorScreen()?.visibleFrame else { return }
+        guard let visible = ResultCards.anchorScreen()?.visibleFrame else { return }
         let x = visible.maxX - ResultCards.cardWidth - ResultCards.edgeMargin
         var y = visible.minY + ResultCards.edgeMargin
         // cards[0] is the oldest = top; the newest (last) sits on the bottom edge.
@@ -81,8 +82,9 @@ final class ResultCards {
         }
     }
 
-    // The screen the mouse pointer is on, falling back to NSScreen.main (PLAN.md §5.4).
-    private func anchorScreen() -> NSScreen? {
+    // The screen the mouse pointer is on, falling back to NSScreen.main (PLAN.md §5.4) —
+    // also the screen whose backing scale sizes card thumbnails.
+    static func anchorScreen() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
         return NSScreen.screens.first { NSPointInRect(mouse, $0.frame) } ?? NSScreen.main
     }
@@ -124,7 +126,7 @@ final class ResultCards {
 
     // One line per visible card, top to bottom, then the count (tests/J03.sh parses this).
     private func dump() {
-        let visibleText = anchorScreen().map { rectText($0.visibleFrame) } ?? "0,0,0,0"
+        let visibleText = ResultCards.anchorScreen().map { rectText($0.visibleFrame) } ?? "0,0,0,0"
         for (index, card) in cards.enumerated() {
             let frame = card.panel.frame
             let kind = card.event.kind == .error ? "error" : "folder"
@@ -169,27 +171,59 @@ final class ResultCards {
 
 // MARK: - one card
 
-final class Card: ObservableObject {
+// What the SwiftUI view observes. Deliberately holds NO strong reference back to Card:
+// Card owns panel → hosting view → CardView → this model, so a model→card strong link would
+// keep a closed card (with its thumbnail) alive forever. Only ResultCards' array keeps cards
+// alive while they are shown; the weak card pointer is non-nil exactly until then.
+final class CardModel: ObservableObject {
+    let fileName: String
+    let isError: Bool
+    let thumbnail: NSImage?
+    @Published private(set) var status: String
+    @Published private(set) var restoreDisabled: Bool
+    fileprivate weak var card: Card?     // set by Card right after init
+
+    init(fileName: String, isError: Bool, status: String, restoreDisabled: Bool, thumbnail: NSImage?) {
+        self.fileName = fileName
+        self.isError = isError
+        self.status = status
+        self.restoreDisabled = restoreDisabled
+        self.thumbnail = thumbnail
+    }
+
+    // The buttons and the drag go back through the card (no-op once it is gone).
+    func perform(_ action: Card.CardAction) { card?.perform(action) }
+    func dragItemProvider() -> NSItemProvider? { card?.dragItemProvider() }
+
+    fileprivate func setStatus(_ text: String) { status = text }
+    fileprivate func disableRestore() { restoreDisabled = true }
+}
+
+final class Card {
     enum CardAction { case restore, copy, show, close }
 
     let event: ResultEvent
     let panel: NSPanel
-    private var hosting: CardHostingView<CardView>!   // var+IUO: built after init (it needs self)
+    let model: CardModel
+    var status: String { model.status }
+    private let hosting: CardHostingView<CardView>
     private unowned let owner: ResultCards
 
-    @Published private(set) var status: String
-    @Published private(set) var restoreDisabled: Bool
     private(set) var hovered = false
     private var hideAt: Date?                 // nil while hovered (paused)
     private var hideWork: DispatchWorkItem?
-    let thumbnail: NSImage?
 
     init(event: ResultEvent, config: Config, owner: ResultCards) {
         self.event = event
         self.owner = owner
-        self.status = event.status
-        self.restoreDisabled = event.backup == nil
-        self.thumbnail = NSImage(contentsOf: URL(fileURLWithPath: event.path))
+        let model = CardModel(
+            fileName: event.fileName,
+            isError: event.kind == .error,
+            status: event.status,
+            restoreDisabled: event.backup == nil,
+            thumbnail: Card.downsampledThumbnail(path: event.path)
+        )
+        self.model = model
 
         // Borderless + nonactivating: showing or clicking the card never activates Cloppy.
         let panel = NSPanel(
@@ -208,10 +242,29 @@ final class Card: ObservableObject {
         panel.sharingType = config.showInScreenshots ? .readOnly : .none   // hidden from screenshots
         self.panel = panel
 
-        let hosting = CardHostingView(rootView: CardView(card: self))
-        hosting.onHover = { [weak self] on in self?.setHovered(on) }
+        // The view observes the model only — no strong reference back to this Card, so
+        // removing it from the stack (and panel.contentView = nil in close) frees everything.
+        let hosting = CardHostingView(rootView: CardView(model: model))
         panel.contentView = hosting
         self.hosting = hosting
+        hosting.onHover = { [weak self] on in self?.setHovered(on) }
+        model.card = self
+    }
+
+    // A ~64 pt × backing-scale thumbnail (≈128 px on a 2× screen), decoded at that size by
+    // ImageIO — a visible card must not hold the decoded 3138×662 screenshot bitmap. The
+    // drag-out is unaffected: it provides the file URL, not this image.
+    private static func downsampledThumbnail(path: String) -> NSImage? {
+        let scale = ResultCards.anchorScreen()?.backingScaleFactor ?? 2
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 64.0 * scale,
+        ]
+        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 
     // Sizes the panel to its content, shows it and starts the auto-hide clock.
@@ -222,10 +275,13 @@ final class Card: ObservableObject {
     }
 
     // Tears the panel down. Safe to call twice (ResultCards also calls it on removal).
+    // With the panel's content dropped and the card removed from the stack, nothing retains
+    // the Card (the view observes CardModel, which only weakly points back) — panel, hosting
+    // view, view, model and thumbnail are all deallocated.
     func close() {
         cancelHide()
         panel.orderOut(nil)
-        panel.contentView = nil     // breaks the hosting view → Card retain cycle
+        panel.contentView = nil
     }
 
     // MARK: - actions (the UI buttons and the debug channel both go through here)
@@ -242,14 +298,14 @@ final class Card: ObservableObject {
     // "Restore original" (§5.4): the backup's bytes go back into the same inode, the optimised
     // tag stays so the file is never re-optimised, and the restored file lands on the pasteboard.
     private func restoreOriginal() {
-        guard !restoreDisabled, let backup = event.backup else { return }
+        guard !model.restoreDisabled, let backup = event.backup else { return }
         if let failure = PNGOptimizer.restoreOriginal(path: event.path, backup: backup) {
             setStatus("Restore failed: \(failure)")
             Log.write("error \(event.path): restore failed: \(failure)")
             return
         }
         setStatus("Restored original")
-        restoreDisabled = true
+        model.disableRestore()
         putFileOnPasteboard()
     }
 
@@ -327,7 +383,7 @@ final class Card: ObservableObject {
 
     // A new status line can change the content height (error texts wrap); resize and re-stack.
     private func setStatus(_ text: String) {
-        status = text
+        model.setStatus(text)
         refit()
         owner.layoutStack()
     }
@@ -360,22 +416,22 @@ final class CardHostingView<Content: View>: NSHostingView<Content> {
 // MARK: - the card's face
 
 private struct CardView: View {
-    @ObservedObject var card: Card
+    @ObservedObject var model: CardModel
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             thumbnail
                 .frame(width: 64, height: 64)
-                .onDrag { card.dragItemProvider() ?? NSItemProvider() }
+                .onDrag { model.dragItemProvider() ?? NSItemProvider() }
             VStack(alignment: .leading, spacing: 4) {
-                Text(card.event.fileName)
+                Text(model.fileName)
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(card.status)
+                Text(model.status)
                     .font(.system(size: 11))
-                    .foregroundStyle(card.event.kind == .error ? Color.red : Color.secondary)
-                    .lineLimit(card.event.kind == .error ? 3 : 2)
+                    .foregroundStyle(model.isError ? Color.red : Color.secondary)
+                    .lineLimit(model.isError ? 3 : 2)
                     .fixedSize(horizontal: false, vertical: true)
                 buttons
             }
@@ -389,7 +445,7 @@ private struct CardView: View {
     }
 
     @ViewBuilder private var thumbnail: some View {
-        if let image = card.thumbnail {
+        if let image = model.thumbnail {
             Image(nsImage: image).resizable().scaledToFit()
         } else {
             Image(systemName: "photo")
@@ -400,9 +456,9 @@ private struct CardView: View {
 
     private var buttons: some View {
         HStack(spacing: 8) {
-            if card.event.kind == .folder {
+            if !model.isError {
                 actionButton("Restore original", .restore)
-                    .disabled(card.restoreDisabled)
+                    .disabled(model.restoreDisabled)
                 actionButton("Show in Finder", .show)
                 actionButton("Copy", .copy)
             }
@@ -413,7 +469,7 @@ private struct CardView: View {
     }
 
     private func actionButton(_ title: String, _ action: Card.CardAction) -> some View {
-        Button(title) { card.perform(action) }
+        Button(title) { model.perform(action) }
             .buttonStyle(.link)
             .lineLimit(1)
             .fixedSize()
