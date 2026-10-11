@@ -118,6 +118,11 @@ Explain exactly what will change and how to roll back.
 - A Claude Code safety hook blocks `zsh -c '…'` scripts it can't parse for `rm`; write a script file and run it.
 - Ghostscript failures are silent; any PDF result must pass `notes/pdf-render-check.swift`, which was
   validated against known-bad files (broken 22–86 % ink lost per page, good ≤ 2.5 %).
-- Compare PNG results as 1:1 crops, not just file sizes (`notes/png-research.md`).
+- Compare PNG results as 1:1 crops, not just file sizes (`notes/png-research.md`). Supervisor tools in
+  `/tmp/cloppy-qc/tools/`: `cropcmp` (orig/opt crops stacked + diff stats), `pbdump` (named pasteboard dump;
+  for `general` it prints only the changeCount — never read the user's clipboard contents).
+- `screencapture` fails from the Paseo session ("could not create image from display": no Screen Recording
+  permission). Check panels with the app's own debug snapshot command (J03 `--debug-commands`), or ask the
+  user to look / grant the permission.
 - macOS privacy prompts (Documents, clipboard, possibly drag monitoring) will appear on the user's
   screen when the app first runs — warn the user before tests that trigger them.

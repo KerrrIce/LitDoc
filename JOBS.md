@@ -7,7 +7,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 |---|---|---|---|---|---|
 | J00 smoke test | `job/00-smoke` | 5d6f7df2 | 2026-10-12 | merged | pass, 1 round |
 | J01 skeleton | `job/01-skeleton` | 7da7e797 | 2026-10-12 | merged | pass, 2 rounds (log not O_APPEND) |
-| J02 PNG optimiser + watcher | `job/02-png` | 011ba217 | 2026-10-12 | running | |
+| J02 PNG optimiser + watcher | `job/02-png` | 011ba217 | 2026-10-12 | merged | pass, 2 rounds (8 robustness fixes) |
 
 <!-- Entry template, add below for each job:
 
@@ -50,4 +50,22 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   errors: missing watch folder 66, unknown arg 64 (usage on stderr), missing value 64, `--help` 0; append test
   keeps the external line intact; nothing left running; side effects none.
 - Merged: `19f1926` on 2026-10-12
+
+## J02 — PNG optimiser + folder watcher (headless)
+- Brief: `PNGOptimizer` (§5.1; in-place + copy modes), `FolderWatcher` (§4) on a scratch folder, results to the
+  pasteboard (`--pasteboard <name>` for tests), `--tools-dir`, `--rescan-interval`, `--debug-no-fsevents`,
+  one-shot `--optimise-copy`; tests in `tests/J02.sh`. Fixtures: read-only copies in `/tmp/cloppy-fixtures/png/`.
+- Worker: pi/zai/glm-5.3 (max), agent 011ba217, worktree `~/Customization/cloppy-worktrees/job-02-png`
+- Rounds: 2. Follow-up (8 points): IEND-gated hand-off (a half-written file gave a spurious error), failure
+  memory (missing tools → an error every rescan for 10 min), changed-during-optimisation guard, restore the
+  backup if the in-place write fails, single-line log, stream restart outside the FSEvents callback +
+  WatchRoot + release, tool stdout → /dev/null, no "ignored: already optimised" echo of our own writes.
+- QC: build ok, no warnings. `tests/J02.sh` run by supervisor: 49/49 (round 1), 54/54 (round 2).
+  Reference screenshot 486,642 → 133,724 B (−73 %), sha256 `0c550f9e…` = supervisor's own run of the exact
+  commands; 3138×662, 144 dpi, inode + birth time + 7 xattrs kept. 1:1 crops (traffic lights, blue icons,
+  avatar, purple badge, dark panel): no visible difference; whole image mean abs diff 0.11/255.
+  Extra supervisor tests: PNG with junk after IEND → optimised after the 10 s fallback (133,724 B); watched
+  folder renamed away and back → 2 stream restarts, next PNG optimised. Read-only PNG → "cannot set xattr"
+  error, file untouched (correct; message to include errno → folded into J03).
+  Side effects none; fixtures unchanged; general pasteboard changeCount unchanged (332).
 
