@@ -8,6 +8,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J00 smoke test | `job/00-smoke` | 5d6f7df2 | 2026-10-12 | merged | pass, 1 round |
 | J01 skeleton | `job/01-skeleton` | 7da7e797 | 2026-10-12 | merged | pass, 2 rounds (log not O_APPEND) |
 | J02 PNG optimiser + watcher | `job/02-png` | 011ba217 | 2026-10-12 | merged | pass, 2 rounds (8 robustness fixes) |
+| J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | running | |
 
 <!-- Entry template, add below for each job:
 
@@ -67,5 +68,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Extra supervisor tests: PNG with junk after IEND → optimised after the 10 s fallback (133,724 B); watched
   folder renamed away and back → 2 stream restarts, next PNG optimised. Read-only PNG → "cannot set xattr"
   error, file untouched (correct; message to include errno → folded into J03).
-  Side effects none; fixtures unchanged; general pasteboard changeCount unchanged (332).
+  Side effects none; fixtures unchanged; general pasteboard changeCount unchanged during the test run (332; later
+  336 — not Cloppy: every run with pasteboard code used a test pasteboard; likely the user copying / Clop).
+- Merged: `d228986` on 2026-10-12
 
