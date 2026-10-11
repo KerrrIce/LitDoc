@@ -15,7 +15,7 @@ if let source = config.optimiseCopy {
     let outcome = PNGOptimizer(config: config)
         .optimiseSync(path: source, mode: .copy(to: config.optimizedDir))
     switch outcome {
-    case .optimised(_, _, let output), .alreadyOptimal(let output, _):
+    case .optimised(_, _, let output, _), .alreadyOptimal(let output, _):
         print(output)
         exit(0)
     case .failed(let message):
