@@ -62,6 +62,14 @@ user how to proceed (switch model, split the job, or let you fix it).
    includes `/opt/homebrew/bin`). If the smoke test fails, use the `paseo-help` skill before anything else.
 1. `create_workspace { isolation: "worktree", mode: "branch-off", branchName: "job/NN-short-name",
    baseBranch: "refs/heads/main", path: "<this repo>", title: "Cloppy JNN …" }` — one worktree per job.
+   **Currently broken** (2026-10-12): the Paseo daemon registered this folder before `git init` and
+   keeps `isGit: false` in memory ("Create worktree requires a git repository"; `paseo reload` and
+   `project create` don't fix it; `~/.paseo/projects/*.json` already say `git`). Only a daemon restart
+   clears it, and that would interrupt the supervisor's own Paseo session, so ask the user first. Until
+   then, use the workaround: `git worktree add -b job/NN-… ~/Customization/cloppy-worktrees/job-NN-… main`,
+   then `create_workspace { isolation: "local", path: <that folder>, title }` (Paseo lists it as kind
+   `worktree`). Step 5 then also needs `git worktree remove <folder>` (`archive_workspace` won't delete a
+   worktree Paseo didn't create).
 2. `create_agent { title, provider: "pi/zai/glm-5.3", settings: { thinkingOptionId: "max" },
    workspaceId, initialPrompt: <brief> }`. Leave `notifyOnFinish` on. Max thinking is slow — 10–30+ min
    is normal. **Don't poll**; the finish notification arrives on its own.
