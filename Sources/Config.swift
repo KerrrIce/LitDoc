@@ -16,12 +16,13 @@ struct Config {
     let pasteboardName: String?   // nil = the general pasteboard (job J02: --pasteboard)
     let rescanInterval: Double    // seconds between safety rescans (PLAN.md §4, job J02)
     let debugNoFSEvents: Bool     // tests: no FSEvents stream, rescans only (simulates a missed event)
+    let debugCommands: Bool       // tests/QC: accept com.lez.cloppy.debug commands (job J03)
     let optimiseCopy: String?     // one-shot: optimise a copy of this file into --optimized-dir, then exit
 
     private static let usage = [
         "usage: Cloppy [--watch <folder>] [--optimized-dir <folder>] [--cache-dir <folder>]",
         "              [--log <file>] [--tools-dir <folder>] [--pasteboard <name>]",
-        "              [--rescan-interval <seconds>] [--optimise-copy <file>]",
+        "              [--rescan-interval <seconds>] [--optimise-copy <file>] [--debug-commands]",
         "              [--show-in-screenshots] [--debug-no-fsevents] [--print-config] [--help]",
         "",
         "  --watch <folder>            folder to watch for new PNGs (default: none)",
@@ -39,6 +40,8 @@ struct Config {
         "                              print its path and exit (no watching, no pasteboard)",
         "  --show-in-screenshots       let result cards appear in screenshots (debug)",
         "  --debug-no-fsevents         don't start the FSEvents stream; rely on rescans (tests)",
+        "  --debug-commands            accept com.lez.cloppy.debug distributed notifications that", 
+        "                              drive the result cards (tests/QC; dump/snapshot/action/hover/drag)",
         "  --print-config              print the resolved settings and exit",
         "  --help                      show this help and exit",
     ].joined(separator: "\n")
@@ -56,6 +59,7 @@ struct Config {
         var optimiseCopy: String?
         var showInScreenshots = false
         var debugNoFSEvents = false
+        var debugCommands = false
         var printConfig = false
 
         var i = 1
@@ -89,6 +93,9 @@ struct Config {
             case "--debug-no-fsevents":
                 debugNoFSEvents = true
                 i += 1
+            case "--debug-commands":
+                debugCommands = true
+                i += 1
             case "--print-config":
                 printConfig = true
                 i += 1
@@ -111,6 +118,7 @@ struct Config {
             pasteboardName: pasteboardName,
             rescanInterval: rescanInterval ?? 60,
             debugNoFSEvents: debugNoFSEvents,
+            debugCommands: debugCommands,
             optimiseCopy: optimiseCopy
         )
         if printConfig {  // resolved settings only: nothing is created, nothing is logged
@@ -123,6 +131,7 @@ struct Config {
             print("pasteboard: \(pasteboardName ?? "general")")
             print("rescanInterval: \(config.rescanInterval)")
             print("debugNoFSEvents: \(debugNoFSEvents)")
+            print("debugCommands: \(debugCommands)")
             print("optimiseCopy: \(optimiseCopy ?? "none")")
             exit(0)
         }

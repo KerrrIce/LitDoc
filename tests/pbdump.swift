@@ -17,6 +17,7 @@ guard args.count == 2 else {
 }
 
 let pasteboard = NSPasteboard(name: NSPasteboard.Name(args[1]))
+print("changecount=\(pasteboard.changeCount)")
 let items = pasteboard.pasteboardItems ?? []
 print("items=\(items.count)")
 for (index, item) in items.enumerated() {

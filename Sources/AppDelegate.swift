@@ -6,6 +6,9 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let config: Config
     private var watcher: FolderWatcher?
+    private var optimizer: PNGOptimizer?
+    private var cards: ResultCards?
+    private var debugCommands: DebugCommands?
     private var signalSources: [DispatchSourceSignal] = []  // kept alive, or their handlers never fire
 
     init(config: Config) {
@@ -22,9 +25,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   + " tools=\(config.toolsDir)"
                   + " pasteboard=\(config.pasteboardName ?? "general")"
                   + " rescan=\(config.rescanInterval)s"
-                  + " noFSEvents=\(config.debugNoFSEvents)")
+                  + " noFSEvents=\(config.debugNoFSEvents)"
+                  + " debugCommands=\(config.debugCommands)")
+        let optimizer = PNGOptimizer(config: config)
+        self.optimizer = optimizer
+        // One card per result line; cards are main-thread only (PNGOptimizer.emit hops over).
+        let cards = ResultCards(config: config)
+        self.cards = cards
+        optimizer.onResult = { [weak cards] event in cards?.show(event) }
+        if config.debugCommands {
+            debugCommands = DebugCommands(cards: cards)
+        }
         if let watch = config.watch {
-            let optimizer = PNGOptimizer(config: config)
             let watcher = FolderWatcher(folder: watch, config: config, optimizer: optimizer)
             watcher.start()
             self.watcher = watcher

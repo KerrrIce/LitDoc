@@ -15,13 +15,16 @@ enum Xattr {
         getxattr(path, name, nil, 0, 0, 0) >= 0
     }
 
+    // Nil on success; on failure the system's reason ("Permission denied", …) so callers can
+    // log cannot-set-xattr errors with a cause (job J03, requirement 5).
     @discardableResult
-    static func set(_ name: String, path: String, value: String = "true") -> Bool {
+    static func set(_ name: String, path: String, value: String = "true") -> String? {
         var value = value
-        return value.withUTF8 { buffer in
-            guard let base = buffer.baseAddress else { return false }
-            return setxattr(path, name, base, buffer.count, 0, 0) == 0
+        let code = value.withUTF8 { buffer -> Int32 in
+            guard let base = buffer.baseAddress else { return -1 }
+            return setxattr(path, name, base, buffer.count, 0, 0)
         }
+        return code == 0 ? nil : String(cString: strerror(errno))
     }
 
     // Best-effort removal; false just means it was not there (or is already gone).
@@ -38,7 +41,7 @@ final class PNGOptimizer {
     }
 
     enum Outcome {
-        case optimised(before: Int, after: Int, output: String)
+        case optimised(before: Int, after: Int, output: String, backup: String?)
         case alreadyOptimal(output: String, size: Int)
         case failed(String)
         case retry   // in place only: the source changed while the tools ran — watcher re-queues it
@@ -52,6 +55,27 @@ final class PNGOptimizer {
 
     init(config: Config) {
         self.config = config
+    }
+
+    // Job J03: set by the app delegate — one event per result line ("optimised" / "already
+    // optimal" / "error"), delivered on the main thread, because cards are main-thread only.
+    // nil (one-shot --optimise-copy mode) means no UI is watching.
+    var onResult: ((ResultEvent) -> Void)?
+
+    private func emit(_ event: ResultEvent) {
+        guard onResult != nil else { return }
+        DispatchQueue.main.async { [weak self, event] in self?.onResult?(event) }
+    }
+
+    // "487 KB → 134 KB (−73 %)" — ByteCountFormatter .file style, true-minus sign (§5.4).
+    static func statusLine(before: Int, after: Int) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        let percent = before > 0
+            ? Int((Double(before - after) / Double(before) * 100).rounded())
+            : 0
+        return "\(formatter.string(fromByteCount: Int64(before))) → \(formatter.string(fromByteCount: Int64(after)))"
+            + " (−\(percent) %)"
     }
 
     // Watcher entry (folder mode): enqueues on the serial queue; the completion fires once the
@@ -176,8 +200,8 @@ final class PNGOptimizer {
         // Tag FIRST, then overwrite the bytes in place (same inode): the creation date (used by
         // screenshot-cleanup) and Finder xattrs (kMDItemIsScreenCapture, …) survive. No
         // replace/rename — that would give the file a new inode and drop them.
-        guard Xattr.set(PNGOptimizer.tag, path: path) else {
-            return fail(path, "cannot set xattr \(PNGOptimizer.tag)")
+        if let reason = Xattr.set(PNGOptimizer.tag, path: path) {
+            return fail(path, "cannot set xattr \(PNGOptimizer.tag): \(reason)")
         }
         do {
             let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
@@ -197,7 +221,10 @@ final class PNGOptimizer {
         }
         Log.write("optimised \(path) \(before) -> \(data.count) bytes (\(percent(before, data.count))) [folder]")
         putOnPasteboard(path: path, data: data)
-        return .optimised(before: before, after: data.count, output: path)
+        emit(ResultEvent(kind: .folder, path: path,
+                         status: PNGOptimizer.statusLine(before: before, after: data.count),
+                         backup: backupPath))
+        return .optimised(before: before, after: data.count, output: path, backup: backupPath)
     }
 
     // Best-effort rollback after a failed in-place write; returns a short outcome for the log.
@@ -218,11 +245,12 @@ final class PNGOptimizer {
     }
 
     private func tagInPlace(_ path: String, data: Data) -> Outcome {
-        guard Xattr.set(PNGOptimizer.tag, path: path) else {
-            return fail(path, "cannot set xattr \(PNGOptimizer.tag)")
+        if let reason = Xattr.set(PNGOptimizer.tag, path: path) {
+            return fail(path, "cannot set xattr \(PNGOptimizer.tag): \(reason)")
         }
         Log.write("already optimal \(path) [folder]")
         putOnPasteboard(path: path, data: data)
+        emit(ResultEvent(kind: .folder, path: path, status: "Already optimal", backup: nil))
         return .alreadyOptimal(output: path, size: data.count)
     }
 
@@ -242,14 +270,18 @@ final class PNGOptimizer {
         } catch {
             return fail(source, "cannot write \(target): \(error)")
         }
-        guard Xattr.set(PNGOptimizer.tag, path: target) else {
-            return fail(source, "cannot set xattr \(PNGOptimizer.tag) on \(target)")
+        if let reason = Xattr.set(PNGOptimizer.tag, path: target) {
+            return fail(source, "cannot set xattr \(PNGOptimizer.tag) on \(target): \(reason)")
         }
         if changed {
             Log.write("optimised \(target) \(before) -> \(data.count) bytes (\(percent(before, data.count))) [copy]")
-            return .optimised(before: before, after: data.count, output: target)
+            emit(ResultEvent(kind: .folder, path: target,
+                             status: PNGOptimizer.statusLine(before: before, after: data.count),
+                             backup: nil))
+            return .optimised(before: before, after: data.count, output: target, backup: nil)
         }
         Log.write("already optimal \(target) [copy]")
+        emit(ResultEvent(kind: .folder, path: target, status: "Already optimal", backup: nil))
         return .alreadyOptimal(output: target, size: data.count)
     }
 
@@ -265,25 +297,33 @@ final class PNGOptimizer {
         return nil
     }
 
-    // MARK: - pasteboard (§5.1 step 5, folder mode only for now)
+    // MARK: - pasteboard (§5.1 step 5)
 
-    // One item: PNG data + file URL + path string + the marker type (mirrors Clop's
-    // copyImageFilePath = true). Always on the main thread; NSPasteboard(name:) with
-    // --pasteboard so tests never touch the user's real clipboard.
     private func putOnPasteboard(path: String, data: Data) {
-        let name = config.pasteboardName.map { NSPasteboard.Name($0) } ?? .general
-        let url = URL(fileURLWithPath: path)
+        let name = config.pasteboardName
         DispatchQueue.main.async {
-            let pasteboard = NSPasteboard(name: name)
+            if !Pasteboard.writeItem(path: path, data: data, name: name) {
+                Log.write("error \(path): pasteboard write failed")
+            }
+        }
+    }
+
+    // Card actions (Copy, Restore — job J03) write the very same item; main thread only.
+    enum Pasteboard {
+        // One item: PNG data + file URL + path string + the marker type (mirrors Clop's
+        // copyImageFilePath = true). NSPasteboard(name:) with --pasteboard so tests never touch
+        // the user's real clipboard.
+        @discardableResult
+        static func writeItem(path: String, data: Data, name: String?) -> Bool {
+            assert(Thread.isMainThread)
+            let pasteboard = NSPasteboard(name: name.map { NSPasteboard.Name($0) } ?? .general)
             pasteboard.clearContents()
             let item = NSPasteboardItem()
             item.setData(data, forType: .png)
-            item.setString(url.absoluteString, forType: .fileURL)
+            item.setString(URL(fileURLWithPath: path).absoluteString, forType: .fileURL)
             item.setString(path, forType: .string)
             item.setString("true", forType: NSPasteboard.PasteboardType(PNGOptimizer.tag))
-            if !pasteboard.writeObjects([item]) {
-                Log.write("error \(path): pasteboard write failed")
-            }
+            return pasteboard.writeObjects([item])
         }
     }
 
@@ -375,6 +415,35 @@ final class PNGOptimizer {
 
     private func fail(_ path: String, _ message: String) -> Outcome {
         Log.write("error \(path): \(message)")
+        emit(ResultEvent(kind: .error, path: path, status: message, backup: nil))
         return .failed(message)
+    }
+
+    // Card "Restore original" (§5.4, job J03): write the backup's bytes back into the file in
+    // place — same inode, creation date and Finder xattrs survive, and the optimised tag stays,
+    // so the file is never re-optimised. Nil on success; an error message (with the system's
+    // reason) on failure, with the file left untouched. Main thread (a card action).
+    static func restoreOriginal(path: String, backup: String) -> String? {
+        let fm = FileManager.default
+        guard let data = fm.contents(atPath: backup) else {
+            let reason = fm.fileExists(atPath: backup) ? "cannot read file" : "no such file"
+            return "cannot read backup \(backup): \(reason)"
+        }
+        do {
+            let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
+            do {
+                try handle.truncate(atOffset: 0)
+                try handle.write(contentsOf: data)
+                try handle.synchronize()
+                try? handle.close()
+            } catch {
+                try? handle.close()
+                return "cannot write \(path): \(error)"
+            }
+        } catch {
+            return "cannot write \(path): \(error)"
+        }
+        Log.write("restored \(path) from \(backup)")
+        return nil
     }
 }
