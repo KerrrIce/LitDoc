@@ -7,6 +7,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 |---|---|---|---|---|---|
 | J00 smoke test | `job/00-smoke` | 5d6f7df2 | 2026-10-12 | merged | pass, 1 round |
 | J01 skeleton | `job/01-skeleton` | 7da7e797 | 2026-10-12 | merged | pass, 2 rounds (log not O_APPEND) |
+| J02 PNG optimiser + watcher | `job/02-png` | 011ba217 | 2026-10-12 | running | |
 
 <!-- Entry template, add below for each job:
 
@@ -48,4 +49,5 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   SIGTERM → exit 0 + `stopped (signal 15)`; SIGINT → `stopped (signal 2)`; `open -n -g` → `type="UIElement"`;
   errors: missing watch folder 66, unknown arg 64 (usage on stderr), missing value 64, `--help` 0; append test
   keeps the external line intact; nothing left running; side effects none.
+- Merged: `19f1926` on 2026-10-12
 
