@@ -33,6 +33,7 @@ optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboa
 | Folder watch | `~/Documents/ScreenShots`, replace original in place, put the result on the clipboard. |
 | Clipboard | Copied PNGs are optimised and the clipboard is **replaced** with the optimised version. **Latest only** — no accumulation (Clop's `copyConsecutiveClipboardImages` is not carried over). |
 | Result card | Floating card, **bottom-right**, auto-hides after **8 s**, stays while hovered. |
+| Card actions | (2026-10-12) **Share** menu with AirDrop, Mail, Blip, LocalSend; **click + ⌘C** copies the card's file instead of a Copy button; "Already optimal" keeps a greyed-out Restore; error cards keep the technical message. |
 | Drop zone | Appears while a **PNG or PDF** file is being dragged, showing "Drag to optimize". |
 | Dropped PNG | Optimised **copy** in **`/Users/lez/Documents/OptimizedPics`**; original untouched; result on the clipboard; name clash → `<name> 2.png`. |
 | OptimizedPics cleanup | **Yes**: the login cleanup trashes files there older than 30 days, same rule as ScreenShots (§8). |
@@ -117,11 +118,19 @@ card instead of failing silently.
 - Non-activating panel, bottom-right, stacked (newest at the bottom, max 5), hidden from screenshots
   (`sharingType = .none`, matches Clop's `allowClopToAppearInScreenshots = false`), all Spaces.
 - Thumbnail (draggable out to other apps; PDF: first page), file name, "1.22 MB → 410 KB (−66 %)".
-- Actions:
-  - folder PNG: **Restore original** (writes the backup back in place and copies it), Show in Finder, Copy, Close;
-  - clipboard PNG: **Restore original** (puts the original back on the clipboard), Show in Finder, Copy, Close;
-  - dropped PNG: Show in Finder, Copy, Close (the original was never changed);
-  - PDF: Open, Show in Finder, Close; warning/error text when relevant.
+- Actions (changed 2026-10-12 after the user tried the Phase 2 cards):
+  - folder PNG: **Restore original** (writes the backup back in place and copies it; greyed out when there is
+    nothing to restore, e.g. "Already optimal"), Show in Finder, Share, Close;
+  - clipboard PNG: **Restore original** (puts the original back on the clipboard), Show in Finder, Share, Close;
+  - dropped PNG: Show in Finder, Share, Close (the original was never changed);
+  - PDF: Open, Show in Finder, Share, Close; warning/error text when relevant;
+  - error: Close only; the card shows the technical error message (kept as is).
+- **Share** opens a menu with exactly **AirDrop, Mail, Blip, LocalSend**, in that order (the system share
+  services / share extensions; one that isn't available is left out). It shares the card's file. The card
+  doesn't auto-hide while the menu is open or a share is in progress.
+- **Copy = click the card, then ⌘C** (no Copy button): clicking a card selects it (highlighted; it takes
+  keyboard focus without activating Cloppy, so the other app stays in front); ⌘C copies the card's file —
+  PNG: the same pasteboard item as the automatic copies; PDF: file URL + PDF data. The card briefly says "Copied".
 - Auto-hide after 8 s; hovering pauses it.
 - Debug flag `--show-in-screenshots` (launch argument) turns off the screenshot hiding for cards and the
   drop zone, so the supervisor can capture them for QC. Off in the installed LaunchAgent.
