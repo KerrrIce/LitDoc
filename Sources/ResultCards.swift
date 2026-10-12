@@ -17,7 +17,8 @@
 // DebugCommands.swift, which runs the very same code paths as the UI.
 // J03c: share UIs never anchor on a card — an invisible, centred ShareAnchor window
 // (ShareServices.swift) is their source window instead, so pickers and sheets stay fully on
-// screen; and a double-click opens Preview only on clickCount == 2, so a triple click does
+// screen on the stack's display (for Blip/LocalSend the anchor also becomes the key window);
+// and a double-click opens Preview only on clickCount == 2, so a triple click does
 // not open it twice.
 
 import AppKit
@@ -130,7 +131,10 @@ final class ResultCards {
         }
         card.setPreviewPaused(true)
         quickLookCard = card
-        QuickLookController.shared.show(url: URL(fileURLWithPath: card.event.path))
+        QuickLookController.shared.show(
+            url: URL(fileURLWithPath: card.event.path),
+            centredIn: stackVisibleFrame()      // the stack's screen, never the main display
+        )
         startQuickLookPoll()
         return true
     }
@@ -265,8 +269,17 @@ final class ResultCards {
             } else {
                 card.logShareMenu(index: Int(parts[1]) ?? 0)
             }
-        case "action" where parts.count == 3, "hover" where parts.count == 3, "drag" where parts.count == 2:
+        case "action" where parts.count == 3, "action" where parts.count == 4 && parts[3] == "dry",
+             "hover" where parts.count == 3, "drag" where parts.count == 2:
             guard let card = card(at: parts[1], command: command) else { break }
+            if parts[0] == "action", parts.count == 4 {   // `action <i> open dry`: log only (J03c)
+                guard parts[2] == "open" else {
+                    Log.write("debug: unknown verb: \(parts[2]) dry")
+                    break
+                }
+                card.openWithDefaultApp(dry: true)
+                break
+            }
             handleCardCommand(card, index: Int(parts[1]) ?? 0, verb: parts.count > 2 ? parts[2] : nil)
         case "share-anchor" where parts.count == 2:
             guard let card = card(at: parts[1], command: command) else { break }
@@ -299,6 +312,7 @@ final class ResultCards {
         switch verb {
         case "restore": card.perform(.restore)      // exactly the code path of the button
         case "copy": card.perform(.copy)            // alias of the ⌘C path
+        case "open": card.openWithDefaultApp(dry: false)   // the Open button's path
         case "show": card.perform(.show)
         case "on": card.setHovered(true)            // exactly the code path of the tracking area
         case "off": card.setHovered(false)
@@ -389,29 +403,70 @@ enum FocusReturn {
 // never active, so showing the panel activates the app (remembering the frontmost app first —
 // focus goes back to it when the panel closes, see FocusReturn). The panel itself takes key
 // focus from the card, which ends the selection; Space inside the panel closes it, as does
-// our toggle while it is open.
+// our toggle while it is open. Since J03c round 2 it opens centred on the stack screen's
+// visible frame (not wherever the system puts panels by default — the user's Quick Look used
+// to appear on the built-in display while the cards were on an external one).
 final class QuickLookController: NSObject, QLPreviewPanelDataSource {
     static let shared = QuickLookController()
     private var url: URL?
     private var panel: QLPreviewPanel?          // created once, then kept (never just to poll)
+    private var centringFrame: NSRect?          // the stack screen's visible frame while shown
+    private var didResizeObserver: NSObjectProtocol?
 
     var isVisible: Bool {
         panel?.isVisible ?? false
     }
 
-    func show(url newURL: URL) {
+    deinit {
+        if let didResizeObserver {
+            NotificationCenter.default.removeObserver(didResizeObserver)
+        }
+    }
+
+    func show(url newURL: URL, centredIn visible: NSRect?) {
         guard let panel = self.panel ?? QLPreviewPanel.shared() else { return }
         self.panel = panel
+        centringFrame = visible
+        if didResizeObserver == nil {
+            // Loading the file can resize the panel after it appears; re-centre it on the
+            // stack screen then. windowDidResize only — a panel the user dragged stays put.
+            didResizeObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResizeNotification, object: panel, queue: .main
+            ) { [weak self] _ in self?.centrePanel() }
+        }
         url = newURL
         panel.dataSource = self
         panel.reloadData()
         FocusReturn.rememberFrontmost()
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
+        centrePanel()
     }
 
     func close() {
         panel?.orderOut(nil)
+    }
+
+    // The frame the panel would get on this screen without showing anything (`keys <i> space
+    // dry` logs it): its own size — the shared panel is created if needed, which does NOT
+    // show it — centred on the visible frame, exactly like show(centredIn:) places it.
+    static func dryFrame(visible: NSRect?) -> NSRect? {
+        guard let visible,
+              let panel = QuickLookController.shared.panel ?? QLPreviewPanel.shared()
+        else { return nil }
+        let size = panel.frame.size
+        return NSRect(
+            x: visible.midX - size.width / 2, y: visible.midY - size.height / 2,
+            width: size.width, height: size.height
+        )
+    }
+
+    private func centrePanel() {
+        guard let panel, let centringFrame else { return }
+        let size = panel.frame.size
+        panel.setFrameOrigin(NSPoint(
+            x: centringFrame.midX - size.width / 2, y: centringFrame.midY - size.height / 2
+        ))
     }
 
     // MARK: QLPreviewPanelDataSource
@@ -496,18 +551,20 @@ final class CardModel: ObservableObject {
 }
 
 final class Card: NSObject {
-    enum CardAction { case restore, copy, show, share }
+    enum CardAction { case restore, copy, open, show, share }
 
     // The card's hover buttons (§5.4), one source for the SwiftUI buttons and the dump's
     // buttons= field. Copy is not a button (click + ⌘C instead); .copy stays as the action
-    // behind ⌘C and the `action <i> copy` alias. There is no Close button — cards close by
-    // dragging right or auto-hide.
-    static let buttonActions: [CardAction] = [.restore, .show, .share]
+    // behind ⌘C and the `action <i> copy` alias. Open (J03c round 2) runs the card's file
+    // with its default app; the double-click keeps naming Preview explicitly. There is no
+    // Close button — cards close by dragging right or auto-hide.
+    static let buttonActions: [CardAction] = [.restore, .open, .show, .share]
 
     static func title(for action: CardAction) -> String {
         switch action {
         case .restore: return "Restore original"
         case .copy: return "Copy"
+        case .open: return "Open"
         case .show: return "Show in Finder"
         case .share: return "Share"
         }
@@ -517,6 +574,7 @@ final class Card: NSObject {
         switch action {
         case .restore: return "arrow.uturn.backward"
         case .copy: return "doc.on.doc"
+        case .open: return "arrow.up.forward.app"
         case .show: return "folder"
         case .share: return "square.and.arrow.up"
         }
@@ -685,9 +743,19 @@ final class Card: NSObject {
         switch action {
         case .restore: restoreOriginal()
         case .copy: performCopy()
+        case .open: openWithDefaultApp(dry: false)
         case .show: NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: event.path)])
         case .share: openShareMenu()
         }
+    }
+
+    // "Open" (§5.4, J03c round 2): the card's file with its default app (Preview for PNG on
+    // this Mac today) — the double-click stays "open in Preview" explicitly. `action <i>
+    // open dry` logs the line without opening anything.
+    func openWithDefaultApp(dry: Bool) {
+        Log.write("open \(event.path) with default app")
+        guard !dry else { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: event.path))
     }
 
     // "Restore original" (§5.4): the backup's bytes go back into the same inode, the optimised
@@ -807,10 +875,16 @@ final class Card: NSObject {
         )
     }
 
-    // `keys <i> space dry` logs without showing anything; the real path is Space on the
-    // selected card (which logs the same line when it opens the panel).
+    // `keys <i> space dry` (J03b): logs without showing anything; since J03c round 2 the
+    // line also carries the frame the panel would get — centred on the stack screen, like
+    // the share anchor — and that screen's visible frame, so the placement is checkable
+    // without ever opening Quick Look. The real path is Space on the selected card.
     func logQuickLook() {
-        Log.write("quicklook \(event.path)")
+        let visible = owner.stackVisibleFrame()
+        let frame = QuickLookController.dryFrame(visible: visible)
+            ?? NSRect(x: 0, y: 0, width: 0, height: 0)
+        Log.write("quicklook \(event.path) frame=\(owner.rectText(frame))"
+            + " visible=\(visible.map { owner.rectText($0) } ?? "0,0,0,0")")
     }
 
     // MARK: drag right to close (the hosting view drives this; `swipe <i> <dx>` feeds it)
@@ -925,12 +999,13 @@ final class Card: NSObject {
         else { return }
         service.delegate = self
         setSharePaused(true)                       // until didShareItems / didFailToShareItems
+        owner.shareAnchor.begin(visibleFrame: owner.stackVisibleFrame())   // ordered in, centred
         if target.needsCallerActive {
             FocusReturn.rememberFrontmost()        // their sheets need an active caller (J03b)
             NSApp.activate()
-        }
+            owner.shareAnchor.makeKey()            // sheets follow the key window (J03c r2),
+        }                                          // so they land on the anchor's screen
         Log.write("share \(target.canonicalName) \(event.path)")
-        owner.shareAnchor.begin(visibleFrame: owner.stackVisibleFrame())   // ordered in, centred
         service.perform(withItems: [URL(fileURLWithPath: event.path)])
     }
 

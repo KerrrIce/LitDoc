@@ -15,6 +15,10 @@
 # visible frame that share UIs anchor to instead of the corner card (C28) — and
 # `clicks <i> <n> dry`, n down/up pairs with clickCount 1…n through the real mouseUp path:
 # a double AND a triple click open Preview exactly once (C29, J03c bug 2).
+# J03c round 2: the Open button in the row (C17 now expects 4 buttons, C30 logs the
+# default-app open dry), the Quick Look panel's dry frame — centred on the stack screen
+# like the share anchor (C31) — and snapshot sets for the supervisor in
+# /tmp/cloppy-J03c/snap-final/{rest,hover} (the 4-button row must fit the 196 pt card).
 # Re-runnable: wipes the scratch folders (incl. snap-final) at the start.
 
 set -u
@@ -24,6 +28,7 @@ APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J03
 SNAPFINAL2=/tmp/cloppy-J03b/snap-final   # the J03b round-2 snapshot sets (rest/hover/collapsed/copied)
+SNAPFINAL3=/tmp/cloppy-J03c/snap-final   # J03c round-2 sets (rest/hover): the 4-button row
 PBNAME=com.lez.cloppy.test-J03
 LOG=$S/cloppy.log
 SNAPFINAL=$S/snap-final
@@ -148,9 +153,10 @@ hover_all() {  # debug-hover every listed card — overrides any real mouse exit
 
 pkill -x Cloppy 2>/dev/null
 sleep 0.3
-rm -rf "$S" "$SNAPFINAL2"
+rm -rf "$S" "$SNAPFINAL2" "$SNAPFINAL3"
 mkdir -p "$S/watch" "$S/cache" "$S/opt" "$S/empty" "$S/snap" "$SNAPFINAL" \
-  "$SNAPFINAL2/rest" "$SNAPFINAL2/hover" "$SNAPFINAL2/collapsed" "$SNAPFINAL2/copied"
+  "$SNAPFINAL2/rest" "$SNAPFINAL2/hover" "$SNAPFINAL2/collapsed" "$SNAPFINAL2/copied" \
+  "$SNAPFINAL3/rest" "$SNAPFINAL3/hover"
 : > "$LOG"
 : > "$S/app-stdout.log"
 : > "$S/app-stderr.log"
@@ -504,7 +510,7 @@ hover_on "already.png" || true # keep the already-optimal card alive through C17
 # Restore disabled (a restore attempt must do nothing at all)
 dump_now
 index_of_file "$NAME9"
-[[ $(card_buttons $INDEX) == "Restore original|Show in Finder|Share" ]]; check C17-buttons-optimised $(( $? == 0 )) \
+[[ $(card_buttons $INDEX) == "Restore original|Open|Show in Finder|Share" ]]; check C17-buttons-optimised $(( $? == 0 )) \
   "optimised card buttons=$(card_buttons ${INDEX:-none})"
 index_of_file "$NAME15"
 [[ $(card_buttons $INDEX) == "" ]]; check C17-buttons-error $(( $? == 0 )) \
@@ -523,6 +529,12 @@ ALR_STATUS=$(card_status $INDEX)
 [[ $ALR_STATUS == "Already optimal" ]]; ST17=$?
 check C17-already-restore-disabled $(( REST17 == 0 && PB17A == PB17B && ST17 == 0 )) \
   "restore on Already optimal: $REST17 restored lines, changeCount $PB17A -> $PB17B, status=\"$ALR_STATUS\""
+
+# C30: the Open button's path, dry (J03c round 2) — logs the default-app open without opening
+"$S/postdebug" "action $IDX_ALR open dry"
+wait_for "open $WATCH/already.png with default app" 5
+check C30-open-dry $(( $? == 0 )) \
+  "$(grep -F "open $WATCH/already.png with default app" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 
 # C18: the Share menu contains exactly AirDrop, Mail, Blip, LocalSend, in this order
 dump_now
@@ -628,6 +640,23 @@ index_of_file "$NAME9"
 wait_for "quicklook $WATCH/$NAME9" 5
 check C23-quicklook-dry $(( $? == 0 )) \
   "$(grep -F "quicklook $WATCH/$NAME9" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+
+# C31 (J03c round 2): the Quick Look panel's dry frame — inside the stack screen's visible
+# frame and centred on it within 2 pt, like the share anchor (C28); the panel itself opens on
+# the same screen in the real path (QuickLookController.show centred on the same visible
+# frame, re-centred on content resize)
+C31_TXT=$(grep -E "Z quicklook $WATCH/$NAME9 frame=" "$LOG" | tail -1 \
+  | sed -nE 's/.* frame=([-0-9]+),([-0-9]+),([-0-9]+),([-0-9]+) visible=([-0-9]+),([-0-9]+),([-0-9]+),([-0-9]+).*/\1 \2 \3 \4 \5 \6 \7 \8/p')
+read -r QX QY QW QH QVX QVY QVW QVH <<< "$C31_TXT"
+C31_IN=0
+[[ -n $C31_TXT ]] && (( QX >= QVX && QY >= QVY && QX + QW <= QVX + QVW && QY + QH <= QVY + QVH )) && C31_IN=1
+check C31-inside-visible $C31_IN \
+  "quicklook ${QW:-?}x${QH:-?} at ${QX:-?},${QY:-?} inside visible ${QVX:-?},${QVY:-?} ${QVW:-?}x${QVH:-?}"
+C31_C=$(awk -v qx=${QX:-0} -v qw=${QW:-0} -v qy=${QY:-0} -v qh=${QH:-0} -v vx=${QVX:-0} -v vw=${QVW:-0} -v vy=${QVY:-0} -v vh=${QVH:-0} 'BEGIN {
+  dx = (qx + qw / 2) - (vx + vw / 2); dy = (qy + qh / 2) - (vy + vh / 2)
+  print ((dx < 0 ? -dx : dx) <= 2 && (dy < 0 ? -dy : dy) <= 2) ? 1 : 0 }')
+check C31-centred $C31_C \
+  "quicklook centre $(( ${QX:-0} + ${QW:-0} / 2 )),$(( ${QY:-0} + ${QH:-0} / 2 )) — both offsets from the visible centre <= 2 pt"
 
 # C24: double-click → Preview, dry (logs only; the real open is the supervisor's hand check)
 "$S/postdebug" "doubleclick $INDEX dry"
@@ -762,6 +791,7 @@ wait_for "error $WATCH/readonly2.png" 25
 sleep 0.2
 
 "$S/postdebug" "snapshot $SNAPFINAL2/rest"     # card-0 ≈ 6 s old: everything at rest
+"$S/postdebug" "snapshot $SNAPFINAL3/rest"     # J03c round-2 set (4-button row, supervisor QC)
 sleep 0.4
 
 hover_on "$NAMEF" || true                     # from here the hover pauses keep them alive
@@ -788,6 +818,7 @@ check SF-cards $(( SF_COUNT == 4 && SF_OPT && SF_RES && SF_ALR && SF_ERR )) \
 # hovered: buttons float on the picture cards ("Already optimal" with Restore greyed),
 # the error card stays plain
 "$S/postdebug" "snapshot $SNAPFINAL2/hover"
+"$S/postdebug" "snapshot $SNAPFINAL3/hover"   # J03c round-2 set: hovered optimised + Already-optimal
 sleep 0.4
 
 # clicked: overlay collapsed + accent border on the optimised card
@@ -827,6 +858,8 @@ snap_set_check() {  # snap_set_check <id> <dir> — SF_COUNT PNGs over 1000 byte
 }
 snap_set_check SF-snaps-rest "$SNAPFINAL2/rest"
 snap_set_check SF-snaps-hover "$SNAPFINAL2/hover"
+snap_set_check SF3-snaps-rest "$SNAPFINAL3/rest"
+snap_set_check SF3-snaps-hover "$SNAPFINAL3/hover"
 snap_set_check SF-snaps-collapsed "$SNAPFINAL2/collapsed"
 snap_set_check SF-snaps-copied "$SNAPFINAL2/copied"
 

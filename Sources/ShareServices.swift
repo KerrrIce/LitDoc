@@ -60,14 +60,25 @@ enum ShareTarget: CaseIterable {
     }
 }
 
+// The anchor's own panel class (J03c round 2): able to become the key window. The two share
+// extensions (Blip, LocalSend) place their sheet wherever the app's key window is — with the
+// plain borderless panel (canBecomeKey = false) that was nothing, and their sheets appeared
+// on the main/built-in display instead of the stack's. Making the centred anchor key right
+// after Cloppy activates pins their sheet to the anchor's screen. The panel stays fully
+// transparent and click-through, so being key changes nothing the user can see or hit.
+final class ShareAnchorPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
 // The invisible window share UIs anchor to (J03c). Anchoring a share on the card's panel —
 // which sits in the bottom-right corner of the screen — put the AirDrop picker ~100 pt past
-// the right and bottom screen edges, its buttons unreachable. Instead every share anchors
-// here: borderless, fully transparent, click-through, non-activating, hidden from screenshots
-// like the cards, on all Spaces and at their level or higher, 480×360 (a share sheet's
-// ballpark) and centred on the stack screen's visible frame — so any picker or sheet that
-// centres itself on the anchor sits fully on screen. Ordered in just before the service
-// performs, ordered out again when the share ends (did share / did fail), or after a
+// the right and bottom screen edges, its buttons unreachable; the extensions' sheets went
+// to whatever display held the key window. Instead every share anchors here: borderless,
+// fully transparent, click-through, non-activating, hidden from screenshots like the cards,
+// on all Spaces and at their level or higher, 480×360 (a share sheet's ballpark) and centred
+// on the stack screen's visible frame — so any picker or sheet that centres itself on the
+// anchor sits fully on screen, on the same display as the cards. Ordered in just before the
+// service performs, ordered out again when the share ends (did share / did fail), or after a
 // 10-minute safety timeout for a service that never calls back. One anchor is reused for
 // every share; a use count keeps overlapping shares from hiding it under each other.
 final class ShareAnchor {
@@ -75,19 +86,18 @@ final class ShareAnchor {
     static let height: CGFloat = 360
     static let safetyTimeout: TimeInterval = 10 * 60
 
-    private let panel: NSPanel
+    private let panel: ShareAnchorPanel
     private var liveShares = 0
     private var safetyWork: DispatchWorkItem?
 
     init(showInScreenshots: Bool) {
-        panel = NSPanel(
+        panel = ShareAnchorPanel(
             contentRect: NSRect(x: 0, y: 0, width: ShareAnchor.width, height: ShareAnchor.height),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
         )
         panel.isFloatingPanel = true
         panel.level = .floating                 // the cards' level — never below them
         panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = true     // invisible and click-through: never key
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isOpaque = false
         panel.backgroundColor = .clear          // fully transparent, and shadowless …
@@ -114,6 +124,13 @@ final class ShareAnchor {
         liveShares += 1
         armSafetyTimeout()
         return panel
+    }
+
+    // The share extensions follow the key window when placing their sheet (J03c round 2),
+    // so Blip/LocalSend shares make the anchor key — after Cloppy activates, before the
+    // service performs — and their sheet lands on the anchor's (the stack's) screen.
+    func makeKey() {
+        panel.makeKey()
     }
 
     // The share finished (did share / did fail): hide the anchor once no share needs it.
