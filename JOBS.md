@@ -11,7 +11,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | merged | pass, 2 rounds (card memory leak) |
 | J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | merged | pass, 4 rounds — user hand check pending |
 | J03c share/QL placement, triple-click, Open button | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
-| J03d hand-off, tiny anchor, drag fix, immediate cards | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | running (round 2) | user bug reports + request |
+| J03d hand-off, tiny anchor, drag fix, immediate cards | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
 
 <!-- Entry template, add below for each job:
 
@@ -186,4 +186,11 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   user's running demo during their hand check (and would kill the installed app after J08). → round 2 item D:
   tests kill only the PIDs they started. Round 2 also: tiny anchor (A), no anchor-key for Blip/LocalSend (B),
   drag-right fix + real-event test C37 (C), cards appear immediately with progress ring (1–5, C33–C36).
+- J03d round 2: worker 125/125 (three earlier runs found real bugs, fixed). C37 evidence: with the old drag math a
+  30 pt drag moved the card 15 pt and 120 pt never closed it; now springs back / closes / file-drag as specified.
+  Supervisor run 125/125: card 0.10 s after the mv (C34), running ring 0.45 → 0.57, one card per file, closing while
+  running still optimises + copies, anchor 2×2 centred, C16 57.1 MB with 5 cards / −2.8 MB growth, J02 54/54.
+  Running-card snapshots OK (`/tmp/cloppy-qc/J03d-running.png`). Tests contain no pkill/killall any more.
+  Side effects: none from Cloppy (new screenshots untagged; Finder .DS_Store files). Baselines refreshed.
+- Merged: `89ff92d` on 2026-10-12.
 
