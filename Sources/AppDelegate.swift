@@ -26,18 +26,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   + " pasteboard=\(config.pasteboardName ?? "general")"
                   + " rescan=\(config.rescanInterval)s"
                   + " noFSEvents=\(config.debugNoFSEvents)"
-                  + " debugCommands=\(config.debugCommands)")
+                  + " debugCommands=\(config.debugCommands)"
+                  + " slowTools=\(config.debugSlowTools)s")
         let optimizer = PNGOptimizer(config: config)
         self.optimizer = optimizer
         // One card per result line; cards are main-thread only (PNGOptimizer.emit hops over).
+        // J03d round 2: the watcher's accept callback creates the RUNNING card at once, the
+        // optimiser's stage callbacks advance its ring, and the result line finalizes it.
         let cards = ResultCards(config: config)
         self.cards = cards
         optimizer.onResult = { [weak cards] event in cards?.show(event) }
+        optimizer.onStage = { [weak cards] path, stage in cards?.setStage(path: path, stage: stage) }
         if config.debugCommands {
             debugCommands = DebugCommands(cards: cards)
         }
         if let watch = config.watch {
             let watcher = FolderWatcher(folder: watch, config: config, optimizer: optimizer)
+            watcher.onAccepted = { [weak cards] path in cards?.showRunning(path: path) }
+            watcher.onRetry = { [weak cards] path in cards?.retryRunning(path: path) }
             watcher.start()
             self.watcher = watcher
         }

@@ -2,13 +2,21 @@
 // notifications named com.lez.cloppy.debug whose object is a command string, and runs them on
 // the main thread through the same code paths the UI uses. Without the flag nothing is
 // registered at all. Commands (tests/J03.sh posts them via tests/postdebug.swift):
-//   dump                          one "card …" line per card (top to bottom) + "cards <count>"
+//   dump                          one "card …" line per card (top to bottom) + "cards <count>";
+//                                 each line also carries state=<running|done> and the running
+//                                 card's progress=0.00–1.00 (J03d r2)
 //   snapshot <folder>             render each card to <folder>/card-<index>.png
 //   action <i> <restore|copy|open|show>   click that card's hover button (copy = the ⌘C path;
 //                                 open = the file with its default app)
 //   action <i> open dry           log the default-app open line, without opening (J03c r2)
 //   hover <i> <on|off>            pointer enters / leaves that card
 //   drag <i>                      log the types and URL the file drag-out would provide
+//   drag <i> <dx> <steps>          a synthetic pointer drag (down, `steps` drags moving dx
+//                                 points right in total, up) through the panel's sendEvent —
+//                                 the same mouseDown/Dragged/Up path a real drag takes; the
+//                                 card follows and closes / springs back, a leftward drag
+//                                 only records mode=fileDrag (no session: no real pointer
+//                                 stream behind a synthetic event) (J03d r2)
 //   select <i>                    select that card (the selection half of a click)
 //   click <i>                     single-click path: collapse the overlay + select (J03b r2)
 //   doubleclick <i> dry           log the Preview open, without opening (J03b r2)

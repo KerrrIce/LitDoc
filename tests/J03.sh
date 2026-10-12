@@ -23,9 +23,17 @@
 # would take (activate, anchor key, yield to <bundle id>, focus return) without sharing
 # anything: Blip and LocalSend yield activation to their own app and never return focus;
 # AirDrop and Mail yield nothing and keep today's focus return.
+# J03d round 2: the tiny 2×2 pt share anchor (C28: no more grey rectangle behind AirDrop),
+# `drag <i> <dx> <steps>` synthetic drags through the REAL event path (C37: drag-right-to
+# close was broken — in-window deltas never accumulated), cards that appear the moment the
+# watcher accepts a file with a progress ring (C33 running state via --debug-slow-tools,
+# C34 appearance latency, C35 no auto-hide while running, C36 close-while-running, running
+# snapshots in /tmp/cloppy-J03d/snap-final/running), and no pattern-based kills: tests stop
+# only the instances they started (C14) and leave any other Cloppy alone.
 # Re-runnable: wipes the scratch folders (incl. snap-final) at the start.
 
 set -u
+zmodload zsh/datetime   # EPOCHREALTIME for the latency checks (J03d r2)
 
 ROOT=${0:A:h:h}   # …/tests/J03.sh → repository root (build.sh, Sources/, build/)
 APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
@@ -40,6 +48,7 @@ SNAPFINAL=$S/snap-final
 PASS=0
 FAIL=0
 APP_PID=
+typeset -a APP_PIDS    # every instance THIS test started (J03d r2: no pattern-based kills)
 
 check() {  # check <id> <ok(0/1)> <detail with numbers>
   if (( $2 )); then
@@ -70,6 +79,7 @@ start_app() {  # start_app [extra args…]
     --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 --debug-commands "$@" \
     >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
   APP_PID=$!
+  APP_PIDS+=($APP_PID)
 }
 
 stop_app() {
@@ -91,6 +101,19 @@ stop_app_checked() {  # stop_app_checked <id> — SIGTERM: exit 0 + a new "stopp
   after=$(grep -c 'stopped (signal' "$LOG")
   check "$id-sigterm-exit0" $(( rc == 0 )) "SIGTERM exit status $rc"
   check "$id-sigterm-stopped-line" $(( after > before )) "stopped line logged (before=$before after=$after)"
+}
+
+wait_started() {  # wait_started [timeout] — the NEXT "started Cloppy" line, not an earlier
+  local timeout=${1:-15} before after waited=0   # run's (the log spans the whole suite)
+  before=$(grep -c 'started Cloppy' "$LOG")
+  while (( waited < timeout )); do
+    after=$(grep -c 'started Cloppy' "$LOG")
+    (( after > before )) && return 0
+    sleep 0.25
+    waited=$(( waited + 0.25 ))
+  done
+  after=$(grep -c 'started Cloppy' "$LOG")
+  (( after > before ))
 }
 
 # ---------------------------------------------------------------- debug-channel helpers
@@ -116,6 +139,9 @@ dump_now() {
 card_line() { print -r -- "$DUMP" | grep -F "card $1 kind=" }   # indexes 0..4 only (max 5 cards)
 card_field() { print -r -- "$(card_line $1)" | sed -E "s/.* $2=([^ ]+).*/\1/" }  # kind/sharing/level/hovered/hidesIn/selected/key
 card_buttons() { print -r -- "$(card_line $1)" | sed -nE 's/.* buttons=(.*) selected=.*/\1/p' }
+card_log_line() {  # the most recent "card …" dump line for <name>, straight from the log
+  print -r -- "$(grep -E "Z card [0-9]+ kind=[^ ]+ file=$1 " "$LOG" | tail -1)"
+}
 card_file()   { print -r -- "$(card_line $1)" | sed -E 's/^card [0-9]+ kind=[^ ]+ file=(.*) status=.*/\1/' }
 card_status() { print -r -- "$(card_line $1)" | sed -E 's/^.* status="(.*)" frame=.*/\1/' }
 # frame=x,y,w,h visible=x,y,w,h → "x y w h vx vy vw vh"
@@ -155,12 +181,13 @@ hover_all() {  # debug-hover every listed card — overrides any real mouse exit
 
 # ---------------------------------------------------------------- setup
 
-pkill -x Cloppy 2>/dev/null
-sleep 0.3
-rm -rf "$S" "$SNAPFINAL2" "$SNAPFINAL3"
+# No pattern-based kill at setup (J03d r2): round 1's blanket kill once took down the
+# user's own live Cloppy demo. Tests stop only the instances they started (APP_PIDS);
+# anything else running is left alone and reported by C14.
+rm -rf "$S" "$SNAPFINAL2" "$SNAPFINAL3" /tmp/cloppy-J03d/snap-final
 mkdir -p "$S/watch" "$S/cache" "$S/opt" "$S/empty" "$S/snap" "$SNAPFINAL" \
   "$SNAPFINAL2/rest" "$SNAPFINAL2/hover" "$SNAPFINAL2/collapsed" "$SNAPFINAL2/copied" \
-  "$SNAPFINAL3/rest" "$SNAPFINAL3/hover"
+  "$SNAPFINAL3/rest" "$SNAPFINAL3/hover" /tmp/cloppy-J03d/snap-final/running
 : > "$LOG"
 : > "$S/app-stdout.log"
 : > "$S/app-stderr.log"
@@ -204,7 +231,7 @@ FRONT0=$(lsappinfo front 2>/dev/null)
 # ================================================================ run 1: the main card flow
 
 start_app
-wait_for "started Cloppy" 15 || { check S2 0 "app did not start"; print "J03: $PASS passed, $FAIL failed (aborted)"; exit 1 }
+wait_started 15 || { check S2 0 "app did not start"; print "J03: $PASS passed, $FAIL failed (aborted)"; exit 1 }
 check S2 1 "app started with --debug-commands"
 wait_for "debug commands enabled" 5
 check S3 $(( $? == 0 )) "debug channel registered"
@@ -399,7 +426,7 @@ stop_app_checked A-stop
 # ================================================================ run 2: error card (no tools)
 
 start_app --tools-dir "$S/empty"
-wait_for "started Cloppy" 10
+wait_started 10
 fresh_copy "${OTHERS[4]}"; NAME8=$REPLY
 wait_for "error $WATCH/$NAME8" 25
 sleep 0.6
@@ -419,7 +446,32 @@ rm -f "$WATCH/$NAME8"   # keep the untagged failure out of the next run's startu
 # ================================================================ run 3: already-optimal, snapshot, drag, read-only
 
 start_app --show-in-screenshots
-wait_for "started Cloppy" 10
+wait_started 10
+
+# C34 (J03d r2): the card appears almost immediately — the time from the file's arrival (mv
+# into the folder) to its first appearance in a dump is <= 0.6 s (the ~0.1 s polling
+# granularity is included); also reports the time to the optimised line.
+mkdir -p "$S/staging"
+cp "${OTHERS[2]}" "$S/staging/lat.png"; chmod u+w "$S/staging/lat.png"
+T34A=$EPOCHREALTIME
+mv "$S/staging/lat.png" "$WATCH/lat.png"
+C34_FOUND=0
+for i in {1..12}; do
+  "$S/postdebug" dump
+  sleep 0.08
+  grep -qE "Z card [0-9]+ kind=[^ ]+ file=lat.png " "$LOG" && { C34_FOUND=1; break; }
+done
+T34B=$EPOCHREALTIME
+LAT_CARD=$(awk -v a="$T34A" -v b="$T34B" 'BEGIN { printf "%.2f", b - a }')
+C34_OK=$(awk -v l="$LAT_CARD" 'BEGIN { print (l <= 0.6) ? 1 : 0 }')
+check C34-card-quick $(( C34_FOUND && C34_OK )) \
+  "first card line ${LAT_CARD}s after the mv (need <= 0.60, found=$C34_FOUND)"
+wait_for "optimised $WATCH/lat.png " 25
+T34C=$EPOCHREALTIME
+LAT_OPT=$(awk -v a="$T34A" -v c="$T34C" 'BEGIN { printf "%.2f", c - a }')
+print "info: lat.png — card after ${LAT_CARD}s, optimised line after ${LAT_OPT}s"
+close_file lat.png   # deterministic card set for the checks below: a hovered card can
+sleep 0.3            # otherwise linger (its auto-hide paused) and shift indexes later
 
 fresh_copy "$REF"; NAME9=$REPLY   # a fresh optimisation (also the byte source for C9)
 wait_for "optimised $WATCH/$NAME9 " 25
@@ -558,6 +610,8 @@ IDX9=$INDEX
 "$S/postdebug" "select $IDX9"
 sleep 0.3
 dump_now
+index_of_file "$NAME9"
+IDX9=$INDEX          # re-resolve: the card set can shift under a stored index
 SEL19=0; OTHERS19=1
 for i in 0 1 2 3 4; do
   [[ $(card_line $i) == "" ]] && continue
@@ -577,10 +631,19 @@ FRONTC_BUNDLE=$(lsappinfo info -only bundleid "$FRONTC" 2>/dev/null)
 [[ -n $FRONTC_BUNDLE && $FRONTC_BUNDLE != *com.lez.cloppy* ]]; check C19-front-not-cloppy $(( $? == 0 )) \
   "front bundle: $FRONTC_BUNDLE"
 
-# C21: selecting another card deselects the first
+# C21: selecting another card deselects the first. IDX_ALR is re-resolved now — the card
+# set can shift underneath a stored index (a card the user's resting pointer keeps hovered
+# never auto-hides, closing the gap).
+dump_now
+index_of_file "already.png"
+IDX_ALR=$INDEX
 "$S/postdebug" "select $IDX_ALR"
 sleep 0.3
 dump_now
+index_of_file "already.png"
+IDX_ALR=$INDEX
+index_of_file "$NAME9"
+IDX9=$INDEX
 [[ $(card_field $IDX_ALR selected) == true && $(card_field $IDX_ALR key) == true ]]; C21A=$?
 [[ $(card_field $IDX9 selected) == false && $(card_field $IDX9 key) == false ]]; C21B=$?
 check C21-reselect $(( C21A == 0 && C21B == 0 )) \
@@ -668,9 +731,11 @@ wait_for "open $WATCH/$NAME9 with /System/Applications/Preview.app" 5
 check C24-preview-dry $(( $? == 0 )) \
   "$(grep -F "open $WATCH/$NAME9 with" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 
-# C28: the share anchor (J03c bug 1) — a share from a card anchors to an invisible window
-# centred on the stack screen's visible frame, never to the card in the corner (the AirDrop
-# picker anchored there hung off the right/bottom screen edges)
+# C28: the share anchor (J03c bug 1, tiny since J03d round 2) — a share from a card anchors
+# to an invisible window centred on the stack screen's visible frame, never to the card in
+# the corner (the AirDrop picker anchored there hung off the right/bottom screen edges). The
+# anchor is a 2×2 pt POINT: macOS dims a share's source window while its picker is up, and the
+# old 480×361 pt anchor showed up as a grey rectangle behind the AirDrop picker.
 hover_on "$NAME9" || true
 dump_now
 index_of_file "$NAME9"
@@ -681,9 +746,9 @@ C28_TXT=$(grep -E 'Z share-anchor frame=' "$LOG" | tail -1 \
 read -r AX AY AW AH AVX AVY AVW AVH <<< "$C28_TXT"
 C28_IN=0
 [[ -n $C28_TXT ]] && (( AX >= AVX && AY >= AVY && AX + AW <= AVX + AVW && AY + AH <= AVY + AVH \
-   && AW >= 480 && AH >= 360 )) && C28_IN=1
+   && AW <= 2 && AH <= 2 )) && C28_IN=1
 check C28-inside-visible $C28_IN \
-  "anchor ${AW:-?}x${AH:-?} at ${AX:-?},${AY:-?} fully inside visible ${AVX:-?},${AVY:-?} ${AVW:-?}x${AVH:-?} (need >= 480x360)"
+  "anchor ${AW:-?}x${AH:-?} at ${AX:-?},${AY:-?} fully inside visible ${AVX:-?},${AVY:-?} ${AVW:-?}x${AVH:-?} (need <= 2x2 pt)"
 C28_C=$(awk -v ax=${AX:-0} -v aw=${AW:-0} -v ay=${AY:-0} -v ah=${AH:-0} -v vx=${AVX:-0} -v vw=${AVW:-0} -v vy=${AVY:-0} -v vh=${AVH:-0} 'BEGIN {
   dx = (ax + aw / 2) - (vx + vw / 2); dy = (ay + ah / 2) - (vy + vh / 2)
   print ((dx < 0 ? -dx : dx) <= 2 && (dy < 0 ? -dy : dy) <= 2) ? 1 : 0 }')
@@ -718,8 +783,8 @@ C32_SYS=0
 check C32-system-services $C32_SYS \
   "AirDrop: ${P32A#*Z } | Mail: ${P32M#*Z }"
 C32_HAND=0
-[[ $P32B == *"activate yes, anchor key yes, yield to net.blip.macos, focus return no"* ]] \
-  && [[ $P32L == *"activate yes, anchor key yes, yield to org.localsend.localsendApp, focus return no"* ]] && C32_HAND=1
+[[ $P32B == *"activate yes, anchor key no, yield to net.blip.macos, focus return no"* ]] \
+  && [[ $P32L == *"activate yes, anchor key no, yield to org.localsend.localsendApp, focus return no"* ]] && C32_HAND=1
 check C32-hand-off-services $C32_HAND \
   "Blip: ${P32B#*Z } | LocalSend: ${P32L#*Z }"
 check C32-unknown-service $(( $(count_log "share-plan: unknown service: Nonsense") == 1 )) \
@@ -793,6 +858,45 @@ C26_GONE=1
 check C26-error-card $(( C26_OK == 0 )) \
   "error card: kind=$C26_KIND buttons='$C26_BTNS' (none)"
 check C26-error-swipe $(( C26_GONE == 0 )) "after swipe 120: index=${INDEX:-none} (gone)"
+
+# C37 (J03d r2 bug): drag-right-to-close through the REAL event path — `drag <i> <dx> <steps>`
+# builds synthetic down/dragged×steps/up events and sends them through the panel's sendEvent,
+# with locations computed against the panel's moving frame exactly as AppKit delivers them.
+# The old in-window delta never accumulated while the panel followed the pointer — the card
+# crept a few points and sprang back ("just gets stuck at the edge"); deltas are screen
+# coordinates now. 30 pt springs back, -60 pt is the file drag-out (no move), 120 pt closes.
+fresh_copy "${OTHERS[4]}"; NAME37=$REPLY
+wait_for "optimised $WATCH/$NAME37 " 25
+sleep 0.4
+hover_on "$NAME37" || true
+dump_now
+index_of_file "$NAME37"
+read -r B37X B37Y _W _H _V _V _V _V <<< "$(card_nums $INDEX)"
+"$S/postdebug" "drag $INDEX 30 6"
+sleep 1.2   # spring-back animation
+dump_now
+index_of_file "$NAME37"
+read -r A37X A37Y _W _H _V _V _V _V <<< "$(card_nums ${INDEX:-0})"
+MODE37A=$(grep -E 'Z drag-debug mode=' "$LOG" | tail -1 | sed -nE 's/.*mode=([a-zA-Z]+).*/\1/p')
+[[ $MODE37A == "cardMove" ]]; MODE37A_OK=$?
+check C37-springs-back $(( ${#INDEX} > 0 && A37X == B37X && A37Y == B37Y && MODE37A_OK == 0 )) \
+  "drag 30 6 (mode=$MODE37A): still at $B37X,$B37Y -> ${A37X:-gone},${A37Y:-gone} (springs back)"
+"$S/postdebug" "drag $INDEX -60 6"
+sleep 0.6
+dump_now
+index_of_file "$NAME37"
+read -r L37X _Y37 _W _H _V _V _V _V <<< "$(card_nums ${INDEX:-0})"
+MODE37B=$(grep -E 'Z drag-debug mode=' "$LOG" | tail -1 | sed -nE 's/.*mode=([a-zA-Z]+).*/\1/p')
+[[ $MODE37B == "fileDrag" ]]; MODE37B_OK=$?
+check C37-file-drag $(( MODE37B_OK == 0 && ${#INDEX} > 0 && L37X == B37X )) \
+  "drag -60 6 (mode=$MODE37B): frame $B37X -> $L37X (no move, still listed)"
+N37_BEFORE=$(dump_count)
+"$S/postdebug" "drag $INDEX 120 12"
+sleep 1.4   # slide-off + removal
+dump_now
+index_of_file "$NAME37"
+check C37-closes $(( ${#INDEX} == 0 && $(dump_count) == N37_BEFORE - 1 )) \
+  "drag 120 12: card gone, cards $N37_BEFORE -> $(dump_count)"
 
 # close run-3 leftovers so the final four cards are alone on screen
 close_file "$NAME9"; close_file "already.png"; close_file "$NAME15"
@@ -901,6 +1005,165 @@ snap_set_check SF-snaps-copied "$SNAPFINAL2/copied"
 
 stop_app_checked C-stop
 
+# Run 3's read-only failures are untagged — without this, every later instance's startup
+# rescan re-accepts them (failure memory is per-process) and their running cards pollute the
+# running-card checks and the memory run below.
+rm -f "$WATCH/readonly.png" "$WATCH/readonly2.png"
+
+# ================================================================ run 4 (J03d r2): the running card
+# --debug-slow-tools 2 stretches each tool run so the running state is observable.
+
+start_app --debug-slow-tools 2
+wait_started 10
+
+# C33: a card exists within 1 s of the cp, is running with no buttons and the ring between
+# 0 and 0.95; sampled again 1 s later the ring is larger; when the optimised line appears
+# the SAME card is done at 1.00 with the result status — exactly one card for the file.
+fresh_copy "$REF"; NAME33=$REPLY
+T33A=$EPOCHREALTIME
+C33_FOUND=0
+for i in {1..12}; do
+  "$S/postdebug" dump
+  sleep 0.08
+  [[ $(card_log_line $NAME33) == *"state=running"* ]] && { C33_FOUND=1; break; }
+done
+T33B=$EPOCHREALTIME
+L33A=$(card_log_line $NAME33)
+P33A=$(print -r -- "$L33A" | sed -nE 's/.* progress=([0-9.]+)$/\1/p')
+B33A=$(print -r -- "$L33A" | sed -nE 's/.* buttons=(.*) selected=.*/\1/p')
+C33_T=$(awk -v a="$T33A" -v b="$T33B" 'BEGIN { printf "%.2f", b - a }')
+C33_RING=$(awk -v p="${P33A:-1}" 'BEGIN { print (p >= 0 && p <= 0.95) ? 1 : 0 }')
+check C33-card-quick $(( C33_FOUND && $(awk -v t="$C33_T" 'BEGIN { print (t <= 1.0) ? 1 : 0 }') )) \
+  "running card ${C33_T}s after the cp (need <= 1.00, found=$C33_FOUND)"
+check C33-running $(( C33_RING && ${#B33A} == 0 )) \
+  "state=running buttons='$B33A' progress=$P33A (need empty buttons, 0 <= progress <= 0.95)"
+sleep 1
+"$S/postdebug" dump
+sleep 0.15
+L33B=$(card_log_line $NAME33)
+P33B=$(print -r -- "$L33B" | sed -nE 's/.* progress=([0-9.]+)$/\1/p')
+check C33-ring-advances $(( $(awk -v a="${P33A:-0}" -v b="${P33B:-0}" 'BEGIN { print (b > a) ? 1 : 0 }') )) \
+  "progress $P33A -> $P33B one second later (ring moves while running)"
+wait_for "optimised $WATCH/$NAME33 " 30
+sleep 0.5
+dump_now
+index_of_file "$NAME33"
+C33_DONE=0
+if [[ $(card_field $INDEX state) == done && $(card_field $INDEX progress) == 1.00 \
+      && $(card_status $INDEX) == "487 KB → 134 KB (−73 %)" ]]; then C33_DONE=1; fi
+check C33-done $C33_DONE \
+  "after optimised: state=$(card_field $INDEX state) progress=$(card_field $INDEX progress) status=\"$(card_status $INDEX)\""
+check C33-one-card $(( $(print -r -- "$DUMP" | grep -c "file=$NAME33 ") == 1 )) \
+  "exactly one card for $NAME33 in the dump (never a second one for the same file)"
+
+# let C33's done card auto-hide so the running pair is alone on screen
+sleep 9
+
+# two running cards at different progress → the supervisor's snapshot set
+fresh_copy "${OTHERS[1]}"; NAMER1=$REPLY
+RUN1_FOUND=0
+for i in {1..12}; do
+  "$S/postdebug" dump
+  sleep 0.08
+  [[ $(card_log_line $NAMER1) == *"state=running"* ]] && { RUN1_FOUND=1; break; }
+done
+sleep 1.5   # its ring advances while …
+fresh_copy "${OTHERS[2]}"; NAMER2=$REPLY   # … a second file queues behind it
+RUN2_FOUND=0
+for i in {1..12}; do
+  "$S/postdebug" dump
+  sleep 0.08
+  [[ $(card_log_line $NAMER2) == *"state=running"* ]] && { RUN2_FOUND=1; break; }
+done
+dump_now
+R1IDX=-1; R2IDX=-1
+for i in 0 1 2 3 4; do
+  [[ $(card_file $i) == "$NAMER1" ]] && R1IDX=$i
+  [[ $(card_file $i) == "$NAMER2" ]] && R2IDX=$i
+done
+PR1=$(card_field $(( R1IDX >= 0 ? R1IDX : 0 )) progress)
+PR2=$(card_field $(( R2IDX >= 0 ? R2IDX : 0 )) progress)
+SNAP_RUN=0
+if [[ $(card_field $R1IDX state) == running && $(card_field $R2IDX state) == running && $PR1 != $PR2 ]]; then
+  SNAP_RUN=1
+fi
+check SNAP-running $(( RUN1_FOUND && RUN2_FOUND && R1IDX >= 0 && R2IDX >= 0 && SNAP_RUN )) \
+  "two running cards: $NAMER1 progress=$PR1, $NAMER2 progress=$PR2 (different progress)"
+"$S/postdebug" "snapshot /tmp/cloppy-J03d/snap-final/running"
+sleep 0.5
+typeset -a RUNPNGS
+RUNPNGS=(/tmp/cloppy-J03d/snap-final/running/card-*.png(N))
+RUNSNAP_OK=0
+if (( ${#RUNPNGS[@]} >= 2 )); then
+  RUNSNAP_OK=1
+  for f in "${RUNPNGS[@]}"; do (( $(stat -f %z "$f") > 1000 )) || RUNSNAP_OK=0; done
+fi
+check SNAP-running-pngs $RUNSNAP_OK \
+  "${#RUNPNGS[@]} snapshot PNG(s) in /tmp/cloppy-J03d/snap-final/running ($(ls -l /tmp/cloppy-J03d/snap-final/running | tail -n +2 | awk '{print $9, $5}' | tr '\n' ' '))"
+wait_for "optimised $WATCH/$NAMER1 " 40
+wait_for "optimised $WATCH/$NAMER2 " 40
+
+# C36: closing a RUNNING card — drag 120 while it optimises; the run still finishes, the
+# pasteboard still gets the result, and no new card appears for it.
+fresh_copy "${OTHERS[3]}"; NAME36=$REPLY
+RUN36=0
+for i in {1..12}; do
+  "$S/postdebug" dump
+  sleep 0.08
+  [[ $(card_log_line $NAME36) == *"state=running"* ]] && { RUN36=1; break; }
+done
+dump_now
+index_of_file "$NAME36"
+"$S/postdebug" "drag $INDEX 120 12"
+sleep 1.0
+dump_now
+index_of_file "$NAME36"
+C36_GONE=0
+[[ -z $INDEX ]] && C36_GONE=1
+wait_for "optimised $WATCH/$NAME36 " 60
+sleep 0.8
+PB36=$(pbfield "$("$PB" "$PBNAME")" item0-png-sha256)
+[[ $PB36 == $(sha "$WATCH/$NAME36") ]]; PB36_OK=$?
+dump_now
+index_of_file "$NAME36"
+check C36-closed-while-running $(( RUN36 && C36_GONE )) \
+  "running card dragged away (appeared running=$RUN36, gone after drag=$C36_GONE)"
+check C36-optimisation-finished $(( $(count_log "optimised $WATCH/$NAME36 ") == 1 )) \
+  "the optimisation still finished: $(count_log "optimised $WATCH/$NAME36 ") optimised line(s) (need 1)"
+check C36-pasteboard $(( PB36_OK == 0 )) "test pasteboard holds the result (sha ${PB36:0:12}... == file sha)"
+check C36-no-new-card $(( ${#INDEX} == 0 )) "no card for $NAME36 after the result (index=${INDEX:-none})"
+stop_app_checked E-stop
+
+# ================================================================ run 5 (J03d r2): no auto-hide while running
+
+start_app --debug-slow-tools 10
+wait_started 10
+fresh_copy "$REF"; NAME35=$REPLY
+C35_SEEN=0
+for i in {1..12}; do
+  "$S/postdebug" dump
+  sleep 0.08
+  [[ $(card_log_line $NAME35) == *"state=running"* ]] && { C35_SEEN=1; break; }
+done
+sleep 9   # well past the 8 s auto-hide — a running card must not hide
+dump_now
+index_of_file "$NAME35"
+C35_RUN=0
+[[ $(card_field ${INDEX:-0} state) == running ]] && C35_RUN=1
+check C35-still-running $(( C35_SEEN && ${#INDEX} > 0 && C35_RUN )) \
+  "after 9 s running: index=${INDEX:-none} state=$(card_field ${INDEX:-0} state) hidesIn=$(card_field ${INDEX:-0} hidesIn)"
+wait_for "optimised $WATCH/$NAME35 " 90   # 10 s of sleep per tool + the real runs
+sleep 7
+dump_now
+index_of_file "$NAME35"
+C35_AT7=$(( ${#INDEX} > 0 ))
+sleep 2.5
+dump_now
+index_of_file "$NAME35"
+check C35-hides-after-result $(( C35_AT7 && ${#INDEX} == 0 )) \
+  "hides 8 s after the result: listed at +7 s=$C35_AT7, gone at +9.5 s=${#INDEX} (need gone)"
+stop_app_checked F-stop
+
 # ================================================================ C16 memory: closed cards are freed
 
 # 30 results through a fresh app; "Physical footprint" (vmmap -summary) at three points.
@@ -916,8 +1179,7 @@ footprint() {  # prints MB (float) of the running $APP_PID
 }
 
 start_app
-wait_for "started Cloppy" 10
-rm -f "$WATCH/readonly.png" "$WATCH/readonly2.png"   # keep run-3's untagged 444 failures out of the startup rescan
+wait_started 10
 for i in {1..30}; do
   fresh_copy "$REF"
   wait_for "optimised $WATCH/$REPLY " 25
@@ -949,9 +1211,21 @@ fi
 
 WORK_LEFT=$(ls -A "$S/cache/work" 2>/dev/null | wc -l | tr -d ' ')
 check C14-work-clean $(( WORK_LEFT == 0 )) "$WORK_LEFT files left in cache/work"
-RUNNING=$(pgrep -fl Cloppy 2>/dev/null)   # capture first: a live pipe would match the grep itself
-RUNNING_APP=$(print -r -- "$RUNNING" | grep 'MacOS/Cloppy')
-check C14-nothing-running $(( ${#RUNNING_APP} == 0 )) "no Cloppy process left (pgrep: '${RUNNING_APP:-none}')"
+# Only the instances THIS test started need to be gone — never a blanket kill (J03d r2:
+# round 1's setup kill once took down the user's own live Cloppy demo). Other instances are
+# left alone.
+C14_LEFT=0; C14_LEFT_DETAIL=""
+for pid in "${APP_PIDS[@]}"; do
+  if kill -0 $pid 2>/dev/null; then
+    C14_LEFT=$(( C14_LEFT + 1 ))
+    C14_LEFT_DETAIL="$C14_LEFT_DETAIL $pid"
+  fi
+done
+check C14-nothing-running $(( C14_LEFT == 0 )) \
+  "every instance this test started has exited (still running:${C14_LEFT_DETAIL:- none})"
+for pid in ${(f)"$(pgrep -f 'MacOS/Cloppy' 2>/dev/null)"}; do
+  print "info: other Cloppy instance $pid left alone"
+done
 STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
 STDERR_LEFT=$(wc -c < "$S/app-stderr.log" | tr -d ' ')
 check C14-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \

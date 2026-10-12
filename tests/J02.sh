@@ -16,6 +16,7 @@ LOG=$S/cloppy.log
 PASS=0
 FAIL=0
 APP_PID=
+typeset -a APP_PIDS   # J03d r2: every instance THIS test started
 
 check() {  # check <id> <ok(0/1)> <detail with numbers>
   if (( $2 )); then
@@ -65,6 +66,7 @@ start_app() {  # start_app [extra args…]
     --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 "$@" \
     >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
   APP_PID=$!
+  APP_PIDS+=($APP_PID)   # J03d r2: tests stop only what they started — no blanket kills
 }
 
 stop_app() {
@@ -88,10 +90,24 @@ stop_app_checked() {  # stop_app_checked <id> — SIGTERM: exit 0 + a new "stopp
   check "$id-sigterm-stopped-line" $(( after > before )) "stopped line logged (before=$before after=$after)"
 }
 
+wait_started() {  # wait_started [timeout] — the NEXT "started Cloppy" line, not an earlier
+  local timeout=${1:-15} before after waited=0   # run's (the log spans the whole suite)
+  before=$(grep -c 'started Cloppy' "$LOG")
+  while (( waited < timeout )); do
+    after=$(grep -c 'started Cloppy' "$LOG")
+    (( after > before )) && return 0
+    sleep 0.25
+    waited=$(( waited + 0.25 ))
+  done
+  after=$(grep -c 'started Cloppy' "$LOG")
+  (( after > before ))
+}
+
 # ---------------------------------------------------------------- setup
 
-pkill -x Cloppy 2>/dev/null
-sleep 0.3
+# No pattern-based kill at setup (J03d r2): it could take down the user's own live Cloppy.
+# Tests stop only the instances they started (APP_PIDS); anything else running is left
+# alone and reported by T12.
 rm -rf "$S"
 mkdir -p "$S/watch" "$S/cache" "$S/opt" "$S/empty"
 : > "$LOG"
@@ -123,7 +139,7 @@ check S1 $(( ${#BURST[@]} == 5 )) "${#BURST[@]} fixtures over 50 KB found for th
 GENERAL0=$($PB --general-changecount)
 
 start_app
-if wait_for "started Cloppy" 15; then
+if wait_started 15; then
   check S2 1 "app started, log at $LOG"
 else
   check S2 0 "app did not log 'started' within 15 s"
@@ -333,7 +349,7 @@ fi
 
 stop_app_checked T8-stop
 start_app --tools-dir "$S/empty"
-wait_for "started Cloppy" 10
+wait_started 10
 cp "${BURST[5]}" "$WATCH/notools.png"
 chmod u+w "$WATCH/notools.png"
 NOTOOLS_SHA0=$(sha "$WATCH/notools.png")
@@ -405,9 +421,20 @@ fi
 
 WORK_LEFT=$(ls -A "$S/cache/work" 2>/dev/null | wc -l | tr -d ' ')
 check T12-work-clean $(( WORK_LEFT == 0 )) "$WORK_LEFT files left in cache/work"
-RUNNING=$(pgrep -fl Cloppy 2>/dev/null)
-RUNNING_APP=$(print -r -- "$RUNNING" | grep 'MacOS/Cloppy')
-check T12-nothing-running $(( ${#RUNNING_APP} == 0 )) "no Cloppy process left (pgrep -fl: '${RUNNING_APP:-none}')"
+# Only the instances THIS test started need to be gone — no blanket kill (J03d r2). Other
+# Cloppy instances (the user's own) are left alone and merely reported.
+T12_LEFT=0; T12_LEFT_DETAIL=""
+for pid in "${APP_PIDS[@]}"; do
+  if kill -0 $pid 2>/dev/null; then
+    T12_LEFT=$(( T12_LEFT + 1 ))
+    T12_LEFT_DETAIL="$T12_LEFT_DETAIL $pid"
+  fi
+done
+check T12-nothing-running $(( T12_LEFT == 0 )) \
+  "every instance this test started has exited (still running:${T12_LEFT_DETAIL:- none})"
+for pid in ${(f)"$(pgrep -f 'MacOS/Cloppy' 2>/dev/null)"}; do
+  print "info: other Cloppy instance $pid left alone"
+done
 STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
 STDERR_LEFT=$(wc -c < "$S/app-stderr.log" | tr -d ' ')
 check T12-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \
