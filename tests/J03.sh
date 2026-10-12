@@ -11,6 +11,14 @@
 # NOTE: the cards really appear on the user's screen while this runs; `action … show` is never
 # triggered here (it would open Finder windows — the supervisor checks it by hand), and no
 # command ever actually shares, opens Preview or shows Quick Look (dry variants only).
+# J03c additions: the share anchor — an invisible window centred on the stack screen's
+# visible frame that share UIs anchor to instead of the corner card (C28) — and
+# `clicks <i> <n> dry`, n down/up pairs with clickCount 1…n through the real mouseUp path:
+# a double AND a triple click open Preview exactly once (C29, J03c bug 2).
+# J03c round 2: the Open button in the row (C17 now expects 4 buttons, C30 logs the
+# default-app open dry), the Quick Look panel's dry frame — centred on the stack screen
+# like the share anchor (C31) — and snapshot sets for the supervisor in
+# /tmp/cloppy-J03c/snap-final/{rest,hover} (the 4-button row must fit the 196 pt card).
 # Re-runnable: wipes the scratch folders (incl. snap-final) at the start.
 
 set -u
@@ -20,6 +28,7 @@ APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J03
 SNAPFINAL2=/tmp/cloppy-J03b/snap-final   # the J03b round-2 snapshot sets (rest/hover/collapsed/copied)
+SNAPFINAL3=/tmp/cloppy-J03c/snap-final   # J03c round-2 sets (rest/hover): the 4-button row
 PBNAME=com.lez.cloppy.test-J03
 LOG=$S/cloppy.log
 SNAPFINAL=$S/snap-final
@@ -144,9 +153,10 @@ hover_all() {  # debug-hover every listed card — overrides any real mouse exit
 
 pkill -x Cloppy 2>/dev/null
 sleep 0.3
-rm -rf "$S" "$SNAPFINAL2"
+rm -rf "$S" "$SNAPFINAL2" "$SNAPFINAL3"
 mkdir -p "$S/watch" "$S/cache" "$S/opt" "$S/empty" "$S/snap" "$SNAPFINAL" \
-  "$SNAPFINAL2/rest" "$SNAPFINAL2/hover" "$SNAPFINAL2/collapsed" "$SNAPFINAL2/copied"
+  "$SNAPFINAL2/rest" "$SNAPFINAL2/hover" "$SNAPFINAL2/collapsed" "$SNAPFINAL2/copied" \
+  "$SNAPFINAL3/rest" "$SNAPFINAL3/hover"
 : > "$LOG"
 : > "$S/app-stdout.log"
 : > "$S/app-stderr.log"
@@ -500,7 +510,7 @@ hover_on "already.png" || true # keep the already-optimal card alive through C17
 # Restore disabled (a restore attempt must do nothing at all)
 dump_now
 index_of_file "$NAME9"
-[[ $(card_buttons $INDEX) == "Restore original|Show in Finder|Share" ]]; check C17-buttons-optimised $(( $? == 0 )) \
+[[ $(card_buttons $INDEX) == "Restore original|Open|Show in Finder|Share" ]]; check C17-buttons-optimised $(( $? == 0 )) \
   "optimised card buttons=$(card_buttons ${INDEX:-none})"
 index_of_file "$NAME15"
 [[ $(card_buttons $INDEX) == "" ]]; check C17-buttons-error $(( $? == 0 )) \
@@ -519,6 +529,12 @@ ALR_STATUS=$(card_status $INDEX)
 [[ $ALR_STATUS == "Already optimal" ]]; ST17=$?
 check C17-already-restore-disabled $(( REST17 == 0 && PB17A == PB17B && ST17 == 0 )) \
   "restore on Already optimal: $REST17 restored lines, changeCount $PB17A -> $PB17B, status=\"$ALR_STATUS\""
+
+# C30: the Open button's path, dry (J03c round 2) — logs the default-app open without opening
+"$S/postdebug" "action $IDX_ALR open dry"
+wait_for "open $WATCH/already.png with default app" 5
+check C30-open-dry $(( $? == 0 )) \
+  "$(grep -F "open $WATCH/already.png with default app" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 
 # C18: the Share menu contains exactly AirDrop, Mail, Blip, LocalSend, in this order
 dump_now
@@ -625,11 +641,70 @@ wait_for "quicklook $WATCH/$NAME9" 5
 check C23-quicklook-dry $(( $? == 0 )) \
   "$(grep -F "quicklook $WATCH/$NAME9" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 
+# C31 (J03c round 2): the Quick Look panel's dry frame — inside the stack screen's visible
+# frame and centred on it within 2 pt, like the share anchor (C28); the panel itself opens on
+# the same screen in the real path (QuickLookController.show centred on the same visible
+# frame, re-centred on content resize)
+C31_TXT=$(grep -E "Z quicklook $WATCH/$NAME9 frame=" "$LOG" | tail -1 \
+  | sed -nE 's/.* frame=([-0-9]+),([-0-9]+),([-0-9]+),([-0-9]+) visible=([-0-9]+),([-0-9]+),([-0-9]+),([-0-9]+).*/\1 \2 \3 \4 \5 \6 \7 \8/p')
+read -r QX QY QW QH QVX QVY QVW QVH <<< "$C31_TXT"
+C31_IN=0
+[[ -n $C31_TXT ]] && (( QX >= QVX && QY >= QVY && QX + QW <= QVX + QVW && QY + QH <= QVY + QVH )) && C31_IN=1
+check C31-inside-visible $C31_IN \
+  "quicklook ${QW:-?}x${QH:-?} at ${QX:-?},${QY:-?} inside visible ${QVX:-?},${QVY:-?} ${QVW:-?}x${QVH:-?}"
+C31_C=$(awk -v qx=${QX:-0} -v qw=${QW:-0} -v qy=${QY:-0} -v qh=${QH:-0} -v vx=${QVX:-0} -v vw=${QVW:-0} -v vy=${QVY:-0} -v vh=${QVH:-0} 'BEGIN {
+  dx = (qx + qw / 2) - (vx + vw / 2); dy = (qy + qh / 2) - (vy + vh / 2)
+  print ((dx < 0 ? -dx : dx) <= 2 && (dy < 0 ? -dy : dy) <= 2) ? 1 : 0 }')
+check C31-centred $C31_C \
+  "quicklook centre $(( ${QX:-0} + ${QW:-0} / 2 )),$(( ${QY:-0} + ${QH:-0} / 2 )) — both offsets from the visible centre <= 2 pt"
+
 # C24: double-click → Preview, dry (logs only; the real open is the supervisor's hand check)
 "$S/postdebug" "doubleclick $INDEX dry"
 wait_for "open $WATCH/$NAME9 with /System/Applications/Preview.app" 5
 check C24-preview-dry $(( $? == 0 )) \
   "$(grep -F "open $WATCH/$NAME9 with" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+
+# C28: the share anchor (J03c bug 1) — a share from a card anchors to an invisible window
+# centred on the stack screen's visible frame, never to the card in the corner (the AirDrop
+# picker anchored there hung off the right/bottom screen edges)
+hover_on "$NAME9" || true
+dump_now
+index_of_file "$NAME9"
+"$S/postdebug" "share-anchor $INDEX"
+wait_for "share-anchor frame=" 5
+C28_TXT=$(grep -E 'Z share-anchor frame=' "$LOG" | tail -1 \
+  | sed -nE 's/.*share-anchor frame=([-0-9]+),([-0-9]+),([-0-9]+),([-0-9]+) visible=([-0-9]+),([-0-9]+),([-0-9]+),([-0-9]+).*/\1 \2 \3 \4 \5 \6 \7 \8/p')
+read -r AX AY AW AH AVX AVY AVW AVH <<< "$C28_TXT"
+C28_IN=0
+[[ -n $C28_TXT ]] && (( AX >= AVX && AY >= AVY && AX + AW <= AVX + AVW && AY + AH <= AVY + AVH \
+   && AW >= 480 && AH >= 360 )) && C28_IN=1
+check C28-inside-visible $C28_IN \
+  "anchor ${AW:-?}x${AH:-?} at ${AX:-?},${AY:-?} fully inside visible ${AVX:-?},${AVY:-?} ${AVW:-?}x${AVH:-?} (need >= 480x360)"
+C28_C=$(awk -v ax=${AX:-0} -v aw=${AW:-0} -v ay=${AY:-0} -v ah=${AH:-0} -v vx=${AVX:-0} -v vw=${AVW:-0} -v vy=${AVY:-0} -v vh=${AVH:-0} 'BEGIN {
+  dx = (ax + aw / 2) - (vx + vw / 2); dy = (ay + ah / 2) - (vy + vh / 2)
+  print ((dx < 0 ? -dx : dx) <= 2 && (dy < 0 ? -dy : dy) <= 2) ? 1 : 0 }')
+check C28-centred $C28_C \
+  "anchor centre $(( ${AX:-0} + ${AW:-0} / 2 )),$(( ${AY:-0} + ${AH:-0} / 2 )) — both offsets from the visible centre <= 2 pt"
+read -r C28X C28Y C28W C28H _V _V _V _V <<< "$(card_nums $INDEX)"
+C28_DIFF=0
+[[ -n $C28_TXT && "$C28X,$C28Y,$C28W,$C28H" != "$AX,$AY,$AW,$AH" ]] && C28_DIFF=1
+check C28-not-the-card $C28_DIFF \
+  "anchor frame ${AX:-?},${AY:-?},${AW:-?},${AH:-?} != card frame ${C28X:-?},${C28Y:-?},${C28W:-?},${C28H:-?}"
+
+# C29 (J03c bug 2): a triple click opens Preview exactly once — `clicks <i> <n> dry`
+# delivers n down/up pairs with clickCount 1…n through the real mouseUp path
+dump_now
+index_of_file "$NAME9"
+C29_OK=1; C29_DET=""
+for N29 in 2 3; do
+  C29_BEFORE=$(count_log "open $WATCH/$NAME9 with /System/Applications/Preview.app")
+  "$S/postdebug" "clicks $INDEX $N29 dry"
+  sleep 0.6
+  C29_AFTER=$(count_log "open $WATCH/$NAME9 with /System/Applications/Preview.app")
+  C29_LINES=$(( C29_AFTER - C29_BEFORE ))
+  [[ $C29_LINES == 1 ]] || { C29_OK=0; C29_DET="$C29_DET clicks-$N29:$C29_LINES line(s)" }
+done
+check C29-clicks-once $C29_OK "clicks 2 dry and clicks 3 dry: exactly one Preview line each${C29_DET}"
 
 # C25: drag right — 30 pt springs back to the same frame, 120 pt slides off and closes
 dump_now
@@ -716,6 +791,7 @@ wait_for "error $WATCH/readonly2.png" 25
 sleep 0.2
 
 "$S/postdebug" "snapshot $SNAPFINAL2/rest"     # card-0 ≈ 6 s old: everything at rest
+"$S/postdebug" "snapshot $SNAPFINAL3/rest"     # J03c round-2 set (4-button row, supervisor QC)
 sleep 0.4
 
 hover_on "$NAMEF" || true                     # from here the hover pauses keep them alive
@@ -742,6 +818,7 @@ check SF-cards $(( SF_COUNT == 4 && SF_OPT && SF_RES && SF_ALR && SF_ERR )) \
 # hovered: buttons float on the picture cards ("Already optimal" with Restore greyed),
 # the error card stays plain
 "$S/postdebug" "snapshot $SNAPFINAL2/hover"
+"$S/postdebug" "snapshot $SNAPFINAL3/hover"   # J03c round-2 set: hovered optimised + Already-optimal
 sleep 0.4
 
 # clicked: overlay collapsed + accent border on the optimised card
@@ -781,6 +858,8 @@ snap_set_check() {  # snap_set_check <id> <dir> — SF_COUNT PNGs over 1000 byte
 }
 snap_set_check SF-snaps-rest "$SNAPFINAL2/rest"
 snap_set_check SF-snaps-hover "$SNAPFINAL2/hover"
+snap_set_check SF3-snaps-rest "$SNAPFINAL3/rest"
+snap_set_check SF3-snaps-hover "$SNAPFINAL3/hover"
 snap_set_check SF-snaps-collapsed "$SNAPFINAL2/collapsed"
 snap_set_check SF-snaps-copied "$SNAPFINAL2/copied"
 
