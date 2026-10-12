@@ -119,6 +119,7 @@ final class ResultCards {
         quickLookCard?.setPreviewPaused(false)
         quickLookCard = nil
         stopQuickLookPoll()
+        FocusReturn.returnIfStillActive()      // back to the user's app (J03b QC #3)
     }
 
     // Quick Look also closes on its own (Esc inside the panel, the system); there is no
@@ -131,6 +132,7 @@ final class ResultCards {
             self.quickLookCard?.setPreviewPaused(false)
             self.quickLookCard = nil
             self.stopQuickLookPoll()
+            FocusReturn.returnIfStillActive()  // closed by Esc/the system — focus back too
         }
         RunLoop.main.add(timer, forMode: .common)
         quickLookPoll = timer
@@ -293,10 +295,35 @@ final class ResultCards {
     }
 }
 
+// Hands focus back after Cloppy activated itself (Quick Look, the extension shares — J03b
+// QC #3): the app that was frontmost just before the activation is remembered, and when the
+// panel/sheet is done focus is returned to it — but only if Cloppy is still the active app,
+// so a user who switched away meanwhile keeps whatever they switched to.
+enum FocusReturn {
+    private static var previousApp: NSRunningApplication?
+
+    // Call right before NSApp.activate(); Cloppy itself as frontmost leaves nothing to return.
+    static func rememberFrontmost() {
+        guard let front = NSWorkspace.shared.frontmostApplication,
+              front.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
+        previousApp = front
+    }
+
+    // Returns focus if Cloppy still owns it; logs once per successful return.
+    static func returnIfStillActive() {
+        guard let app = previousApp else { return }
+        previousApp = nil
+        guard NSApp.isActive else { return }   // the user already moved on — leave focus alone
+        app.activate()
+        Log.write("focus returned to \(app.bundleIdentifier ?? "unknown")")
+    }
+}
+
 // The app's single Quick Look panel (§5.4, J03b round 2). Cloppy is an accessory app that is
-// never active, so showing the panel activates the app — the only reliable way the panel and
-// its window come to the front (the panel itself then takes key focus from the card, which
-// ends the selection; Space inside the panel closes it, as does our toggle while it is open).
+// never active, so showing the panel activates the app (remembering the frontmost app first —
+// focus goes back to it when the panel closes, see FocusReturn). The panel itself takes key
+// focus from the card, which ends the selection; Space inside the panel closes it, as does
+// our toggle while it is open.
 final class QuickLookController: NSObject, QLPreviewPanelDataSource {
     static let shared = QuickLookController()
     private var url: URL?
@@ -312,6 +339,7 @@ final class QuickLookController: NSObject, QLPreviewPanelDataSource {
         url = newURL
         panel.dataSource = self
         panel.reloadData()
+        FocusReturn.rememberFrontmost()
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
     }
@@ -825,7 +853,10 @@ final class Card: NSObject {
         else { return }
         service.delegate = self
         setSharePaused(true)                       // until didShareItems / didFailToShareItems
-        if target.needsCallerActive { NSApp.activate() }
+        if target.needsCallerActive {
+            FocusReturn.rememberFrontmost()        // their sheets need an active caller (J03b)
+            NSApp.activate()
+        }
         Log.write("share \(target.canonicalName) \(event.path)")
         service.perform(withItems: [URL(fileURLWithPath: event.path)])
     }
@@ -1122,11 +1153,16 @@ private struct CardView: View {
         }
     }
 
-    // At rest: a dark bottom gradient with the size line in white.
+    // At rest: a dark bottom gradient with the size line in white. ~70 % black at the bottom
+    // edge, fading to 0 at ~55 % of the card height, so the text line sits on ~70–45 % black
+    // even over a busy light screenshot (J03b QC #2); the text keeps its shadow.
     private var restFace: some View {
         ZStack {
             LinearGradient(
-                colors: [.black.opacity(0.55), .black.opacity(0)],
+                stops: [
+                    .init(color: .black.opacity(0.7), location: 0),
+                    .init(color: .black.opacity(0), location: 0.55),
+                ],
                 startPoint: .bottom, endPoint: .top
             )
             VStack(spacing: 0) {
@@ -1144,10 +1180,14 @@ private struct CardView: View {
         }
     }
 
-    // On hover: the picture dims (dark HUD material, a hardware blur), the round icon buttons
-    // float centred on it, and the file name sits in a small pill at the bottom.
+    // On hover: a plain black tint first, then the dark HUD material on top of it, the round
+    // icon buttons floating centred, and the file name in a small pill at the bottom. The tint
+    // guarantees a dark veil even where the material renders light — or not at all (snapshots'
+    // cacheDisplay skips NSVisualEffectView entirely); the material adds its hardware blur on
+    // the real screen (J03b QC #1).
     private var hoverFace: some View {
         ZStack {
+            Color.black.opacity(0.45)
             CardHUDMaterial()
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
@@ -1193,7 +1233,10 @@ private struct CardView: View {
         ZStack {
             Rectangle().fill(Color.black.opacity(0.85))
             LinearGradient(
-                colors: [.black.opacity(0.55), .black.opacity(0)],
+                stops: [
+                    .init(color: .black.opacity(0.7), location: 0),
+                    .init(color: .black.opacity(0), location: 0.55),
+                ],
                 startPoint: .bottom, endPoint: .top
             )
             Text(model.status)
@@ -1251,12 +1294,14 @@ extension Card: NSSharingServiceDelegate {
     func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
         setSharePaused(false)
         Log.write("share \(shareTargetName(of: sharingService)) shared")
+        FocusReturn.returnIfStillActive()          // the sheet is gone — focus back (J03b QC #3)
     }
 
     func sharingService(_ sharingService: NSSharingService,
                         didFailToShareItems items: [Any], error: Error) {
         setSharePaused(false)
         Log.write("share \(shareTargetName(of: sharingService)) failed: \(error.localizedDescription)")
+        FocusReturn.returnIfStillActive()          // failed share — focus back all the same
     }
 
     private func shareTargetName(of service: NSSharingService) -> String {

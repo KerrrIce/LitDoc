@@ -6,8 +6,8 @@
 # + ⌘C instead of the Copy button (C19–C21). J03b round 2: Clop-like 196×148 cards with a
 # picture background and hover buttons (C1/C2/C17 geometry, overlay states in C22), Space →
 # Quick Look (C23, dry), double-click → Preview (C24, dry), drag-right-to-close (C25) and
-# swipe-closable error cards with no buttons (C26). Snapshots: /tmp/cloppy-J03b/snap-final/
-# {rest,hover,collapsed,copied}; pasteboard checks use com.lez.cloppy.test-J03.
+# swipe-closable error cards with no buttons (C26); the hover veil's darkening is measured
+# from snapshots (C27). Snapshots: /tmp/cloppy-J03b/snap-final/{rest,hover,collapsed,copied};
 # NOTE: the cards really appear on the user's screen while this runs; `action … show` is never
 # triggered here (it would open Finder windows — the supervisor checks it by hand), and no
 # command ever actually shares, opens Preview or shows Quick Look (dry variants only).
@@ -155,11 +155,12 @@ WATCH=$(realpath "$S/watch")   # the app realpath's --watch; log lines carry the
 if [[ ! -x $APP_BIN ]]; then
   (cd "$ROOT" && ./build.sh >/dev/null) || { print "FAIL setup — build.sh failed"; exit 1 }
 fi
-for tool in postdebug pbdump; do
+for tool in postdebug pbdump cardlum; do
   swiftc -O -swift-version 5 -o "$S/$tool" "$ROOT/tests/$tool.swift" 2> "$S/$tool-build.err" \
     || { print "FAIL setup — $tool build failed"; cat "$S/$tool-build.err"; exit 1 }
 done
 PB="$S/pbdump"
+CARDLUM="$S/cardlum"
 
 REF=$(echo "$FIX"/Screenshot\ 2026-10-07\ at\ 7.55.04*PM.png)
 [[ -f $REF ]] || { print "FAIL setup — reference fixture not found: $REF"; exit 1 }
@@ -423,6 +424,25 @@ index_of_file "already.png"
   "status=\"$(card_status ${INDEX:-none})\" for an untagged already-optimised copy"
 [[ $(card_field ${INDEX:-0} sharing) == readOnly ]]; check C10b-screenshots-on $(( $? == 0 )) \
   "sharing=$(card_field ${INDEX:-0} sharing) with --show-in-screenshots"
+
+# C27: the hover veil really darkens the picture — mean luminance of the bare-picture band
+# (top third: above the buttons, the pill and the rest gradient) in hover vs rest snapshots
+# of the optimised reference card. cacheDisplay does not draw NSVisualEffectView, so this
+# measures the plain black tint the veil now guarantees (J03b QC #1).
+hover_on "$NAME9" || true   # the reference card, overlay shown
+dump_now
+index_of_file "$NAME9"
+"$S/postdebug" "snapshot $S/c27-hover"
+sleep 0.4
+"$S/postdebug" "hover $INDEX off"
+sleep 0.4
+"$S/postdebug" "snapshot $S/c27-rest"
+sleep 0.4
+"$S/postdebug" "hover $INDEX on"
+LUM_HOVER=$("$CARDLUM" "$S/c27-hover/card-$INDEX.png" 0.33)
+LUM_REST=$("$CARDLUM" "$S/c27-rest/card-$INDEX.png" 0.33)
+C27_OK=$(awk -v h="$LUM_HOVER" -v r="$LUM_REST" 'BEGIN { print (r > 0 && h <= 0.6 * r) ? 1 : 0 }')
+check C27-hover-veil $C27_OK "hover mean $LUM_HOVER vs rest mean $LUM_REST over the top third (need <= 0.6 x rest)"
 
 # C11: every listed card renders to points x backing scale
 "$S/postdebug" "snapshot $S/snap"
