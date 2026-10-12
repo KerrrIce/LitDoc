@@ -175,4 +175,10 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   anchor-key trick). User also asked for cards to appear immediately with a filling progress ring (PLAN.md §5.4,
   `df3b310`) → J03d round 2. Timing on copies: 3420×2224 10.8 MB → pngquant 0.94 s + oxipng 1.04 s; 3138×662 →
   0.19 s + 0.26 s.
+- User: drag right to close "does not work at all, gets stuck at the edge". Cause: mouseDragged uses
+  locationInWindow while the window moves with the pointer → dx never accumulates. C25 used the `swipe` debug path,
+  which bypasses the event handler — the test didn't cover the real path. → J03d round 2 item C: screen
+  coordinates + C37 through synthetic in-process NSEvents against the moving panel (must fail on the old code).
+- Lesson: debug commands that skip the real event path can hide event-handling bugs; require at least one check per
+  gesture that goes through sendEvent with realistic coordinates.
 
