@@ -41,7 +41,8 @@ struct Config {
         "  --show-in-screenshots       let result cards appear in screenshots (debug)",
         "  --debug-no-fsevents         don't start the FSEvents stream; rely on rescans (tests)",
         "  --debug-commands            accept com.lez.cloppy.debug distributed notifications that", 
-        "                              drive the result cards (tests/QC; dump/snapshot/action/hover/drag)",
+        "                              drive the result cards (tests/QC;",
+        "                              dump/snapshot/action/hover/drag/select/keys/share-menu)",
         "  --print-config              print the resolved settings and exit",
         "  --help                      show this help and exit",
     ].joined(separator: "\n")

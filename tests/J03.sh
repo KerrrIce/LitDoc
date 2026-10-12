@@ -2,10 +2,14 @@
 # J03 — result cards (PLAN.md §5.4, §9 "Cards"): position/stacking/hover/8 s auto-hide,
 # Restore/Copy/Close, error and already-optimal cards, screenshot hiding, snapshot, drag,
 # never-activates. Cards are inspected through the --debug-commands channel (postdebug helper).
-# Scratch folder /tmp/cloppy-J03 only; pasteboard checks use com.lez.cloppy.test-J03.
+# J03b additions: button rows with Share (C17), the share-menu contents (C18), click-select
+# + ⌘C instead of the Copy button (C19–C21), and a second snap-final set with a selected card
+# and a "Copied" status. Scratch folders /tmp/cloppy-J03 and /tmp/cloppy-J03b/snap-final only;
+# pasteboard checks use com.lez.cloppy.test-J03.
 # NOTE: the cards really appear on the user's screen while this runs; `action … show` is never
-# triggered here (it would open Finder windows — the supervisor checks it by hand).
-# Re-runnable: wipes the scratch folder (incl. snap-final) at the start.
+# triggered here (it would open Finder windows — the supervisor checks it by hand), and no
+# command ever actually shares anything (share-menu only logs; there is no share action).
+# Re-runnable: wipes the scratch folders (incl. snap-final) at the start.
 
 set -u
 
@@ -13,6 +17,7 @@ ROOT=${0:A:h:h}   # …/tests/J03.sh → repository root (build.sh, Sources/, bu
 APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J03
+SNAPFINAL2=/tmp/cloppy-J03b/snap-final   # the J03b snapshot set (selected card + "Copied")
 PBNAME=com.lez.cloppy.test-J03
 LOG=$S/cloppy.log
 SNAPFINAL=$S/snap-final
@@ -94,7 +99,8 @@ dump_now() {
 }
 
 card_line() { print -r -- "$DUMP" | grep -F "card $1 kind=" }   # indexes 0..4 only (max 5 cards)
-card_field() { print -r -- "$(card_line $1)" | sed -E "s/.* $2=([^ ]+).*/\1/" }  # kind/sharing/level/hovered/hidesIn
+card_field() { print -r -- "$(card_line $1)" | sed -E "s/.* $2=([^ ]+).*/\1/" }  # kind/sharing/level/hovered/hidesIn/selected/key
+card_buttons() { print -r -- "$(card_line $1)" | sed -nE 's/.* buttons=(.*) selected=.*/\1/p' }
 card_file()   { print -r -- "$(card_line $1)" | sed -E 's/^card [0-9]+ kind=[^ ]+ file=(.*) status=.*/\1/' }
 card_status() { print -r -- "$(card_line $1)" | sed -E 's/^.* status="(.*)" frame=.*/\1/' }
 # frame=x,y,w,h visible=x,y,w,h → "x y w h vx vy vw vh"
@@ -129,8 +135,8 @@ close_file() {  # close_file <name> — remove that card now
 
 pkill -x Cloppy 2>/dev/null
 sleep 0.3
-rm -rf "$S"
-mkdir -p "$S/watch" "$S/cache" "$S/opt" "$S/empty" "$S/snap" "$SNAPFINAL"
+rm -rf "$S" "$SNAPFINAL2"
+mkdir -p "$S/watch" "$S/cache" "$S/opt" "$S/empty" "$S/snap" "$SNAPFINAL" "$SNAPFINAL2"
 : > "$LOG"
 : > "$S/app-stdout.log"
 : > "$S/app-stderr.log"
@@ -451,6 +457,111 @@ check C15-byte-identical $RO_OK "read-only file byte-identical, mode still $(sta
 check C15-reason $(( $(grep -cF "cannot set xattr com.lez.cloppy.optimised: Permission denied" "$LOG") >= 1 )) \
   "log line: $(grep -E 'Z error .*cannot set xattr' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 
+hover_on "$NAME15" || true   # keep the error card alive for C17
+hover_on "already.png" || true # keep the already-optimal card alive through C17–C20 (J03b)
+
+# ---------------------------------------------------------------- C17–C21 (J03b): buttons, share, select, ⌘C
+
+# C17: the new button rows — optimised folder card, error card; "Already optimal" keeps
+# Restore disabled (a restore attempt must do nothing at all)
+dump_now
+index_of_file "$NAME9"
+[[ $(card_buttons $INDEX) == "Restore original|Show in Finder|Share|Close" ]]; check C17-buttons-optimised $(( $? == 0 )) \
+  "optimised card buttons=$(card_buttons ${INDEX:-none})"
+index_of_file "$NAME15"
+[[ $(card_buttons $INDEX) == "Close" ]]; check C17-buttons-error $(( $? == 0 )) \
+  "error card buttons=$(card_buttons ${INDEX:-none})"
+dump_now
+index_of_file "already.png"
+IDX_ALR=$INDEX
+PB17A=$(pbfield "$($PB "$PBNAME")" changecount)
+"$S/postdebug" "action $IDX_ALR restore"
+sleep 0.5
+REST17=$(count_log "restored $WATCH/already.png")
+PB17B=$(pbfield "$($PB "$PBNAME")" changecount)
+dump_now
+index_of_file "already.png"
+ALR_STATUS=$(card_status $INDEX)
+[[ $ALR_STATUS == "Already optimal" ]]; ST17=$?
+check C17-already-restore-disabled $(( REST17 == 0 && PB17A == PB17B && ST17 == 0 )) \
+  "restore on Already optimal: $REST17 restored lines, changeCount $PB17A -> $PB17B, status=\"$ALR_STATUS\""
+
+# C18: the Share menu contains exactly AirDrop, Mail, Blip, LocalSend, in this order
+dump_now
+index_of_file "$NAME9"
+"$S/postdebug" "share-menu $INDEX"
+wait_for "share-menu $INDEX AirDrop, Mail, Blip, LocalSend" 5
+check C18-share-menu $(( $? == 0 )) \
+  "share-menu $INDEX -> $(grep -F "share-menu $INDEX " "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+MISSING18=$(count_log " not available")
+check C18-none-missing $(( MISSING18 == 0 )) "services missing: $MISSING18"
+
+# C19: `select` selects exactly one card and makes its panel key — without activating Cloppy
+FRONTB=$(lsappinfo front 2>/dev/null)
+dump_now
+index_of_file "$NAME9"
+IDX9=$INDEX
+"$S/postdebug" "select $IDX9"
+sleep 0.3
+dump_now
+SEL19=0; OTHERS19=1
+for i in 0 1 2 3 4; do
+  [[ $(card_line $i) == "" ]] && continue
+  if (( i == IDX9 )); then
+    [[ $(card_field $i selected) == true && $(card_field $i key) == true ]] || SEL19=1
+  else
+    [[ $(card_field $i selected) == false && $(card_field $i key) == false ]] || OTHERS19=0
+  fi
+done
+check C19-selected-key $(( SEL19 == 0 )) \
+  "card $IDX9 ($NAME9): selected=$(card_field $IDX9 selected) key=$(card_field $IDX9 key)"
+check C19-only-one $(( OTHERS19 == 1 )) "every other card selected=false key=false"
+FRONTC=$(lsappinfo front 2>/dev/null)
+FRONTC_BUNDLE=$(lsappinfo info -only bundleid "$FRONTC" 2>/dev/null)
+[[ -n $FRONTB && $FRONTB == $FRONTC ]]; check C19-front-unchanged $(( $? == 0 )) \
+  "front app unchanged: ${FRONTB:-none} -> ${FRONTC:-none}"
+[[ -n $FRONTC_BUNDLE && $FRONTC_BUNDLE != *com.lez.cloppy* ]]; check C19-front-not-cloppy $(( $? == 0 )) \
+  "front bundle: $FRONTC_BUNDLE"
+
+# C21: selecting another card deselects the first
+"$S/postdebug" "select $IDX_ALR"
+sleep 0.3
+dump_now
+[[ $(card_field $IDX_ALR selected) == true && $(card_field $IDX_ALR key) == true ]]; C21A=$?
+[[ $(card_field $IDX9 selected) == false && $(card_field $IDX9 key) == false ]]; C21B=$?
+check C21-reselect $(( C21A == 0 && C21B == 0 )) \
+  "card $IDX_ALR selected=$(card_field $IDX_ALR selected) key=$(card_field $IDX_ALR key);" \
+  "card $IDX9 selected=$(card_field $IDX9 selected) key=$(card_field $IDX9 key)"
+
+# C20: ⌘C copies the selected card's file; other keys do nothing
+CC0=$(pbfield "$($PB "$PBNAME")" changecount)
+"$S/postdebug" "keys $IDX_ALR cmd-c"
+sleep 0.4
+PBOUT=$($PB "$PBNAME")
+CC1=$(pbfield "$PBOUT" changecount)
+[[ $CC1 -gt $CC0 && $(pbfield "$PBOUT" item0-png-sha256) == $(sha "$WATCH/already.png") ]]; check C20-copy $(( $? == 0 )) \
+  "cmd-c: changeCount $CC0 -> $CC1, pasteboard png sha == file sha ($(sha "$WATCH/already.png" | cut -c1-12)...)"
+dump_now
+index_of_file "already.png"
+C20_COPIED=$(card_status $INDEX)
+[[ $C20_COPIED == "Copied" ]]; check C20-status-copied $(( $? == 0 )) "status right after: \"$C20_COPIED\""
+sleep 2.2
+dump_now
+index_of_file "already.png"
+C20_BACK=$(card_status $INDEX)
+[[ $C20_BACK == "Already optimal" ]]; check C20-status-reverted $(( $? == 0 )) "status after ~2 s: \"$C20_BACK\""
+CC2=$(pbfield "$($PB "$PBNAME")" changecount)
+"$S/postdebug" "keys $IDX_ALR cmd-x"
+"$S/postdebug" "keys $IDX_ALR c"
+sleep 0.5
+CC3=$(pbfield "$($PB "$PBNAME")" changecount)
+dump_now
+index_of_file "already.png"
+C20_OTHER=$(card_status $INDEX)
+[[ $C20_OTHER == "Already optimal" ]]; C20_ST=$?
+check C20-other-keys $(( CC3 == CC2 && C20_ST == 0 )) \
+  "cmd-x and plain c: changeCount $CC2 -> $CC3, status=\"$C20_OTHER\""
+
 # close run-3 leftovers so the final four cards are alone on screen
 close_file "$NAME9"; close_file "already.png"; close_file "$NAME15"
 sleep 0.3
@@ -500,6 +611,17 @@ for i in 0 1 2 3 4; do
 done
 check SF-cards $(( SF_COUNT == 4 && SF_OPT && SF_RES && SF_ALR && SF_ERR )) \
   "$SF_COUNT cards: optimised=$SF_OPT restored=$SF_RES already=$SF_ALR error=$SF_ERR"
+
+# select the optimised card — its accent border shows in the snapshot — then snapshot both
+# sets: /tmp/cloppy-J03/snap-final with the normal status, /tmp/cloppy-J03b/snap-final right
+# after ⌘C with the "Copied" status (J03b)
+index_of_file "$NAMEF"
+"$S/postdebug" "select $INDEX"
+sleep 0.3
+dump_now
+index_of_file "$NAMEF"
+[[ $(card_field $INDEX selected) == true && $(card_field $INDEX key) == true ]]; check SF-selected $(( $? == 0 )) \
+  "snapshot card selected=$(card_field ${INDEX:-none} selected) key=$(card_field ${INDEX:-none} key) ($NAMEF)"
 "$S/postdebug" "snapshot $SNAPFINAL"
 sleep 1
 typeset -a SF_PNGS
@@ -510,6 +632,24 @@ if (( ${#SF_PNGS[@]} == SF_COUNT )); then
   for f in "${SF_PNGS[@]}"; do (( $(stat -f %z "$f") > 1000 )) || SF_OK=0; done
 fi
 check SF-snapshots $SF_OK "${#SF_PNGS[@]} snapshot PNG(s) in $SNAPFINAL ($(ls -l "$SNAPFINAL" | tail -n +2 | awk '{print $9, $5}' | tr '\n' ' '))"
+
+"$S/postdebug" "keys $INDEX cmd-c"
+sleep 0.2
+"$S/postdebug" "snapshot $SNAPFINAL2"
+sleep 0.4
+dump_now
+index_of_file "$NAMEF"
+C_SF_COPIED=$(card_status $INDEX)
+typeset -a SF2_PNGS
+SF2_PNGS=("$SNAPFINAL2"/card-*.png(N))
+SF2_OK=0
+if (( ${#SF2_PNGS[@]} == SF_COUNT )); then
+  SF2_OK=1
+  for f in "${SF2_PNGS[@]}"; do (( $(stat -f %z "$f") > 1000 )) || SF2_OK=0; done
+fi
+[[ $C_SF_COPIED == "Copied" ]]; SF2_ST=$?
+check SF-copied-snapshots $(( SF2_OK && SF2_ST == 0 )) \
+  "${#SF2_PNGS[@]} snapshot PNG(s) in $SNAPFINAL2, status at snapshot time: \"$C_SF_COPIED\""
 
 stop_app_checked C-stop
 

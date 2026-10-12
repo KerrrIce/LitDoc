@@ -4,9 +4,13 @@
 // registered at all. Commands (tests/J03.sh posts them via tests/postdebug.swift):
 //   dump                          one "card …" line per card (top to bottom) + "cards <count>"
 //   snapshot <folder>             render each card to <folder>/card-<index>.png
-//   action <i> <restore|copy|show|close>   click that card's button
+//   action <i> <restore|copy|show|close>   click that card's button (copy = the ⌘C path)
 //   hover <i> <on|off>            pointer enters / leaves that card
 //   drag <i>                      log the types and URL the thumbnail drag would provide
+//   select <i>                    select that card (exactly a click on the card body; J03b)
+//   keys <i> <spec>               key event through the panel's sendEvent, e.g. cmd-c (J03b)
+//   share-menu <i>                log the Share menu's items, without opening it (J03b)
+// There is deliberately no `action <i> share …`: tests must never actually share anything.
 
 import Foundation
 
