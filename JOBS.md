@@ -138,5 +138,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - → J03c: transparent share anchor window centred on the stack's screen; Preview only on clickCount == 2.
 - User asked whether the real screenshot folder is watched: not yet (J08, gated). The demo
   (`/tmp/cloppy-qc/demo-cards.sh`) now also copies each NEW screenshot into its scratch folder (originals untouched).
-- Not yet reported: hover, ⌘C, Space, drag right/out, Mail/Blip/LocalSend, Restore, two screens.
+- Blip's and LocalSend's share sheets appear on another display (user has 3 displays) → J03c round 2 (anchor
+  window key + centred on the stack's screen). User also asked for an **Open** button (default app) → J03c round 2.
+- Not yet reported: hover, ⌘C, Space, drag right/out, Mail, Restore.
 
