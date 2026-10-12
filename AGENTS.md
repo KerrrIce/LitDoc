@@ -23,6 +23,11 @@ into a copy. A supervisor gives you **one job at a time**; do that job and nothi
 - **Do not change the live system** unless the job explicitly says so: no Clop settings
   (`ClopCLI settings set`, `pipeline attach/detach`), no `launchctl`, nothing under
   `~/Library/LaunchAgents` or `~/Library/Application Support`, no `defaults write`, no login items.
+- **Never act on the user's live session**: the user works on this Mac while you test. Do not move the
+  pointer (`CGWarpMouseCursorPosition`, `cliclick`, …), post synthetic mouse/keyboard events to the system
+  (`CGEventPost`, AppleScript/`osascript` UI scripting or keystrokes), activate or hide other apps, or change
+  displays, Spaces or focus on purpose. Drive the app only through its own debug channel
+  (`--debug-commands`). If a check can only be done with a real mouse or keyboard, list it for the hand check.
 - **No installs or upgrades** (`brew`, `npm`, `pip`, `pi update`) and no network calls besides what the
   job needs. The tools you need are already installed (below).
 - **No `git push`, no repository creation, no rewriting history** (`reset --hard`, `rebase`, force).
