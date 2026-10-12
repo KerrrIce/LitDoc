@@ -10,7 +10,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J02 PNG optimiser + watcher | `job/02-png` | 011ba217 | 2026-10-12 | merged | pass, 2 rounds (8 robustness fixes) |
 | J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | merged | pass, 2 rounds (card memory leak) |
 | J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | merged | pass, 4 rounds — user hand check pending |
-| J03c share-sheet placement + triple-click | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | running | user bug report |
+| J03c share/QL placement, triple-click, Open button | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | running (round 2) | user bug reports + request |
 
 <!-- Entry template, add below for each job:
 
@@ -141,4 +141,9 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Blip's and LocalSend's share sheets appear on another display (user has 3 displays) → J03c round 2 (anchor
   window key + centred on the stack's screen). User also asked for an **Open** button (default app) → J03c round 2.
 - Not yet reported: hover, ⌘C, Space, drag right/out, Mail, Restore.
+- J03c round 1: transparent click-through `ShareAnchor` panel (480×360, centred on the stack screen, use count,
+  10-min safety timeout) returned as source window/frame for all four services; Preview only on clickCount == 2.
+  Worker 95/95 (C28 anchor centred inside visible frame; C29 one Preview line for 2 and 3 clicks). → round 2:
+  sheets/Quick Look on the stack's display (user: Blip, LocalSend and a window opened on the built-in display
+  after clicking on the external one), Open button (default app).
 
