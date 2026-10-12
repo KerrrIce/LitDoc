@@ -127,5 +127,9 @@ Explain exactly what will change and how to roll back.
 - `screencapture` fails from the Paseo session ("could not create image from display": no Screen Recording
   permission). Check panels with the app's own debug snapshot command (J03 `--debug-commands`), or ask the
   user to look / grant the permission.
+- Debug-channel tests can bypass the real code path: J03b's `swipe` command fed the drag distance directly and
+  passed, while real drags never closed a card (the handler used window-relative coordinates of a moving
+  window). For every gesture, require at least one check that sends realistic NSEvents through the panel's
+  `sendEvent(_:)` (in-process — never system-wide synthetic input), and have the worker show it failing first.
 - macOS privacy prompts (Documents, clipboard, possibly drag monitoring) will appear on the user's
   screen when the app first runs — warn the user before tests that trigger them.
