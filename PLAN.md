@@ -152,7 +152,15 @@ card instead of failing silently.
   the display of the card the user clicked (Preview's and Finder's windows are placed by those apps).
   Blip's and LocalSend's share extensions only hand the file to their own app, whose window that app places;
   Cloppy must let that app come to the front (cooperative activation) and must not pull focus back afterwards.
-- Auto-hide after 8 s; hovering pauses it.
+- **Card appears immediately** (user, 2026-10-12): as soon as a new screenshot is accepted (the first event for
+  it, before waiting for the size to settle), its card appears with the picture and a **progress ring that fills
+  up** while Cloppy waits for the file and runs pngquant/oxipng ("Optimising…"). The tools report no progress,
+  so the ring is an estimate by stage (waiting → pngquant → oxipng → writing), scaled by the image's pixel count
+  (measured 2026-10-12: 3420×2224 ≈ 1 s pngquant + 1 s oxipng; 3138×662 ≈ 0.2 s + 0.3 s); it never goes
+  backwards and reaches 100 % exactly when the result is ready, then the card shows the result. While running:
+  no action buttons; dragging right still closes the card (the optimisation still finishes, no new card).
+  A complete PNG (ends with IEND) is handed to the optimiser at once instead of after a second size check.
+- Auto-hide after 8 s **after the result is shown** (never while running); hovering pauses it.
 - Debug flag `--show-in-screenshots` (launch argument) turns off the screenshot hiding for cards and the
   drop zone, so the supervisor can capture them for QC. Off in the installed LaunchAgent.
 
