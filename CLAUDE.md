@@ -69,14 +69,17 @@ user how to proceed (switch model, split the job, or let you fix it).
    then, use the workaround: `git worktree add -b job/NN-… ~/Customization/cloppy-worktrees/job-NN-… main`,
    then `create_workspace { isolation: "local", path: <that folder>, title }` (Paseo lists it as kind
    `worktree`). Step 5 then also needs `git worktree remove <folder>` (`archive_workspace` won't delete a
-   worktree Paseo didn't create).
+   worktree Paseo didn't create). Each such folder becomes its own Paseo project (`job-NN-…`).
 2. `create_agent { title, provider: "pi/zai/glm-5.3", settings: { thinkingOptionId: "max" },
    workspaceId, initialPrompt: <brief> }`. Leave `notifyOnFinish` on. Max thinking is slow — 10–30+ min
    is normal. **Don't poll**; the finish notification arrives on its own.
 3. On the notification: `get_agent_activity` to read the worker's report, then run QC (below).
 4. Problems → `send_agent_prompt` to the **same** agent with a numbered list of exact fixes.
 5. Passed → in the main checkout: `git merge --no-ff job/NN-…`, log it in `JOBS.md`, then
-   `archive_workspace` (Paseo removes its worktree).
+   `archive_workspace` (Paseo removes its worktree), then **delete the job's Paseo project**
+   (`paseo project delete <prj_…>`; find it with `paseo project ls`). The user asked (2026-10-12) that every
+   Paseo project the supervisor adds is removed as soon as its part is closed. Never delete the `cloppy`
+   project itself (`prj_5c46d442223346a9`): it hosts the supervisor's own session.
 6. One job at a time unless two jobs touch disjoint files and don't depend on each other.
 
 ## Job brief template
