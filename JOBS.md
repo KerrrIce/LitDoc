@@ -10,6 +10,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J02 PNG optimiser + watcher | `job/02-png` | 011ba217 | 2026-10-12 | merged | pass, 2 rounds (8 robustness fixes) |
 | J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | merged | pass, 2 rounds (card memory leak) |
 | J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | merged | pass, 4 rounds — user hand check pending |
+| J03c share/QL placement, triple-click, Open button | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | running (round 2) | user bug reports + request |
 
 <!-- Entry template, add below for each job:
 
@@ -128,4 +129,21 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Merged: `60d9633` on 2026-10-12. Still to be checked by the user by hand: real hover on light pictures, drag right
   (close) vs. drag out (file), Space Quick Look + focus return, double-click Preview, each share target (AirDrop,
   Mail, Blip, LocalSend), a physical ⌘C, two-screen behaviour.
+
+## User hand check of J03b (2026-10-12) — first findings
+- **Bug**: Share → AirDrop: the AirDrop window was centred on the card in the bottom-right corner and hung ~100 pt off
+  the right/bottom edges (CGWindowList: Cloppy windows 1376,852 440×340 vs card 1498,948 on a ~1710 pt screen);
+  buttons unreachable, could not send or close. Supervisor stopped the demo app (SIGTERM) → window gone.
+- Demo log: 5 "open … with Preview" within 3 s → triple clicks count as extra double-clicks.
+- → J03c: transparent share anchor window centred on the stack's screen; Preview only on clickCount == 2.
+- User asked whether the real screenshot folder is watched: not yet (J08, gated). The demo
+  (`/tmp/cloppy-qc/demo-cards.sh`) now also copies each NEW screenshot into its scratch folder (originals untouched).
+- Blip's and LocalSend's share sheets appear on another display (user has 3 displays) → J03c round 2 (anchor
+  window key + centred on the stack's screen). User also asked for an **Open** button (default app) → J03c round 2.
+- Not yet reported: hover, ⌘C, Space, drag right/out, Mail, Restore.
+- J03c round 1: transparent click-through `ShareAnchor` panel (480×360, centred on the stack screen, use count,
+  10-min safety timeout) returned as source window/frame for all four services; Preview only on clickCount == 2.
+  Worker 95/95 (C28 anchor centred inside visible frame; C29 one Preview line for 2 and 3 clicks). → round 2:
+  sheets/Quick Look on the stack's display (user: Blip, LocalSend and a window opened on the built-in display
+  after clicking on the external one), Open button (default app).
 

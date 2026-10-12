@@ -33,7 +33,7 @@ optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboa
 | Folder watch | `~/Documents/ScreenShots`, replace original in place, put the result on the clipboard. |
 | Clipboard | Copied PNGs are optimised and the clipboard is **replaced** with the optimised version. **Latest only** — no accumulation (Clop's `copyConsecutiveClipboardImages` is not carried over). |
 | Result card | Floating card, **bottom-right**, auto-hides after **8 s**, stays while hovered. |
-| Card actions | (2026-10-12) **Clop-like** card: picture as background, buttons float on it on hover; click = show the clean picture + select; Space = Quick Look; ⌘C = copy (no Copy button); double-click = open in Preview; drag right = close (no Close button); **Share** menu with AirDrop, Mail, Blip, LocalSend; "Already optimal" keeps a greyed-out Restore; error cards keep the technical message. |
+| Card actions | (2026-10-12) **Clop-like** card: picture as background, buttons float on it on hover; click = show the clean picture + select; Space = Quick Look; ⌘C = copy (no Copy button); double-click = open in Preview; **Open** button = default app; drag right = close (no Close button); **Share** menu with AirDrop, Mail, Blip, LocalSend; "Already optimal" keeps a greyed-out Restore; error cards keep the technical message. |
 | Drop zone | Appears while a **PNG or PDF** file is being dragged, showing "Drag to optimize". |
 | Dropped PNG | Optimised **copy** in **`/Users/lez/Documents/OptimizedPics`**; original untouched; result on the clipboard; name clash → `<name> 2.png`. |
 | OptimizedPics cleanup | **Yes**: the login cleanup trashes files there older than 30 days, same rule as ScreenShots (§8). |
@@ -135,15 +135,20 @@ card instead of failing silently.
     any other direction drags the file out to other apps (Finder, Mail, …) as before.
 - Buttons (changed 2026-10-12 after the user tried the Phase 2 cards):
   - folder PNG: **Restore original** (writes the backup back in place and copies it; greyed out when there is
-    nothing to restore, e.g. "Already optimal"), Show in Finder, Share;
-  - clipboard PNG: **Restore original** (puts the original back on the clipboard), Show in Finder, Share;
-  - dropped PNG: Show in Finder, Share (the original was never changed);
+    nothing to restore, e.g. "Already optimal"), **Open**, Show in Finder, Share;
+  - clipboard PNG: **Restore original** (puts the original back on the clipboard), Open, Show in Finder, Share;
+  - dropped PNG: Open, Show in Finder, Share (the original was never changed);
   - PDF: Open, Show in Finder, Share; warning/error text when relevant;
+  - **Open** (user, 2026-10-12) opens the file with its **default app** (Preview for PNG/PDF on this Mac today);
+    double-click still opens it in Preview explicitly;
   - error: no buttons; the card shows the technical error message (kept as is) and closes by dragging right or
     auto-hide.
 - **Share** opens a menu with exactly **AirDrop, Mail, Blip, LocalSend**, in that order (the system share
   services / share extensions; one that isn't available is left out). It shares the card's file. The card
-  doesn't auto-hide while the menu is open, a share is in progress, or Quick Look shows its file.
+  doesn't auto-hide while the menu is open, a share is in progress, or Quick Look shows its file. Every share
+  UI appears **centred on the screen the card stack is on**, fully visible (never anchored on the corner card,
+  never on another display). The same holds for the Quick Look panel: every window Cloppy itself shows opens on
+  the display of the card the user clicked (Preview's and Finder's windows are placed by those apps).
 - Auto-hide after 8 s; hovering pauses it.
 - Debug flag `--show-in-screenshots` (launch argument) turns off the screenshot hiding for cards and the
   drop zone, so the supervisor can capture them for QC. Off in the installed LaunchAgent.
