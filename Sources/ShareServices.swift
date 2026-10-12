@@ -3,6 +3,14 @@
 // LocalSend are third-party share extensions installed on this Mac (verified 2026-10-12 via
 // `pluginkit -m -v -p com.apple.share-services`), found among the services the system offers
 // for the card's file and identified by their extension identifiers.
+// J03d: Blip and LocalSend are hand-off services — their extensions have no UI of their own
+// (Blip's NSExtensionPrincipalClass hands the file straight to the app; LocalSend's ditto),
+// so Cloppy yields activation to their app (net.blip.macos / org.localsend.localsendApp)
+// instead of pulling focus back; see Card.share(with:) in ResultCards.swift.
+// J03d round 2: the share anchor is a tiny 2×2 pt point at the screen's centre — macOS dims
+// a share's source window while its picker is up, and a full-size anchor showed up as a grey
+// 480×361 pt rectangle behind the AirDrop picker. Blip/LocalSend windows are placed by their
+// own apps (user: let the app decide); the anchor never becomes the key window.
 
 import AppKit
 
@@ -28,6 +36,45 @@ enum ShareTarget: CaseIterable {
     // ("activate Cloppy only if a service needs it to show its UI", J03b).
     var needsCallerActive: Bool {
         self == .blip || self == .localSend
+    }
+
+    // The app a hand-off service's extension forwards the file to (J03d): Blip → the Blip
+    // app, LocalSend → the LocalSend app. That app — not Cloppy — owns the focus once the
+    // share runs, so Cloppy yields activation to it (macOS cooperative activation: it cannot
+    // come to the front while Cloppy, freshly activated so the extension's sheet appears,
+    // holds the focus) and never returns focus afterwards. nil for the system services,
+    // whose pickers/composers are their own UI and anchor to the share anchor as before.
+    var handOffBundleID: String? {
+        switch self {
+        case .airDrop, .mail: return nil
+        case .blip: return "net.blip.macos"
+        case .localSend: return "org.localsend.localsendApp"
+        }
+    }
+
+    // AirDrop and Mail keep today's delegate behaviour (FocusReturn after the share, as for
+    // Quick Look — J03b QC #3); the hand-off services do not: their app takes the focus over.
+    var returnsFocus: Bool { handOffBundleID == nil }
+
+    // The steps share(with:) performs for this target, exactly as the `share-plan` debug
+    // command logs them (J03d): Cloppy activates itself only for the two extensions (their
+    // sheets need an active caller), yields activation only to a hand-off service's app, and
+    // returns focus only for the system services. The anchor is never made key (J03d r2: the
+    // apps place their own windows; a key anchor gained nothing and pinned sheets down).
+    var sharePlan: String {
+        [
+            "activate \(needsCallerActive ? "yes" : "no")",
+            "anchor key no",
+            handOffBundleID.map { "yield to \($0)" } ?? "yield none",
+            "focus return \(returnsFocus ? "yes" : "no")",
+        ].joined(separator: ", ")
+    }
+
+    // `share-plan <i> <service>` names the service by its canonical name.
+    init?(canonicalName: String) {
+        guard let match = ShareTarget.allCases.first(where: { $0.canonicalName == canonicalName })
+        else { return nil }
+        self = match
     }
 
     // Finds this target's service: the named system service for AirDrop/Mail, or — among the
@@ -60,38 +107,30 @@ enum ShareTarget: CaseIterable {
     }
 }
 
-// The anchor's own panel class (J03c round 2): able to become the key window. The two share
-// extensions (Blip, LocalSend) place their sheet wherever the app's key window is — with the
-// plain borderless panel (canBecomeKey = false) that was nothing, and their sheets appeared
-// on the main/built-in display instead of the stack's. Making the centred anchor key right
-// after Cloppy activates pins their sheet to the anchor's screen. The panel stays fully
-// transparent and click-through, so being key changes nothing the user can see or hit.
-final class ShareAnchorPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-}
-
-// The invisible window share UIs anchor to (J03c). Anchoring a share on the card's panel —
-// which sits in the bottom-right corner of the screen — put the AirDrop picker ~100 pt past
-// the right and bottom screen edges, its buttons unreachable; the extensions' sheets went
-// to whatever display held the key window. Instead every share anchors here: borderless,
-// fully transparent, click-through, non-activating, hidden from screenshots like the cards,
-// on all Spaces and at their level or higher, 480×360 (a share sheet's ballpark) and centred
-// on the stack screen's visible frame — so any picker or sheet that centres itself on the
-// anchor sits fully on screen, on the same display as the cards. Ordered in just before the
-// service performs, ordered out again when the share ends (did share / did fail), or after a
-// 10-minute safety timeout for a service that never calls back. One anchor is reused for
-// every share; a use count keeps overlapping shares from hiding it under each other.
+// The invisible window share UIs anchor to (J03c; tiny since J03d round 2). Anchoring a
+// share on the card's panel — which sits in the bottom-right corner of the screen — put the
+// AirDrop picker ~100 pt past the right and bottom screen edges, its buttons unreachable.
+// Instead every share anchors here: borderless, fully transparent, click-through,
+// non-activating, hidden from screenshots like the cards, on all Spaces and at their level or
+// higher, and centred on the stack screen's visible frame — so any picker or sheet that
+// centres itself on the anchor sits fully on screen, on the same display as the cards.
+// macOS dims a share's source window while its picker is up, so the anchor is as small as
+// AppKit accepts (2×2 pt): the dimmed area shrinks to an invisible point while pickers still
+// centre on it. Ordered in just before the service performs, ordered out again when the share
+// ends (did share / did fail), or after a 10-minute safety timeout for a service that never
+// calls back. One anchor is reused for every share; a use count keeps overlapping shares from
+// hiding it under each other. It never becomes the key window (J03d round 2).
 final class ShareAnchor {
-    static let width: CGFloat = 480
-    static let height: CGFloat = 360
+    static let width: CGFloat = 2
+    static let height: CGFloat = 2
     static let safetyTimeout: TimeInterval = 10 * 60
 
-    private let panel: ShareAnchorPanel
+    private let panel: NSPanel
     private var liveShares = 0
     private var safetyWork: DispatchWorkItem?
 
     init(showInScreenshots: Bool) {
-        panel = ShareAnchorPanel(
+        panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: ShareAnchor.width, height: ShareAnchor.height),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
         )
@@ -126,13 +165,6 @@ final class ShareAnchor {
         return panel
     }
 
-    // The share extensions follow the key window when placing their sheet (J03c round 2),
-    // so Blip/LocalSend shares make the anchor key — after Cloppy activates, before the
-    // service performs — and their sheet lands on the anchor's (the stack's) screen.
-    func makeKey() {
-        panel.makeKey()
-    }
-
     // The share finished (did share / did fail): hide the anchor once no share needs it.
     func end() {
         guard liveShares > 0 else { return }
@@ -141,10 +173,12 @@ final class ShareAnchor {
     }
 
     static func frame(centredIn visible: NSRect) -> NSRect {
+        // No .integral: rounding a 2 pt-tall rect out to whole points makes it 3 pt tall, and
+        // nothing visible depends on this window's exact pixels (J03d round 2).
         NSRect(
             x: visible.midX - width / 2, y: visible.midY - height / 2,
             width: width, height: height
-        ).integral
+        )
     }
 
     private func hide() {

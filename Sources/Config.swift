@@ -17,6 +17,7 @@ struct Config {
     let rescanInterval: Double    // seconds between safety rescans (PLAN.md §4, job J02)
     let debugNoFSEvents: Bool     // tests: no FSEvents stream, rescans only (simulates a missed event)
     let debugCommands: Bool       // tests/QC: accept com.lez.cloppy.debug commands (job J03)
+    let debugSlowTools: Double    // tests: sleep this long before each tool run (running-card checks)
     let optimiseCopy: String?     // one-shot: optimise a copy of this file into --optimized-dir, then exit
 
     private static let usage = [
@@ -44,6 +45,8 @@ struct Config {
         "                              drive the result cards (tests/QC; dump/snapshot/action/",
         "                              hover/drag/select/click/doubleclick-dry/keys/swipe/",
         "                              share-menu)",
+        "  --debug-slow-tools <secs>   sleep <secs> before each pngquant/oxipng run, so the",
+        "                              running card's progress ring can be observed (tests)",
         "  --print-config              print the resolved settings and exit",
         "  --help                      show this help and exit",
     ].joined(separator: "\n")
@@ -62,6 +65,7 @@ struct Config {
         var showInScreenshots = false
         var debugNoFSEvents = false
         var debugCommands = false
+        var debugSlowTools: Double?
         var printConfig = false
 
         var i = 1
@@ -69,7 +73,7 @@ struct Config {
             let arg = args[i]
             switch arg {
             case "--watch", "--optimized-dir", "--cache-dir", "--log", "--tools-dir",
-                 "--pasteboard", "--rescan-interval", "--optimise-copy":
+                 "--pasteboard", "--rescan-interval", "--optimise-copy", "--debug-slow-tools":
                 guard i + 1 < args.count, !args[i + 1].hasPrefix("-") else {
                     usageError("missing value for \(arg)")
                 }
@@ -86,6 +90,11 @@ struct Config {
                         usageError("--rescan-interval needs a positive number of seconds, got: \(value)")
                     }
                     rescanInterval = seconds
+                case "--debug-slow-tools":
+                    guard let seconds = Double(value), seconds >= 0 else {
+                        usageError("--debug-slow-tools needs a non-negative number of seconds, got: \(value)")
+                    }
+                    debugSlowTools = seconds
                 default: optimiseCopy = expand(value)
                 }
                 i += 2
@@ -121,6 +130,7 @@ struct Config {
             rescanInterval: rescanInterval ?? 60,
             debugNoFSEvents: debugNoFSEvents,
             debugCommands: debugCommands,
+            debugSlowTools: debugSlowTools ?? 0,
             optimiseCopy: optimiseCopy
         )
         if printConfig {  // resolved settings only: nothing is created, nothing is logged
@@ -134,6 +144,7 @@ struct Config {
             print("rescanInterval: \(config.rescanInterval)")
             print("debugNoFSEvents: \(debugNoFSEvents)")
             print("debugCommands: \(debugCommands)")
+            print("debugSlowTools: \(debugSlowTools ?? 0)")
             print("optimiseCopy: \(optimiseCopy ?? "none")")
             exit(0)
         }

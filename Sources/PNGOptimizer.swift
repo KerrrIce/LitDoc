@@ -35,6 +35,16 @@ enum Xattr {
 }
 
 final class PNGOptimizer {
+    // The pipeline's stages (J03d round 2): the watcher waits for the file (or hands a complete
+    // one over at once), then pngquant runs, then oxipng, then the result is written. The
+    // running card's progress ring estimates its progress by stage.
+    enum Stage {
+        case waiting
+        case pngquant
+        case oxipng
+        case writing
+    }
+
     enum Mode {
         case inPlace                       // watched folder (§5.2 "Watched folder")
         case copy(to: String)              // target folder; clash → "<name> 2.png" (§5.2 "Dropped")
@@ -62,9 +72,18 @@ final class PNGOptimizer {
     // nil (one-shot --optimise-copy mode) means no UI is watching.
     var onResult: ((ResultEvent) -> Void)?
 
+    // J03d round 2: stage transitions for the running card ("waiting" is the watcher's), also
+    // on the main thread. The card jumps its progress ring forward when a stage ends early.
+    var onStage: ((String, Stage) -> Void)?
+
     private func emit(_ event: ResultEvent) {
         guard onResult != nil else { return }
         DispatchQueue.main.async { [weak self, event] in self?.onResult?(event) }
+    }
+
+    private func emitStage(_ path: String, _ stage: Stage) {
+        guard onStage != nil else { return }
+        DispatchQueue.main.async { [weak self, path, stage] in self?.onStage?(path, stage) }
     }
 
     // "487 KB → 134 KB (−73 %)" — ByteCountFormatter .file style, true-minus sign (§5.4).
@@ -136,6 +155,7 @@ final class PNGOptimizer {
 
             // 2. pngquant, Clop's exact setting (notes/png-research.md). Never --strip (it drops
             //    the pHYs 144 dpi Retina marker), never a quality ceiling below 100.
+            emitStage(sourcePath, .pngquant)
             let qURL = workDir.appendingPathComponent("q.png")
             let quantised = runProcess(pngquant, [
                 "--speed", "4", "--quality", "0-100", "--skip-if-larger", "--force",
@@ -149,6 +169,7 @@ final class PNGOptimizer {
             }
 
             // 3. oxipng; --strip safe keeps pHYs while removing EXIF/text metadata.
+            emitStage(sourcePath, .oxipng)
             let stripped = runProcess(oxipng, ["-o", "2", "--strip", "safe", "--quiet", current.path])
             guard stripped.code == 0 else {
                 return fail(sourcePath, "oxipng exited \(stripped.code)\(detail(stripped.stderr))")
@@ -158,6 +179,7 @@ final class PNGOptimizer {
             }
 
             // 4. Keep the result only when strictly smaller (§5.1 step 4).
+            emitStage(sourcePath, .writing)
             if data.count < before {
                 switch mode {
                 case .inPlace:
@@ -335,6 +357,11 @@ final class PNGOptimizer {
     }
 
     private func runProcess(_ tool: URL, _ arguments: [String]) -> ToolRun {
+        if config.debugSlowTools > 0 {
+            // Tests only (--debug-slow-tools): stretch each stage so the running card's ring
+            // can be observed; the ring's own estimate stays based on the real durations.
+            Thread.sleep(forTimeInterval: config.debugSlowTools)
+        }
         let process = Process()
         process.executableURL = tool
         process.arguments = arguments

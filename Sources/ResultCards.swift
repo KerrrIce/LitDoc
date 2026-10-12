@@ -20,6 +20,15 @@
 // screen on the stack's display (for Blip/LocalSend the anchor also becomes the key window);
 // and a double-click opens Preview only on clickCount == 2, so a triple click does
 // not open it twice.
+// J03d: Blip/LocalSend are hand-off services — their extension only forwards the file to
+// their own app, so Cloppy yields activation to that app (before performing and again when
+// the extension finishes), never runs FocusReturn for them, and activates the app explicitly
+// if it never came forward; AirDrop/Mail keep today's behaviour (see ShareTarget.handOffBundleID).
+// J03d round 2: the card appears the moment the watcher ACCEPTS a file (before the stability
+// wait) with a progress ring that estimates the pipeline's stages from the image's pixel
+// count; the result (or error) replaces the ring on the same card, and only then does the
+// 8 s auto-hide clock start. Drag-right-to-close measures in screen coordinates — the panel
+// follows the pointer, so in-window deltas never accumulated and the card stuck at its spot.
 
 import AppKit
 import Combine
@@ -55,6 +64,7 @@ final class ResultCards {
 
     private let config: Config
     private var cards: [Card] = []         // index 0 = oldest = top card (also the dump order)
+    private var closedRunningPaths = Set<String>()   // J03d r2: swiped away while running — no card for their result
     private weak var selectedCard: Card?   // the one selected card, if any (click + ⌘C, J03b)
     private weak var quickLookCard: Card?  // the card whose file Quick Look is showing
     private var quickLookPoll: Timer?      // QL has no close notification — watch isVisible
@@ -77,16 +87,61 @@ final class ResultCards {
         }
     }
 
-    // PNGOptimizer.onResult delivers here (already on the main thread).
+    // PNGOptimizer.onResult delivers here (already on the main thread). The running card for
+    // the same file (J03d r2) becomes the result card — never a second card for one file; a
+    // file whose running card was swiped away stays cardless.
     func show(_ event: ResultEvent) {
-        let card = Card(event: event, config: config, owner: self)
+        if let running = cards.first(where: { !$0.isDone && $0.event.path == event.path }) {
+            running.finalize(with: event)
+            return
+        }
+        if closedRunningPaths.contains(event.path) {
+            closedRunningPaths.remove(event.path)   // this result is consumed; a NEW run shows a card
+            return
+        }
+        addCard(event: event, running: false)
+    }
+
+    // FolderWatcher's accept callback (main thread, J03d r2): the card appears NOW — while the
+    // file may still be settling and the tools have not run — with the picture ImageIO can
+    // decode so far (a dark placeholder when it cannot) and the progress ring. A repeat call
+    // for a path that is already running does nothing.
+    func showRunning(path: String) {
+        closedRunningPaths.remove(path)   // a genuinely new run of this path shows its card again
+        guard !cards.contains(where: { !$0.isDone && $0.event.path == path }) else { return }
+        addCard(event: ResultEvent(kind: .folder, path: path, status: "Optimising…", backup: nil),
+                running: true)
+    }
+
+    // The watcher re-queued a file that changed during optimisation (main thread): the same
+    // card keeps running, back at the waiting stage — the ring never restarts from zero.
+    func retryRunning(path: String) {
+        cards.first(where: { !$0.isDone && $0.event.path == path })?
+            .setOptimiseStage(.waiting)
+    }
+
+    // PNGOptimizer.onStage delivers here (main thread): advance that file's running card.
+    func setStage(path: String, stage: PNGOptimizer.Stage) {
+        cards.first(where: { !$0.isDone && $0.event.path == path })?.setOptimiseStage(stage)
+    }
+
+    private func addCard(event: ResultEvent, running: Bool) {
+        let card = Card(event: event, config: config, owner: self, running: running)
         cards.append(card)
         stackScreenID = ResultCards.screenID(of: ResultCards.pointerScreen())   // a new card anchors the stack
-        card.orderIn()                     // show and start the hide clock
+        card.orderIn()
         while cards.count > ResultCards.maxCards {
-            cards.removeFirst().close()    // a 6th card removes the oldest
+            evictOldest()                 // a 6th card removes the oldest
         }
         layoutStack()
+    }
+
+    // The oldest card leaves the stack; a RUNNING one counts as closed-while-running, so its
+    // eventual result never pops a new card up (J03d r2).
+    private func evictOldest() {
+        let evicted = cards.removeFirst()
+        if !evicted.isDone { closedRunningPaths.insert(evicted.event.path) }
+        evicted.close()
     }
 
     var count: Int { cards.count }
@@ -95,10 +150,13 @@ final class ResultCards {
         index >= 0 && index < cards.count ? cards[index] : nil
     }
 
-    // A card closed itself (dragged off, auto-hide): drop it and close the gap.
+    // A card closed itself (dragged off — running cards too, J03d r2 — auto-hide): drop it
+    // and close the gap. A running card's result stays cardless: the optimisation itself
+    // keeps going and the clipboard still gets it.
     func remove(_ card: Card) {
         guard let index = cards.firstIndex(where: { $0 === card }) else { return }
         cards.remove(at: index)
+        if !card.isDone { closedRunningPaths.insert(card.event.path) }
         card.close()
         layoutStack()
     }
@@ -284,6 +342,18 @@ final class ResultCards {
         case "share-anchor" where parts.count == 2:
             guard let card = card(at: parts[1], command: command) else { break }
             card.logShareAnchor()
+        case "share-plan" where parts.count == 3:
+            guard let card = card(at: parts[1], command: command) else { break }
+            card.logSharePlan(service: parts[2])
+        case "drag" where parts.count == 4:
+            // `drag <i> <dx> <steps>`: a synthetic drag through the real event path (J03d r2)
+            guard let card = card(at: parts[1], command: command) else { break }
+            guard let dx = Double(parts[2]), let steps = Int(parts[3]),
+                  steps >= 1, steps <= 100 else {
+                Log.write("debug: unknown drag spec: \(parts[2]) \(parts[3])")
+                break
+            }
+            card.deliverDebugDrag(dx: CGFloat(dx), steps: steps)
         case "clicks" where parts.count == 3 || (parts.count == 4 && parts[3] == "dry"):
             // n down/up pairs with clickCount 1…n through the real mouseUp path (J03c);
             // `dry` routes the double-click's Preview open to log-only, like `doubleclick … dry`
@@ -325,11 +395,12 @@ final class ResultCards {
 
     // One line per visible card, top to bottom, then the count (tests/J03.sh parses this).
     // visible= reports the STACK's screen (which new cards choose), not the pointer's.
+    // state/progress (J03d r2): running cards and their ring value, 0.00–1.00.
     private func dump() {
         let visibleText = currentStackScreen().map { rectText($0.visibleFrame) } ?? "0,0,0,0"
         for (index, card) in cards.enumerated() {
             let frame = card.panel.frame
-            let kind = card.event.kind == .error ? "error" : "folder"
+            let kind = card.model.isError ? "error" : "folder"
             let sharing = card.panel.sharingType == .readOnly ? "readOnly" : "none"
             let line = "card \(index) kind=\(kind)"
                 + " file=\(card.event.fileName)"
@@ -344,6 +415,8 @@ final class ResultCards {
                 + " buttons=\(card.buttonTitles.joined(separator: "|"))"
                 + " selected=\(card.isSelected)"
                 + " key=\(card.panel.isKeyWindow)"
+                + " state=\(card.model.state == .running ? "running" : "done")"
+                + String(format: " progress=%.2f", card.model.progress)
             Log.write(line)
         }
         Log.write("cards \(cards.count)")
@@ -375,10 +448,12 @@ final class ResultCards {
     }
 }
 
-// Hands focus back after Cloppy activated itself (Quick Look, the extension shares — J03b
-// QC #3): the app that was frontmost just before the activation is remembered, and when the
-// panel/sheet is done focus is returned to it — but only if Cloppy is still the active app,
-// so a user who switched away meanwhile keeps whatever they switched to.
+// Hands focus back after Cloppy activated itself (Quick Look — J03b QC #3; the AirDrop/Mail
+// shares keep the call as today, J03d): the app that was frontmost just before the
+// activation is remembered, and when the panel/sheet is done focus is returned to it — but
+// only if Cloppy is still the active app, so a user who switched away meanwhile keeps
+// whatever they switched to. The hand-off services (Blip, LocalSend) never use this — their
+// app takes the focus over (J03d).
 enum FocusReturn {
     private static var previousApp: NSRunningApplication?
 
@@ -523,31 +598,52 @@ fileprivate struct DebugKey {
 // alive while they are shown; the weak card pointer is non-nil exactly until then.
 final class CardModel: ObservableObject {
     enum OverlayState { case hidden, shown, collapsed }   // rest / hover buttons / clicked-clean
+    enum CardState { case running, done }   // J03d r2: the ring face vs the result face
 
     let fileName: String
-    let isError: Bool
-    let thumbnail: NSImage?
+    @Published private(set) var isError: Bool
+    @Published private(set) var thumbnail: NSImage?   // replaced when a better decode is possible
     @Published private(set) var status: String
     @Published private(set) var restoreDisabled: Bool
     @Published private(set) var selected = false     // click + ⌘C (J03b)
     @Published private(set) var overlay: OverlayState = .hidden
+    @Published private(set) var state: CardState = .done          // J03d r2
+    @Published private(set) var progress: Double = 0              // the ring, 0…1 (J03d r2)
     fileprivate weak var card: Card?     // set by Card right after init
 
-    init(fileName: String, isError: Bool, status: String, restoreDisabled: Bool, thumbnail: NSImage?) {
+    var isRunning: Bool { state == .running }
+
+    init(fileName: String, isError: Bool, status: String, restoreDisabled: Bool,
+         thumbnail: NSImage?, state: CardState = .done) {
         self.fileName = fileName
         self.isError = isError
         self.status = status
         self.restoreDisabled = restoreDisabled
         self.thumbnail = thumbnail
+        self.state = state
+        if state == .done { progress = 1 }   // result cards are complete from the start
     }
 
     // The buttons go back through the card (no-op once it is gone).
     func perform(_ action: Card.CardAction) { card?.perform(action) }
 
+    // The optimisation result replaces the running face: status, error/restore state and a
+    // fresh picture of the finished file; the ring completes (J03d r2).
+    fileprivate func apply(_ event: ResultEvent, thumbnail: NSImage?) {
+        isError = event.kind == .error
+        restoreDisabled = event.backup == nil
+        status = event.status
+        self.thumbnail = thumbnail
+        state = .done
+        progress = 1
+    }
+
     fileprivate func setStatus(_ text: String) { status = text }
     fileprivate func disableRestore() { restoreDisabled = true }
     fileprivate func setSelected(_ value: Bool) { selected = value }
     fileprivate func setOverlay(_ state: OverlayState) { overlay = state }
+    fileprivate func setProgress(_ value: Double) { progress = value }
+    fileprivate func setThumbnail(_ image: NSImage?) { thumbnail = image }
 }
 
 final class Card: NSObject {
@@ -581,7 +677,8 @@ final class Card: NSObject {
     }
 
     var buttonTitles: [String] {
-        (model.isError ? [] : Card.buttonActions).map { Card.title(for: $0) }
+        (model.isError || model.isRunning ? [] : Card.buttonActions)   // no buttons while running
+            .map { Card.title(for: $0) }
     }
 
     var overlayText: String {
@@ -592,11 +689,12 @@ final class Card: NSObject {
         }
     }
 
-    let event: ResultEvent
+    var event: ResultEvent            // the running placeholder is replaced by the result (J03d r2)
     let panel: CardPanel
     let model: CardModel
     var status: String { model.status }
     var isSelected: Bool { model.selected }
+    var isDone: Bool { model.state == .done }          // J03d r2: running → done at the result
     private let hosting: CardHostingView<CardView>
     private unowned let owner: ResultCards
 
@@ -614,15 +712,28 @@ final class Card: NSObject {
     private var debugClicksAreDry = false      // `clicks <i> <n> dry`: log Preview, don't open
     private static var shareTargetAssociationKey: UInt8 = 0
 
-    init(event: ResultEvent, config: Config, owner: ResultCards) {
+    // The running card's progress ring (J03d r2): an estimate by stage, scaled by the image's
+    // pixel count — the tools report nothing. The ring creeps through the current stage's
+    // span (an exponential approach, so it slows towards the stage's end), jumps forward when
+    // a real stage transition arrives early, never goes backwards, and never reaches 100 %
+    // before the result (the whole timeline stops at 0.95); the result completes it to 1.
+    private var progressTimer: Timer?
+    private var optimiseStage: PNGOptimizer.Stage = .waiting
+    private var stageStartedAt = Date()
+    private var progressSoFar: Double = 0
+    private var pixelCount: Int?
+    private var progressPlan = Card.progressPlan(pixels: nil)
+
+    init(event: ResultEvent, config: Config, owner: ResultCards, running: Bool = false) {
         self.event = event
         self.owner = owner
         let model = CardModel(
             fileName: event.fileName,
-            isError: event.kind == .error,
+            isError: running ? false : event.kind == .error,
             status: event.status,
-            restoreDisabled: event.backup == nil,
-            thumbnail: Card.fillPicture(path: event.path)
+            restoreDisabled: running ? true : event.backup == nil,
+            thumbnail: Card.fillPicture(path: event.path),
+            state: running ? .running : .done
         )
         self.model = model
 
@@ -711,10 +822,127 @@ final class Card: NSObject {
         return image
     }
 
-    // Shows the card and starts the auto-hide clock.
+    // The image's pixel count, for scaling the ring's stage estimates (J03d r2). The IHDR is
+    // the first thing a PNG writer writes, so this usually works even while the file is still
+    // being written; nil when nothing is decodable yet.
+    private static func pixelCount(path: String) -> Int? {
+        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
+              let height = properties[kCGImagePropertyPixelHeight] as? CGFloat,
+              width > 0, height > 0
+        else { return nil }
+        return Int(width) * Int(height)
+    }
+
+    // One stage timeline for the ring (J03d r2): each stage owns a fraction of 0…0.95
+    // (the ring never completes before the result), sized by the stage's expected duration —
+    // pngquant/oxipng scale linearly with the pixel count (measured 2026-10-12:
+    // 3420×2224 ≈ 7.61 Mpx → 0.94 s + 1.04 s; 3138×662 ≈ 2.08 Mpx → 0.19 s + 0.26 s), the
+    // stability wait is usually skipped entirely (complete PNGs are handed over at once),
+    // and the result write is a fixed short moment. tau is the exponential approach speed:
+    // deliberately gradual (1.6× a stage's expected duration), so the ring keeps visibly
+    // moving while a stage runs long and jumps forward at the real transition instead.
+    private struct ProgressPlan {
+        let starts: [PNGOptimizer.Stage: Double]
+        let ends: [PNGOptimizer.Stage: Double]
+        let taus: [PNGOptimizer.Stage: TimeInterval]
+    }
+
+    private static func progressPlan(pixels: Int?) -> ProgressPlan {
+        let px = Double(pixels ?? 2_500_000)
+        let durations: [PNGOptimizer.Stage: TimeInterval] = [
+            .waiting: 0.75,
+            .pngquant: max(0.15, 1.25e-7 * px),
+            .oxipng: max(0.15, 1.40e-7 * px),
+            .writing: 0.35,
+        ]
+        let total = durations.values.reduce(0, +)
+        var starts: [PNGOptimizer.Stage: Double] = [:]
+        var ends: [PNGOptimizer.Stage: Double] = [:]
+        var taus: [PNGOptimizer.Stage: TimeInterval] = [:]
+        var start = 0.0
+        for stage in [PNGOptimizer.Stage.waiting, .pngquant, .oxipng, .writing] {
+            let span = durations[stage]! / total * 0.95
+            starts[stage] = start
+            ends[stage] = start + span
+            taus[stage] = 1.6 * durations[stage]!
+            start += span
+        }
+        return ProgressPlan(starts: starts, ends: ends, taus: taus)
+    }
+
+    // MARK: - the running card (J03d r2)
+
+    // A stage transition from the watcher (waiting / retry) or the optimiser (pngquant,
+    // oxipng, writing). The ring jumps forward to the new stage's start — never backwards —
+    // and the picture / pixel count are re-tried: at accept time the file may have been too
+    // fresh to decode anything (dark placeholder), but by pngquant it is complete.
+    func setOptimiseStage(_ stage: PNGOptimizer.Stage) {
+        guard model.isRunning else { return }
+        if model.thumbnail == nil, let image = Card.fillPicture(path: event.path) {
+            model.setThumbnail(image)
+        }
+        if pixelCount == nil, let pixels = Card.pixelCount(path: event.path) {
+            pixelCount = pixels
+            progressPlan = Card.progressPlan(pixels: pixels)
+        }
+        optimiseStage = stage
+        stageStartedAt = Date()
+        setProgress(max(progressSoFar, progressPlan.starts[stage] ?? 0))
+    }
+
+    // The optimisation finished (any outcome): the SAME card switches to the result — status
+    // line, error face / restore state, a fresh picture of the finished file — the ring
+    // completes, and only now does the 8 s auto-hide clock start (hover pauses it as always).
+    func finalize(with event: ResultEvent) {
+        guard model.isRunning else { return }
+        stopProgressClock()
+        self.event = event                // Restore & co. read the real backup from here on
+        model.apply(event, thumbnail: Card.fillPicture(path: event.path))
+        hideScheduleChanged()
+    }
+
+    private func startProgressClock() {
+        stopProgressClock()
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.progressTick() }
+        RunLoop.main.add(timer, forMode: .common)
+        progressTimer = timer
+    }
+
+    private func stopProgressClock() {
+        progressTimer?.invalidate()
+        progressTimer = nil
+    }
+
+    // Smooth movement within the current stage: an exponential approach to the stage's end
+    // fraction — fast at first, gradually slowing — so a stage that outlasts its estimate
+    // keeps the ring creeping towards its end until the real transition arrives.
+    private func progressTick() {
+        guard model.isRunning else { return }
+        let elapsed = Date().timeIntervalSince(stageStartedAt)
+        let start = progressPlan.starts[optimiseStage] ?? 0
+        let end = progressPlan.ends[optimiseStage] ?? 0.95
+        let tau = max(0.05, progressPlan.taus[optimiseStage] ?? 0.5)
+        let value = start + (end - start) * (1 - exp(-elapsed / tau))
+        setProgress(min(max(value, progressSoFar), 0.95))
+    }
+
+    private func setProgress(_ value: Double) {
+        progressSoFar = value
+        model.setProgress(value)
+    }
+
+    // Shows the card. A running card (J03d r2) starts its progress ring instead of the
+    // auto-hide clock — the 8 s countdown only begins when the result is shown, never while
+    // optimising (§5.4).
     func orderIn() {
         panel.orderFrontRegardless()
-        scheduleHide(after: ResultCards.autoHideAfter)
+        if model.isRunning {
+            startProgressClock()
+        } else {
+            scheduleHide(after: ResultCards.autoHideAfter)
+        }
     }
 
     // Tears the panel down. Safe to call twice (ResultCards also calls it on removal).
@@ -723,6 +951,7 @@ final class Card: NSObject {
     // view, view, model and picture are all deallocated.
     func close() {
         cancelHide()
+        stopProgressClock()
         statusRevertWork?.cancel()
         if let resignKeyObserver {
             NotificationCenter.default.removeObserver(resignKeyObserver)
@@ -790,17 +1019,18 @@ final class Card: NSObject {
         flashStatus("Copied", revertAfter: ResultCards.copiedStatusSeconds)
     }
 
-    // ⌘C (panel.sendEvent → here): only a selected, non-error card's file is copied.
+    // ⌘C (panel.sendEvent → here): only a selected, non-error, DONE card's file is copied —
+    // a running card has no result to copy yet (J03d r2).
     private func copyKeyEquivalent() -> Bool {
-        guard model.selected, !model.isError else { return false }
+        guard model.selected, !model.isError, !model.isRunning else { return false }
         performCopy()
         return true
     }
 
     // Space (panel.sendEvent → here): Quick Look on a selected card; the panel (or Space
-    // inside it) closes it again.
+    // inside it) closes it again. Inactive while the card is still running (J03d r2).
     private func spacePressed() -> Bool {
-        guard model.selected, !model.isError else { return false }
+        guard model.selected, !model.isError, !model.isRunning else { return false }
         owner.toggleQuickLook(for: self)
         return true
     }
@@ -857,9 +1087,9 @@ final class Card: NSObject {
     // Double click: open the file in Preview (§5.4). Only the 2nd click itself — a 3rd or
     // 4th click (clickCount 3, 4, …) is just another click, not another Preview open (J03c:
     // a triple click used to open Preview twice). During `clicks <i> <n> dry` the open is
-    // log-only, like `doubleclick <i> dry`.
+    // log-only, like `doubleclick <i> dry`. Inactive while the card is still running (J03d r2).
     func doubleClick() {
-        guard !model.isError else { return }
+        guard !model.isError, !model.isRunning else { return }
         openInPreview(dry: debugClicksAreDry)
     }
 
@@ -991,9 +1221,9 @@ final class Card: NSObject {
     // Shares the card's file (its file URL) with one service. The invisible share anchor,
     // centred on the stack screen, is the service's source window (J03c) — never the card's
     // panel, whose corner position put the AirDrop picker half off-screen; for the two
-    // third-party extensions Cloppy activates itself — their sheets only come forward for an
-    // active caller. The anchor goes away again in didShareItems / didFailToShareItems (or on
-    // its 10-minute safety timeout).
+    // third-party extensions Cloppy activates itself (their sheets only come forward for an
+    // active caller) and yields activation to their app (J03d). The anchor goes away again
+    // in didShareItems / didFailToShareItems (or on its 10-minute safety timeout).
     func share(with target: ShareTarget) {
         guard let service = availableShareServices().first(where: { $0.target == target })?.service
         else { return }
@@ -1001,12 +1231,58 @@ final class Card: NSObject {
         setSharePaused(true)                       // until didShareItems / didFailToShareItems
         owner.shareAnchor.begin(visibleFrame: owner.stackVisibleFrame())   // ordered in, centred
         if target.needsCallerActive {
-            FocusReturn.rememberFrontmost()        // their sheets need an active caller (J03b)
-            NSApp.activate()
-            owner.shareAnchor.makeKey()            // sheets follow the key window (J03c r2),
-        }                                          // so they land on the anchor's screen
-        Log.write("share \(target.canonicalName) \(event.path)")
+            NSApp.activate()                       // their sheets need an active caller (J03b)
+        }                                          // anchor never key: apps place their windows (J03d r2)
+        yieldToHandOffApp(target)                  // its app may take the focus (J03d) — no
+        Log.write("share \(target.canonicalName) \(event.path)")   // FocusReturn after: it keeps it
         service.perform(withItems: [URL(fileURLWithPath: event.path)])
+    }
+
+    // MARK: - hand-off services (J03d)
+    //
+    // Blip's and LocalSend's extensions show nothing of their own beyond the system's
+    // "Loading items…" sheet — they only hand the file to their app, whose window that app
+    // places wherever it wants (not our business, PLAN.md §5.4). The hand-off needs that app
+    // to come to the front, but Cloppy — freshly activated so the sheet appears — holds the
+    // focus and, without yielding, blocks it (macOS cooperative activation); FocusReturn then
+    // immediately re-activated the user's previous app on top. So: yield to the target app
+    // right before performing and again when the extension finishes, never return focus for
+    // these two services, and ~1 s later make sure the app really came forward.
+
+    // Yields activation to the target app's running instance, if there is one.
+    // yieldActivation(to:) is the current, non-deprecated form of
+    // NSApp.yieldActivation(toApplicationWithBundleIdentifier:); when the app is not running
+    // yet there is nothing to yield to — the extension launches it, and the delayed check
+    // below activates it explicitly if it still never came forward.
+    private func yieldToHandOffApp(_ target: ShareTarget) {
+        guard let bundleID = target.handOffBundleID,
+              let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
+        else { return }
+        NSApp.yieldActivation(to: app)
+    }
+
+    // ~1 s after the extension finished, its app should be frontmost. If it is running but
+    // never came forward while Cloppy still holds the focus (nothing to yield to at the
+    // time, or the app missed its activation), activate it explicitly.
+    private func scheduleHandOffActivationCheck(_ target: ShareTarget, after delay: TimeInterval = 1) {
+        guard let bundleID = target.handOffBundleID else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
+                  !app.isActive, NSApp.isActive else { return }
+            app.activate()
+            Log.write("share \(target.canonicalName): activated \(bundleID)")
+        }
+    }
+
+    // The extension "failed" with a user cancel: Blip's extension cancels itself once its
+    // app window is up (~1 s in, "The operation was cancelled."). With the target app there
+    // to receive the file that is the hand-off itself, not an error.
+    private static func isHandOffCancel(_ error: Error, target: ShareTarget) -> Bool {
+        guard (error as NSError).code == NSUserCancelledError
+            || error.localizedDescription == "The operation was cancelled."
+        else { return false }
+        guard let bundleID = target.handOffBundleID else { return false }
+        return !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
     }
 
     // `share-menu <i>` (J03b): what the Share menu would contain, without opening or sharing.
@@ -1026,6 +1302,17 @@ final class Card: NSObject {
             + " visible=\(visible.map { owner.rectText($0) } ?? "0,0,0,0")"
         anchor.end()
         Log.write(line)
+    }
+
+    // `share-plan <i> <service>` (J03d): the steps a real share with this service would take
+    // — activate, anchor key, yield to the target's app, focus return — logged from the very
+    // ShareTarget properties share(with:) acts on, without performing anything.
+    func logSharePlan(service: String) {
+        guard let target = ShareTarget(canonicalName: service) else {
+            Log.write("share-plan: unknown service: \(service)")
+            return
+        }
+        Log.write("share-plan \(target.canonicalName): \(target.sharePlan)")
     }
 
     // `clicks <i> <n> [dry]` (J03c): n mouse down/up pairs with clickCount 1…n, delivered
@@ -1059,6 +1346,39 @@ final class Card: NSObject {
         }
     }
 
+    // `drag <i> <dx> <steps>` (J03d r2): a synthetic pointer drag through the panel's own
+    // sendEvent — mouse down at a quiet spot on the card, `steps` drag events moving the
+    // pointer dx points right in total, then mouse up — with each event's locationInWindow
+    // computed from the pointer's screen position against the panel's CURRENT frame, exactly
+    // as AppKit delivers events while the window follows the pointer. This is in-process, not
+    // system input, so it is safe to run in tests; it goes through the same mouseDown /
+    // mouseDragged / mouseUp path a real drag takes (unlike `swipe`, which feeds the handler).
+    func deliverDebugDrag(dx: CGFloat, steps: Int) {
+        let grab = NSPoint(x: 10, y: hosting.bounds.height - 10)   // picture area, no button
+        var pointer = panel.convertPoint(toScreen: grab)
+        let step = dx / CGFloat(steps)
+        hosting.syntheticEvent = true
+        defer { hosting.syntheticEvent = false }
+        func send(_ type: NSEvent.EventType, screenX: CGFloat) {
+            let location = NSPoint(x: screenX - panel.frame.origin.x,
+                                   y: pointer.y - panel.frame.origin.y)
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: location, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 0
+            ) else { return }
+            panel.sendEvent(event)
+        }
+        send(.leftMouseDown, screenX: pointer.x)
+        for _ in 1...steps {
+            pointer.x += step
+            send(.leftMouseDragged, screenX: pointer.x)
+        }
+        send(.leftMouseUp, screenX: pointer.x)
+        Log.write("drag-debug mode=\(hosting.lastDragMode) frame=\(owner.rectText(panel.frame))")
+    }
+
     // MARK: - hover + auto-hide
 
     // Auto-hide is paused by hover AND by an open Share menu, a running share or Quick Look
@@ -1072,7 +1392,8 @@ final class Card: NSObject {
     func setHovered(_ value: Bool) {
         guard value != hovered else { return }
         hovered = value
-        model.setOverlay(value && !model.isError ? .shown : .hidden)
+        // No hover overlay while running: there are no buttons to show, only the ring (J03d r2).
+        model.setOverlay(value && !model.isError && !model.isRunning ? .shown : .hidden)
         hideScheduleChanged()
     }
 
@@ -1103,6 +1424,7 @@ final class Card: NSObject {
     }
 
     var hidesInText: String {
+        if model.isRunning { return "running" }   // no hide clock until the result (J03d r2)
         if hidePaused { return "paused" }
         guard let hideAt else { return "paused" }
         return String(format: "%.1f", max(0, hideAt.timeIntervalSinceNow))
@@ -1208,13 +1530,25 @@ final class CardPanel: NSPanel {
 // Clicks that a SwiftUI hover button consumed (perform() sets buttonHandledClick) do not
 // collapse/select the card either. Every mouse event is forwarded to super first, so
 // SwiftUI's own buttons keep working.
+// J03d r2: the drag delta is measured in SCREEN coordinates — the card-move panel follows
+// the pointer, so the pointer's location IN the window stays near its press point and an
+// in-window delta never accumulates (the card used to creep a few points and spring back,
+// "stuck at the edge"). The press point is converted to screen coordinates at mouseDown;
+// each drag event is converted against the window's current frame.
 final class CardHostingView<Content: View>: NSHostingView<Content> {
     var onHover: ((Bool) -> Void)?
     weak var card: Card?
+    var syntheticEvent = false              // J03d r2: an event from `drag <i> <dx> <steps>` — no real pointer behind it
+    private(set) var lastDragMode = "none"  // the last decided drag direction, for the debug log
 
     private enum DragMode { case none, pending, cardMove, fileDrag }
     private var dragMode: DragMode = .none
-    private var pressPoint: NSPoint = .zero
+    private var pressScreenPoint: NSPoint = .zero   // the press in SCREEN coords (J03d r2)
+
+    // The pointer's screen position for an event, against the window's current frame.
+    private func screenPoint(of event: NSEvent) -> NSPoint {
+        window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -1231,31 +1565,34 @@ final class CardHostingView<Content: View>: NSHostingView<Content> {
 
     override func mouseDown(with event: NSEvent) {
         card?.clearButtonClick()
-        pressPoint = event.locationInWindow
+        pressScreenPoint = screenPoint(of: event)
         dragMode = .pending
+        lastDragMode = "pending"
         super.mouseDown(with: event)
     }
 
     override func mouseDragged(with event: NSEvent) {
         if dragMode == .pending {
-            let location = event.locationInWindow
-            let delta = NSPoint(x: location.x - pressPoint.x, y: location.y - pressPoint.y)
+            let location = screenPoint(of: event)
+            let delta = NSPoint(x: location.x - pressScreenPoint.x, y: location.y - pressScreenPoint.y)
             guard abs(delta.x) > 4 || abs(delta.y) > 4 else {
                 super.mouseDragged(with: event)
                 return
             }
             if delta.x > 0 && abs(delta.x) > abs(delta.y) {
                 dragMode = .cardMove                    // rightward: the card follows
+                lastDragMode = "cardMove"
                 card?.beginCardDrag()
             } else {
                 dragMode = .fileDrag                    // any other direction: the file goes
+                lastDragMode = "fileDrag"
                 beginFileDrag(with: event)
                 super.mouseDragged(with: event)
                 return
             }
         }
         if dragMode == .cardMove {
-            card?.updateCardDrag(dx: event.locationInWindow.x - pressPoint.x)
+            card?.updateCardDrag(dx: screenPoint(of: event).x - pressScreenPoint.x)
             return    // the card's window itself moves; SwiftUI needs no drag
         }
         super.mouseDragged(with: event)
@@ -1283,6 +1620,12 @@ final class CardHostingView<Content: View>: NSHostingView<Content> {
     // The file drag-out: a small thumbnail drags the card's file URL into Finder, Mail, …
     private func beginFileDrag(with event: NSEvent) {
         guard let card else { return }
+        if syntheticEvent {
+            // A dragging session needs the real event stream behind it, which a synthetic
+            // event has none of — the direction decision above is what the debug log records
+            // (J03d r2: `drag <i> <dx> <steps>` checks the card never moves on a leftward drag).
+            return
+        }
         let item = NSDraggingItem(pasteboardWriter: NSURL(fileURLWithPath: card.event.path))
         let image = card.smallDragImage()
         item.setDraggingFrame(NSRect(origin: .zero, size: image.size), contents: image)
@@ -1299,6 +1642,8 @@ private struct CardView: View {
         Group {
             if model.isError {
                 errorFace
+            } else if model.isRunning {
+                runningFace                     // J03d r2: the ring while optimising
             } else {
                 pictureFace
             }
@@ -1333,6 +1678,26 @@ private struct CardView: View {
                 hoverFace
             } else {
                 restFace
+            }
+        }
+    }
+
+    // While optimising (J03d r2, §5.4): the picture — whatever ImageIO could decode so far,
+    // else the neutral dark placeholder — dimmed, with a white ~34 pt progress ring centred
+    // on it and "Optimising…" beneath. No hover buttons in this state.
+    private var runningFace: some View {
+        ZStack {
+            picture
+                .frame(width: ResultCards.cardWidth, height: ResultCards.cardHeight)
+                .clipped()
+            Color.black.opacity(0.45)
+            VStack(spacing: 10) {
+                ProgressRing(progress: model.progress)
+                    .frame(width: 34, height: 34)
+                Text("Optimising…")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.6), radius: 2)
             }
         }
     }
@@ -1441,6 +1806,24 @@ private struct CardView: View {
     }
 }
 
+// The running card's progress ring (J03d r2): a faint full circle as the track, the filled
+// arc from the top, smoothly animated between the model's ticks. The value is the estimate
+// the card computes — never backwards, never 1.0 before the result.
+private struct ProgressRing: View {
+    let progress: Double
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.25), lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: max(0, min(1, progress)))
+                .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .animation(.linear(duration: 0.1), value: progress)
+    }
+}
+
 // The hover veil: NSVisualEffectView in the same dark HUD configuration Clop uses (its
 // FloatingResult "VisualEffectBlur") — .withinWindow blurs the picture behind it, so the
 // dimming is a hardware blur rather than a flat scrim.
@@ -1491,18 +1874,57 @@ extension Card: NSSharingServiceDelegate {
     }
 
     func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
-        setSharePaused(false)
-        owner.shareAnchor.end()                 // the share UI is gone — hide the anchor (J03c)
-        Log.write("share \(shareTargetName(of: sharingService)) shared")
-        FocusReturn.returnIfStillActive()          // the sheet is gone — focus back (J03b QC #3)
+        finishShare(sharingService, error: nil)
     }
 
     func sharingService(_ sharingService: NSSharingService,
                         didFailToShareItems items: [Any], error: Error) {
+        finishShare(sharingService, error: error)
+    }
+
+    // Both delegate ends go through here (J03d): unpause the card, hide the anchor, then
+    // either the hand-off path — yield to the target app again, make sure it really came
+    // forward, and never pull focus back (its app owns the focus now) — or today's path for
+    // the system services (log the outcome, focus back if Cloppy still has it, J03b QC #3).
+    private func finishShare(_ sharingService: NSSharingService, error: Error?) {
         setSharePaused(false)
-        owner.shareAnchor.end()                 // failed share — hide the anchor all the same
-        Log.write("share \(shareTargetName(of: sharingService)) failed: \(error.localizedDescription)")
-        FocusReturn.returnIfStillActive()          // failed share — focus back all the same
+        owner.shareAnchor.end()                 // the share UI is gone — hide the anchor (J03c)
+        let name = shareTargetName(of: sharingService)
+        guard let target = objc_getAssociatedObject(
+            sharingService, &Card.shareTargetAssociationKey) as? ShareTarget
+        else {
+            logShareOutcome(name, error: error)
+            FocusReturn.returnIfStillActive()
+            return
+        }
+        if let bundleID = target.handOffBundleID {
+            yieldToHandOffApp(target)           // the app may take the focus now (J03d)
+            scheduleHandOffActivationCheck(target)
+            if let failure = error {
+                if Card.isHandOffCancel(failure, target: target) {
+                    // Blip cancels its extension once its app window is up — that IS the
+                    // hand-off, not an error (J03d).
+                    Log.write("share \(name): handed off to \(bundleID)")
+                } else {
+                    Log.write("share \(name) failed: \(failure.localizedDescription)")
+                }
+            } else {
+                logShareOutcome(name, error: nil)
+                Log.write("share \(name): handed off to \(bundleID)")
+            }
+            // no FocusReturn for hand-off services: their app keeps the focus (J03d)
+        } else {
+            logShareOutcome(name, error: error)
+            FocusReturn.returnIfStillActive()
+        }
+    }
+
+    private func logShareOutcome(_ name: String, error: Error?) {
+        if let error {
+            Log.write("share \(name) failed: \(error.localizedDescription)")
+        } else {
+            Log.write("share \(name) shared")
+        }
     }
 
     private func shareTargetName(of service: NSSharingService) -> String {

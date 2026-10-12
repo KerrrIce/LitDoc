@@ -63,6 +63,17 @@ final class FolderWatcher {
         self.optimizer = optimizer
     }
 
+    // J03d round 2 UI callbacks, delivered on the main thread: the card appears the moment a
+    // candidate is ACCEPTED — before any stability wait — with its progress ring; a retry
+    // (the source changed while the tools ran) sends the same card back to the waiting stage.
+    var onAccepted: ((String) -> Void)?
+    var onRetry: ((String) -> Void)?
+
+    private func notify(_ callback: ((String) -> Void)?, _ path: String) {
+        guard let callback else { return }
+        DispatchQueue.main.async { callback(path) }
+    }
+
     func start() {
         FolderWatcher.current = self
         if config.debugNoFSEvents {
@@ -103,9 +114,22 @@ final class FolderWatcher {
               !failedUnchanged(path),
               isCandidate(path, logIgnored: true)
         else { return false }
-        pending.insert(path)
-        waitUntilStable(path)
+        acceptPending(path)
         return false
+    }
+
+    // A candidate has passed every filter: queue it, tell the UI at once (its card appears
+    // now, J03d round 2) and hand it over — straight to the optimiser when the file already
+    // ends with its IEND chunk at this first check (screenshots appearing at once instead of
+    // after another 0.5 s size poll), otherwise into the stability wait.
+    private func acceptPending(_ path: String) {
+        pending.insert(path)
+        notify(onAccepted, path)
+        if let size = regularFileSize(path), size > 0, hasPNGEnding(path, size: size) {
+            handOff(path)
+        } else {
+            waitUntilStable(path)
+        }
     }
 
     // Stopping/invalidating/releasing the stream from inside its own event delivery would pull
@@ -241,8 +265,10 @@ final class FolderWatcher {
             else { failures.removeValue(forKey: path) }
         case .retry:
             // The source changed while the tools ran (logged by the optimiser): a fresh
-            // wait-until-stable round; pending was removed above, so re-queue it.
+            // wait-until-stable round; pending was removed above, so re-queue it. The card
+            // stays running and goes back to the waiting stage (J03d round 2).
             pending.insert(path)
+            notify(onRetry, path)
             waitUntilStable(path)
         }
     }
@@ -270,8 +296,7 @@ final class FolderWatcher {
             guard !pending.contains(path), !failedUnchanged(path) else { continue }
             guard isCandidate(path, logIgnored: false), addedRecently(path) else { continue }
             Log.write("found by rescan \(path)")
-            pending.insert(path)
-            waitUntilStable(path)
+            acceptPending(path)
         }
     }
 
