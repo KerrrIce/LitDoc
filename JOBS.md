@@ -9,7 +9,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J01 skeleton | `job/01-skeleton` | 7da7e797 | 2026-10-12 | merged | pass, 2 rounds (log not O_APPEND) |
 | J02 PNG optimiser + watcher | `job/02-png` | 011ba217 | 2026-10-12 | merged | pass, 2 rounds (8 robustness fixes) |
 | J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | merged | pass, 2 rounds (card memory leak) |
-| J03b card Share + ⌘C | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | running | user request after Phase 2 |
+| J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | running (round 2) | user requests after Phase 2 |
 
 <!-- Entry template, add below for each job:
 
@@ -101,4 +101,12 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - New: click a card + ⌘C copies its image/PDF → the Copy button is dropped. PLAN.md §2/§5.4 updated (`f6c51bb`).
 - The manual demo check (hover, clicks, drag-out, Show in Finder) is still to be reported by the user → repeat it
   with the J03b build.
+- Second request (2026-10-12): **Clop-like** card — picture as background, buttons float on it on hover; click =
+  collapse the overlay (clean picture) + select; Space = Quick Look; double-click = open in Preview; drag right =
+  close (no Close button; a drag starting in another direction is still the file drag-out). PLAN.md §5.4 rewritten
+  (`553e47d`), based on Clop's `FloatingResult.swift` (196×148 pt card), downloaded to `/tmp/cloppy-qc/clop-src/`.
+- J03b round 1 (Share menu + click/⌘C, old layout): worker 77/77; scope ok (Sources/, tests/ only); system share
+  services for a PNG: AirDrop, Mail, Messages, Notes, Blip, LocalSend (ids `com.apple.share.AirDrop.send`,
+  `com.apple.share.Mail.compose`, `net.blip.macos.share`, `org.localsend.localsendApp.ShareExtension`). Not
+  merged yet: round 2 (the Clop-like redesign) sent to the same agent; full QC after round 2.
 
