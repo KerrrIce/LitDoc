@@ -1,9 +1,11 @@
 // Floating result cards (PLAN.md §5.4): one borderless, non-activating NSPanel per result,
 // with SwiftUI content in an NSHostingView. The stack sits in the bottom-right corner of the
-// screen the mouse is on — newest at the bottom, at most 5, 8 pt gaps, 16 pt from the edges —
-// and every card auto-hides 8 s after it appears, pausing while the pointer is over it
-// (and, since J03b, while a Share menu is open, a share is running or Quick Look shows the
-// card's file).
+// screen the pointer is on when a NEW card arrives (newest at the bottom, at most 5, 8 pt
+// gaps, 16 pt from the edges) and stays on that screen for every later re-layout, so it never
+// hops displays when the pointer moves while a card auto-hides; a disconnected display
+// re-anchors it. Every card auto-hides 8 s after it appears, pausing while the pointer is
+// over it (and, since J03b, while a Share menu is open, a share is running or Quick Look
+// shows the card's file).
 // Clop-like card (J03b round 2): fixed 196×148 pt, the file's picture as the background
 // (scaled to fill, rounded corners, thin light border), a dark bottom gradient with the size
 // line at rest; on hover the picture dims (dark HUD material) and round icon buttons float
@@ -50,16 +52,29 @@ final class ResultCards {
     private weak var selectedCard: Card?   // the one selected card, if any (click + ⌘C, J03b)
     private weak var quickLookCard: Card?  // the card whose file Quick Look is showing
     private var quickLookPoll: Timer?      // QL has no close notification — watch isVisible
+    private var stackScreenID: CGDirectDisplayID?   // the stack's screen; see currentStackScreen()
+    private var screenParametersObserver: NSObjectProtocol?
 
     init(config: Config) {
         self.config = config
         self.pasteboardName = config.pasteboardName
+        // A disconnected display re-anchors the stack at once instead of at the next re-layout.
+        screenParametersObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.layoutStack() }
+    }
+
+    deinit {
+        if let screenParametersObserver {
+            NotificationCenter.default.removeObserver(screenParametersObserver)
+        }
     }
 
     // PNGOptimizer.onResult delivers here (already on the main thread).
     func show(_ event: ResultEvent) {
         let card = Card(event: event, config: config, owner: self)
         cards.append(card)
+        stackScreenID = ResultCards.screenID(of: ResultCards.pointerScreen())   // a new card anchors the stack
         card.orderIn()                     // show and start the hide clock
         while cards.count > ResultCards.maxCards {
             cards.removeFirst().close()    // a 6th card removes the oldest
@@ -147,7 +162,7 @@ final class ResultCards {
     // directly above it, so it must keep working through this method only).
 
     func layoutStack() {
-        guard let visible = ResultCards.anchorScreen()?.visibleFrame else { return }
+        guard let visible = currentStackScreen()?.visibleFrame else { return }
         let x = visible.maxX - ResultCards.cardWidth - ResultCards.edgeMargin
         var y = visible.minY + ResultCards.edgeMargin
         // cards[0] is the oldest = top; the newest (last) sits on the bottom edge.
@@ -160,11 +175,43 @@ final class ResultCards {
         }
     }
 
-    // The screen the mouse pointer is on, falling back to NSScreen.main (PLAN.md §5.4) —
-    // also the screen whose backing scale sizes card pictures.
-    static func anchorScreen() -> NSScreen? {
+    // The stack's screen is chosen only when a NEW card arrives (the pointer's screen then,
+    // NSScreen.main as fallback); every other re-layout — removal, gap closing, swipe
+    // spring-back — keeps it, so the stack never hops displays just because the pointer
+    // moved while a card auto-hid (J03b round 3). If that display is disconnected, the next
+    // layout re-anchors to the pointer's screen (didChangeScreenParametersNotification calls
+    // layoutStack immediately).
+    private func currentStackScreen() -> NSScreen? {
+        if let id = stackScreenID,
+           let screen = NSScreen.screens.first(where: { ResultCards.screenID(of: $0) == id }) {
+            return screen
+        }
+        if stackScreenID != nil {
+            Log.write("stack screen disconnected, re-anchoring to the pointer's screen")
+        }
+        let screen = ResultCards.pointerScreen()
+        stackScreenID = ResultCards.screenID(of: screen)
+        return screen
+    }
+
+    // The stack's visible frame — the drag-release edge and the slide-off target use the
+    // screen the stack is actually on, not the pointer's.
+    func stackVisibleFrame() -> NSRect? {
+        currentStackScreen()?.visibleFrame
+    }
+
+    // The screen the pointer is on, falling back to NSScreen.main — used when a new card
+    // anchors the stack, and for the backing scale of its picture.
+    static func pointerScreen() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
         return NSScreen.screens.first { NSPointInRect(mouse, $0.frame) } ?? NSScreen.main
+    }
+
+    // Display IDs survive NSScreen instances being recreated across queries.
+    private static func screenID(of screen: NSScreen?) -> CGDirectDisplayID? {
+        guard let screen else { return nil }
+        return (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?
+            .uint32Value
     }
 
     // MARK: - debug channel commands (DebugCommands.swift hands these over)
@@ -245,8 +292,9 @@ final class ResultCards {
     }
 
     // One line per visible card, top to bottom, then the count (tests/J03.sh parses this).
+    // visible= reports the STACK's screen (which new cards choose), not the pointer's.
     private func dump() {
-        let visibleText = ResultCards.anchorScreen().map { rectText($0.visibleFrame) } ?? "0,0,0,0"
+        let visibleText = currentStackScreen().map { rectText($0.visibleFrame) } ?? "0,0,0,0"
         for (index, card) in cards.enumerated() {
             let frame = card.panel.frame
             let kind = card.event.kind == .error ? "error" : "folder"
@@ -544,7 +592,7 @@ final class Card: NSObject {
     // scaledToFill crops and centres (SwiftUI); a 3138×662 screenshot decodes to ~1400×296 px
     // on a 2× screen.
     private static func fillPicture(path: String) -> NSImage? {
-        let scale = ResultCards.anchorScreen()?.backingScaleFactor ?? 2
+        let scale = ResultCards.pointerScreen()?.backingScaleFactor ?? 2
         let url = URL(fileURLWithPath: path)
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -760,7 +808,7 @@ final class Card: NSObject {
     // Anything else springs back to where it started.
     func endCardDrag() {
         let dx = panel.frame.origin.x - dragOriginX
-        let edge = ResultCards.anchorScreen()?.visibleFrame.maxX ?? .greatestFiniteMagnitude
+        let edge = owner.stackVisibleFrame()?.maxX ?? .greatestFiniteMagnitude
         if dx > ResultCards.cardWidth * 0.4 || panel.frame.minX >= edge {
             slideOffAndClose()
         } else {
@@ -769,7 +817,7 @@ final class Card: NSObject {
     }
 
     private func slideOffAndClose() {
-        let visible = ResultCards.anchorScreen()?.visibleFrame ?? panel.frame
+        let visible = owner.stackVisibleFrame() ?? panel.frame
         var frame = panel.frame
         frame.origin.x = visible.maxX + ResultCards.gap
         NSAnimationContext.runAnimationGroup({ context in
