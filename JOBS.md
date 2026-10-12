@@ -9,7 +9,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J01 skeleton | `job/01-skeleton` | 7da7e797 | 2026-10-12 | merged | pass, 2 rounds (log not O_APPEND) |
 | J02 PNG optimiser + watcher | `job/02-png` | 011ba217 | 2026-10-12 | merged | pass, 2 rounds (8 robustness fixes) |
 | J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | merged | pass, 2 rounds (card memory leak) |
-| J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | running (round 3) | user requests after Phase 2 |
+| J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | running (round 4) | user requests after Phase 2 |
 
 <!-- Entry template, add below for each job:
 
@@ -118,4 +118,9 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Side-effect check 2026-10-12 15:20: 8 new screenshots in ~/Documents/ScreenShots — the user's own (none has
   Cloppy's tag; some carry Clop's tag, large ones without it = Clop's 5-file limit). Clop self-updated 3.5.0 →
   3.5.1 (AGENTS.md updated). Baselines refreshed; side-effects.sh ignores Clop's launch counters.
+- J03b round 3: worker 91/91 (C27 hover luma 0.2014 vs rest 0.4185). Snapshots now dimmed on hover, legible.
+  Supervisor run: 89/91 — C25 failed because the whole stack jumped screens (x 1498 → −212) when the user moved
+  the pointer to the other display: layoutStack() re-reads the pointer's screen on every re-layout, so in real use
+  the stack hops screens whenever a card auto-hides. → round 4: choose the stack's screen only when a new card
+  arrives; keep it for removals/swipes/refits; fall back if that screen disconnects.
 
