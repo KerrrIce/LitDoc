@@ -8,7 +8,8 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J00 smoke test | `job/00-smoke` | 5d6f7df2 | 2026-10-12 | merged | pass, 1 round |
 | J01 skeleton | `job/01-skeleton` | 7da7e797 | 2026-10-12 | merged | pass, 2 rounds (log not O_APPEND) |
 | J02 PNG optimiser + watcher | `job/02-png` | 011ba217 | 2026-10-12 | merged | pass, 2 rounds (8 robustness fixes) |
-| J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | merged | pass, 2 rounds (card memory leak) — user check pending |
+| J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | merged | pass, 2 rounds (card memory leak) |
+| J03b card Share + ⌘C | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | running | user request after Phase 2 |
 
 <!-- Entry template, add below for each job:
 
@@ -91,4 +92,13 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Not checkable here (no Screen Recording, no synthetic mouse): real hover pause, button clicks, thumbnail
   drag-out, Show in Finder, on-screen look → user check at the Phase 2 gate (`/tmp/cloppy-qc/demo-cards.sh`).
 - Merged: `7d13559` on 2026-10-12
+
+## Phase 2 gate — user feedback (2026-10-12)
+- "Already optimal" cards: keep Restore greyed out. Error cards: keep the technical message.
+- New: a **Share** button with AirDrop, Mail, Blip, LocalSend (all four are share extensions on this Mac:
+  `com.apple.share.AirDrop.send`, `com.apple.share.Mail.compose`, `net.blip.macos.share`,
+  `org.localsend.localsendApp.ShareExtension`).
+- New: click a card + ⌘C copies its image/PDF → the Copy button is dropped. PLAN.md §2/§5.4 updated (`f6c51bb`).
+- The manual demo check (hover, clicks, drag-out, Show in Finder) is still to be reported by the user → repeat it
+  with the J03b build.
 
