@@ -48,7 +48,7 @@ Report real output only. Never claim a test passed that you did not run.
   projects. Homebrew at `/opt/homebrew`; launchd jobs don't have it on `PATH`, so use absolute paths.
 - Installed: `pngquant` 3.0.3, `oxipng` 10.2.1, `ghostscript` 10.08.0 (`/opt/homebrew/bin/gs`),
   `qpdf` 12.4.2, `mupdf` 1.28.5 (`mutool`).
-- Clop 3.4.5 is installed and stays for videos. CLI: `/Applications/Clop.app/Contents/SharedSupport/ClopCLI`
+- Clop 3.5.1 is installed (it updates itself; 3.5.0 → 3.5.1 on 2026-10-12) and stays for videos. CLI: `/Applications/Clop.app/Contents/SharedSupport/ClopCLI`
   (read-only use only, e.g. `pipeline list`, `settings get`).
 - macOS screenshots save to `~/Documents/ScreenShots`.
 
