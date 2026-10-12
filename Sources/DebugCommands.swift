@@ -14,6 +14,14 @@
 //                                 space (real Quick Look); "space dry" logs it only (J03b r2)
 //   swipe <i> <dx>                feed the drag-to-close handler dx points + release (J03b r2)
 //   share-menu <i>                log the Share menu's items, without opening it (J03b)
+//   share-anchor <i>              log the anchor window a share from card <i> would use —
+//                                 created, centred and ordered in like a real share, then
+//                                 ordered out again; nothing is shared (J03c)
+//   clicks <i> <n> [dry]          deliver n mouse down/up pairs with clickCount 1…n through
+//                                 the real mouseUp path, without moving the pointer; `dry`
+//                                 makes the double-click's Preview open log-only (J03c).
+//                                 Without `dry` Preview really opens (the real path — the
+//                                 automated tests always pass `dry`).
 // There is deliberately no `action <i> share …` and no non-dry `doubleclick`: tests must
 // never actually share anything or open Preview/Quick Look.
 

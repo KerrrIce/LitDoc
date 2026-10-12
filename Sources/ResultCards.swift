@@ -15,6 +15,10 @@
 // other drag direction drags the file out. Error cards: dark card, technical message, no
 // buttons. Cards are shown by PNGOptimizer results (one per result log line) and driven by
 // DebugCommands.swift, which runs the very same code paths as the UI.
+// J03c: share UIs never anchor on a card — an invisible, centred ShareAnchor window
+// (ShareServices.swift) is their source window instead, so pickers and sheets stay fully on
+// screen; and a double-click opens Preview only on clickCount == 2, so a triple click does
+// not open it twice.
 
 import AppKit
 import Combine
@@ -46,6 +50,7 @@ final class ResultCards {
     static let copiedStatusSeconds: TimeInterval = 1.5   // ⌘C: "Copied", then the old text (J03b)
 
     let pasteboardName: String?            // nil = the general pasteboard (Config --pasteboard)
+    let shareAnchor: ShareAnchor            // J03c: every share UI anchors here, never a card
 
     private let config: Config
     private var cards: [Card] = []         // index 0 = oldest = top card (also the dump order)
@@ -58,6 +63,7 @@ final class ResultCards {
     init(config: Config) {
         self.config = config
         self.pasteboardName = config.pasteboardName
+        self.shareAnchor = ShareAnchor(showInScreenshots: config.showInScreenshots)
         // A disconnected display re-anchors the stack at once instead of at the next re-layout.
         screenParametersObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -262,6 +268,18 @@ final class ResultCards {
         case "action" where parts.count == 3, "hover" where parts.count == 3, "drag" where parts.count == 2:
             guard let card = card(at: parts[1], command: command) else { break }
             handleCardCommand(card, index: Int(parts[1]) ?? 0, verb: parts.count > 2 ? parts[2] : nil)
+        case "share-anchor" where parts.count == 2:
+            guard let card = card(at: parts[1], command: command) else { break }
+            card.logShareAnchor()
+        case "clicks" where parts.count == 3 || (parts.count == 4 && parts[3] == "dry"):
+            // n down/up pairs with clickCount 1…n through the real mouseUp path (J03c);
+            // `dry` routes the double-click's Preview open to log-only, like `doubleclick … dry`
+            guard let card = card(at: parts[1], command: command) else { break }
+            guard let count = Int(parts[2]), (1...10).contains(count) else {
+                Log.write("debug: unknown click count: \(parts[2])")
+                break
+            }
+            card.deliverDebugClicks(count: count, dry: parts.count == 4)
         default:
             Log.write("debug: unknown command: \(command)")
         }
@@ -337,7 +355,7 @@ final class ResultCards {
         }
     }
 
-    private func rectText(_ rect: NSRect) -> String {
+    func rectText(_ rect: NSRect) -> String {
         "\(Int(rect.minX.rounded())),\(Int(rect.minY.rounded())),"
             + "\(Int(rect.width.rounded())),\(Int(rect.height.rounded()))"
     }
@@ -535,6 +553,7 @@ final class Card: NSObject {
     private var dragOriginX: CGFloat = 0      // where the card-move drag started
     private var cachedDragImage: NSImage?
     private(set) var buttonHandledClick = false   // a SwiftUI button consumed this mouse-up
+    private var debugClicksAreDry = false      // `clicks <i> <n> dry`: log Preview, don't open
     private static var shareTargetAssociationKey: UInt8 = 0
 
     init(event: ResultEvent, config: Config, owner: ResultCards) {
@@ -767,10 +786,13 @@ final class Card: NSObject {
         select()
     }
 
-    // Double click: open the file in Preview (§5.4).
+    // Double click: open the file in Preview (§5.4). Only the 2nd click itself — a 3rd or
+    // 4th click (clickCount 3, 4, …) is just another click, not another Preview open (J03c:
+    // a triple click used to open Preview twice). During `clicks <i> <n> dry` the open is
+    // log-only, like `doubleclick <i> dry`.
     func doubleClick() {
         guard !model.isError else { return }
-        openInPreview(dry: false)
+        openInPreview(dry: debugClicksAreDry)
     }
 
     // `doubleclick <i> dry` logs without opening; the real path is the double-click.
@@ -892,10 +914,12 @@ final class Card: NSObject {
         share(with: target)
     }
 
-    // Shares the card's file (its file URL) with one service. The card's panel anchors the
-    // service's UI (sharingService(_:sourceWindowForShareItems:)); for the two third-party
-    // extensions Cloppy activates itself — their sheets only come forward for an active
-    // caller — while AirDrop's picker and Mail's window anchor to the source window alone.
+    // Shares the card's file (its file URL) with one service. The invisible share anchor,
+    // centred on the stack screen, is the service's source window (J03c) — never the card's
+    // panel, whose corner position put the AirDrop picker half off-screen; for the two
+    // third-party extensions Cloppy activates itself — their sheets only come forward for an
+    // active caller. The anchor goes away again in didShareItems / didFailToShareItems (or on
+    // its 10-minute safety timeout).
     func share(with target: ShareTarget) {
         guard let service = availableShareServices().first(where: { $0.target == target })?.service
         else { return }
@@ -906,6 +930,7 @@ final class Card: NSObject {
             NSApp.activate()
         }
         Log.write("share \(target.canonicalName) \(event.path)")
+        owner.shareAnchor.begin(visibleFrame: owner.stackVisibleFrame())   // ordered in, centred
         service.perform(withItems: [URL(fileURLWithPath: event.path)])
     }
 
@@ -913,6 +938,50 @@ final class Card: NSObject {
     func logShareMenu(index: Int) {
         let titles = availableShareServices().map { $0.service.title }
         Log.write("share-menu \(index) \(titles.isEmpty ? "(none)" : titles.joined(separator: ", "))")
+    }
+
+    // `share-anchor <i>` (J03c): the window a share from this card would anchor to — created,
+    // positioned and ordered in exactly like a real share, then ordered out again. Nothing
+    // is shared; the frame is what the automated check (C28) verifies.
+    func logShareAnchor() {
+        let anchor = owner.shareAnchor
+        let visible = owner.stackVisibleFrame()
+        anchor.begin(visibleFrame: visible)
+        let line = "share-anchor frame=\(owner.rectText(anchor.window.frame))"
+            + " visible=\(visible.map { owner.rectText($0) } ?? "0,0,0,0")"
+        anchor.end()
+        Log.write(line)
+    }
+
+    // `clicks <i> <n> [dry]` (J03c): n mouse down/up pairs with clickCount 1…n, delivered
+    // straight into the hosting view's own mouseDown/mouseUp — the same path real clicks
+    // take — at a quiet spot away from the hover buttons, without moving the pointer. With
+    // `dry` the double-click's Preview open only logs; without it, Preview really opens (the
+    // real path — tests always pass `dry`).
+    func deliverDebugClicks(count: Int, dry: Bool) {
+        debugClicksAreDry = dry
+        defer { debugClicksAreDry = false }
+        let location = NSPoint(x: 10, y: hosting.bounds.height - 10)   // picture area, no button
+        for clickNumber in 1...count {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(
+                    with: type,
+                    location: location,
+                    modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: panel.windowNumber,
+                    context: nil,
+                    eventNumber: 0,
+                    clickCount: clickNumber,
+                    pressure: 0
+                ) else { continue }
+                if type == .leftMouseDown {
+                    hosting.mouseDown(with: event)
+                } else {
+                    hosting.mouseUp(with: event)
+                }
+            }
+        }
     }
 
     // MARK: - hover + auto-hide
@@ -1126,9 +1195,9 @@ final class CardHostingView<Content: View>: NSHostingView<Content> {
         case .cardMove:
             card.endCardDrag()
         case .pending where !card.buttonHandledClick:   // no drag, no button: a card click
-            if event.clickCount >= 2 {
-                card.doubleClick()
-            } else {
+            if event.clickCount == 2 {              // exactly the 2nd click: Preview opens once
+                card.doubleClick()                  // (a 3rd/4th click is another single click,
+            } else {                                // never a second Preview — J03c bug 2)
                 card.singleClick()
             }
         default:
@@ -1326,13 +1395,20 @@ extension Card: NSDraggingSource {
 // MARK: - sharing delegate (J03b)
 
 extension Card: NSSharingServiceDelegate {
-    // The card's panel is the source window: the service's UI (AirDrop's device picker, Mail's
-    // compose window, the extensions' sheets) anchors itself to it even though Cloppy is never
-    // the active app.
+    // The invisible share anchor, centred on the stack screen, is the source window (J03c) —
+    // never the card's panel. The service's UI (AirDrop's device picker, Mail's compose
+    // window, the extensions' sheets) centres itself on it and so stays fully on screen,
+    // with every button reachable, instead of hanging off the corner of the display.
     func sharingService(_ sharingService: NSSharingService,
                         sourceWindowForShareItems items: [Any],
                         sharingContentScope: UnsafeMutablePointer<NSSharingService.SharingContentScope>) -> NSWindow? {
-        panel
+        owner.shareAnchor.window
+    }
+
+    // The share item's source frame, for the share UI's transition: the same centred rect
+    // as the anchor — mid-screen, not the card in the corner (J03c).
+    func sharingService(_ sharingService: NSSharingService, sourceFrameOnScreenForShareItem item: Any) -> NSRect {
+        owner.shareAnchor.sourceFrame
     }
 
     func sharingService(_ sharingService: NSSharingService, willShareItems items: [Any]) {
@@ -1341,6 +1417,7 @@ extension Card: NSSharingServiceDelegate {
 
     func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
         setSharePaused(false)
+        owner.shareAnchor.end()                 // the share UI is gone — hide the anchor (J03c)
         Log.write("share \(shareTargetName(of: sharingService)) shared")
         FocusReturn.returnIfStillActive()          // the sheet is gone — focus back (J03b QC #3)
     }
@@ -1348,6 +1425,7 @@ extension Card: NSSharingServiceDelegate {
     func sharingService(_ sharingService: NSSharingService,
                         didFailToShareItems items: [Any], error: Error) {
         setSharePaused(false)
+        owner.shareAnchor.end()                 // failed share — hide the anchor all the same
         Log.write("share \(shareTargetName(of: sharingService)) failed: \(error.localizedDescription)")
         FocusReturn.returnIfStillActive()          // failed share — focus back all the same
     }

@@ -11,6 +11,10 @@
 # NOTE: the cards really appear on the user's screen while this runs; `action … show` is never
 # triggered here (it would open Finder windows — the supervisor checks it by hand), and no
 # command ever actually shares, opens Preview or shows Quick Look (dry variants only).
+# J03c additions: the share anchor — an invisible window centred on the stack screen's
+# visible frame that share UIs anchor to instead of the corner card (C28) — and
+# `clicks <i> <n> dry`, n down/up pairs with clickCount 1…n through the real mouseUp path:
+# a double AND a triple click open Preview exactly once (C29, J03c bug 2).
 # Re-runnable: wipes the scratch folders (incl. snap-final) at the start.
 
 set -u
@@ -630,6 +634,48 @@ check C23-quicklook-dry $(( $? == 0 )) \
 wait_for "open $WATCH/$NAME9 with /System/Applications/Preview.app" 5
 check C24-preview-dry $(( $? == 0 )) \
   "$(grep -F "open $WATCH/$NAME9 with" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+
+# C28: the share anchor (J03c bug 1) — a share from a card anchors to an invisible window
+# centred on the stack screen's visible frame, never to the card in the corner (the AirDrop
+# picker anchored there hung off the right/bottom screen edges)
+hover_on "$NAME9" || true
+dump_now
+index_of_file "$NAME9"
+"$S/postdebug" "share-anchor $INDEX"
+wait_for "share-anchor frame=" 5
+C28_TXT=$(grep -E 'Z share-anchor frame=' "$LOG" | tail -1 \
+  | sed -nE 's/.*share-anchor frame=([-0-9]+),([-0-9]+),([-0-9]+),([-0-9]+) visible=([-0-9]+),([-0-9]+),([-0-9]+),([-0-9]+).*/\1 \2 \3 \4 \5 \6 \7 \8/p')
+read -r AX AY AW AH AVX AVY AVW AVH <<< "$C28_TXT"
+C28_IN=0
+[[ -n $C28_TXT ]] && (( AX >= AVX && AY >= AVY && AX + AW <= AVX + AVW && AY + AH <= AVY + AVH \
+   && AW >= 480 && AH >= 360 )) && C28_IN=1
+check C28-inside-visible $C28_IN \
+  "anchor ${AW:-?}x${AH:-?} at ${AX:-?},${AY:-?} fully inside visible ${AVX:-?},${AVY:-?} ${AVW:-?}x${AVH:-?} (need >= 480x360)"
+C28_C=$(awk -v ax=${AX:-0} -v aw=${AW:-0} -v ay=${AY:-0} -v ah=${AH:-0} -v vx=${AVX:-0} -v vw=${AVW:-0} -v vy=${AVY:-0} -v vh=${AVH:-0} 'BEGIN {
+  dx = (ax + aw / 2) - (vx + vw / 2); dy = (ay + ah / 2) - (vy + vh / 2)
+  print ((dx < 0 ? -dx : dx) <= 2 && (dy < 0 ? -dy : dy) <= 2) ? 1 : 0 }')
+check C28-centred $C28_C \
+  "anchor centre $(( ${AX:-0} + ${AW:-0} / 2 )),$(( ${AY:-0} + ${AH:-0} / 2 )) — both offsets from the visible centre <= 2 pt"
+read -r C28X C28Y C28W C28H _V _V _V _V <<< "$(card_nums $INDEX)"
+C28_DIFF=0
+[[ -n $C28_TXT && "$C28X,$C28Y,$C28W,$C28H" != "$AX,$AY,$AW,$AH" ]] && C28_DIFF=1
+check C28-not-the-card $C28_DIFF \
+  "anchor frame ${AX:-?},${AY:-?},${AW:-?},${AH:-?} != card frame ${C28X:-?},${C28Y:-?},${C28W:-?},${C28H:-?}"
+
+# C29 (J03c bug 2): a triple click opens Preview exactly once — `clicks <i> <n> dry`
+# delivers n down/up pairs with clickCount 1…n through the real mouseUp path
+dump_now
+index_of_file "$NAME9"
+C29_OK=1; C29_DET=""
+for N29 in 2 3; do
+  C29_BEFORE=$(count_log "open $WATCH/$NAME9 with /System/Applications/Preview.app")
+  "$S/postdebug" "clicks $INDEX $N29 dry"
+  sleep 0.6
+  C29_AFTER=$(count_log "open $WATCH/$NAME9 with /System/Applications/Preview.app")
+  C29_LINES=$(( C29_AFTER - C29_BEFORE ))
+  [[ $C29_LINES == 1 ]] || { C29_OK=0; C29_DET="$C29_DET clicks-$N29:$C29_LINES line(s)" }
+done
+check C29-clicks-once $C29_OK "clicks 2 dry and clicks 3 dry: exactly one Preview line each${C29_DET}"
 
 # C25: drag right — 30 pt springs back to the same frame, 120 pt slides off and closes
 dump_now

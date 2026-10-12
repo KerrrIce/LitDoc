@@ -60,6 +60,97 @@ enum ShareTarget: CaseIterable {
     }
 }
 
+// The invisible window share UIs anchor to (J03c). Anchoring a share on the card's panel —
+// which sits in the bottom-right corner of the screen — put the AirDrop picker ~100 pt past
+// the right and bottom screen edges, its buttons unreachable. Instead every share anchors
+// here: borderless, fully transparent, click-through, non-activating, hidden from screenshots
+// like the cards, on all Spaces and at their level or higher, 480×360 (a share sheet's
+// ballpark) and centred on the stack screen's visible frame — so any picker or sheet that
+// centres itself on the anchor sits fully on screen. Ordered in just before the service
+// performs, ordered out again when the share ends (did share / did fail), or after a
+// 10-minute safety timeout for a service that never calls back. One anchor is reused for
+// every share; a use count keeps overlapping shares from hiding it under each other.
+final class ShareAnchor {
+    static let width: CGFloat = 480
+    static let height: CGFloat = 360
+    static let safetyTimeout: TimeInterval = 10 * 60
+
+    private let panel: NSPanel
+    private var liveShares = 0
+    private var safetyWork: DispatchWorkItem?
+
+    init(showInScreenshots: Bool) {
+        panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: ShareAnchor.width, height: ShareAnchor.height),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = .floating                 // the cards' level — never below them
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = true     // invisible and click-through: never key
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear          // fully transparent, and shadowless …
+        panel.hasShadow = false                 // … so nothing of it is ever visible
+        panel.ignoresMouseEvents = true
+        panel.isReleasedWhenClosed = false
+        panel.sharingType = showInScreenshots ? .readOnly : .none   // hidden like the cards
+    }
+
+    var window: NSWindow { panel }
+
+    // The delegate's source-frame callback gets the same centred rect: the share UI's
+    // transition starts mid-screen instead of at the card in the corner.
+    var sourceFrame: NSRect { panel.frame }
+
+    // Centres the anchor on the screen's visible frame and orders it in — called just
+    // before performing a share service. Returns the window the service should anchor to.
+    @discardableResult
+    func begin(visibleFrame: NSRect?) -> NSWindow {
+        if let visibleFrame {
+            panel.setFrame(ShareAnchor.frame(centredIn: visibleFrame), display: false)
+        }
+        panel.orderFrontRegardless()
+        liveShares += 1
+        armSafetyTimeout()
+        return panel
+    }
+
+    // The share finished (did share / did fail): hide the anchor once no share needs it.
+    func end() {
+        guard liveShares > 0 else { return }
+        liveShares -= 1
+        if liveShares == 0 { hide() }
+    }
+
+    static func frame(centredIn visible: NSRect) -> NSRect {
+        NSRect(
+            x: visible.midX - width / 2, y: visible.midY - height / 2,
+            width: width, height: height
+        ).integral
+    }
+
+    private func hide() {
+        safetyWork?.cancel()
+        safetyWork = nil
+        panel.orderOut(nil)
+    }
+
+    // If neither delegate callback ever arrives (a picker the user closed some other way),
+    // the anchor goes away on its own instead of lingering on screen forever.
+    private func armSafetyTimeout() {
+        safetyWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            Log.write("share anchor safety timeout")
+            self.liveShares = 0
+            self.hide()
+        }
+        safetyWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + ShareAnchor.safetyTimeout, execute: work)
+    }
+}
+
 // NSSharingService's ObjC "name" property — "com.apple.share.AirDrop.send",
 // "net.blip.macos.share", … — is not exposed to Swift on this SDK; KVC still reads it.
 private func serviceIdentifier(_ service: NSSharingService) -> String? {
