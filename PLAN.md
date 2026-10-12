@@ -34,6 +34,7 @@ optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboa
 | Clipboard | Copied PNGs are optimised and the clipboard is **replaced** with the optimised version. **Latest only** — no accumulation (Clop's `copyConsecutiveClipboardImages` is not carried over). |
 | Result card | Floating card, **bottom-right**, auto-hides after **8 s**, stays while hovered. |
 | Card actions | (2026-10-12) **Clop-like** card: picture as background, buttons float on it on hover; click = show the clean picture + select; Space = Quick Look; ⌘C = copy (no Copy button); double-click = open in Preview; **Open** button = default app; drag right = close (no Close button); **Share** menu with AirDrop, Mail, Blip, LocalSend; "Already optimal" keeps a greyed-out Restore; error cards keep the technical message. |
+| Full-screen screenshots | (2026-10-12) ⌘⇧3 saves one file per display (macOS behaviour; no setting limits it to the pointer's display). **Left as is**: Cloppy optimises every file macOS saves; for one display use ⌘⇧5 → Capture Entire Screen → click the display, or ⌘⇧4. |
 | Drop zone | Appears while a **PNG or PDF** file is being dragged, showing "Drag to optimize". |
 | Dropped PNG | Optimised **copy** in **`/Users/lez/Documents/OptimizedPics`**; original untouched; result on the clipboard; name clash → `<name> 2.png`. |
 | OptimizedPics cleanup | **Yes**: the login cleanup trashes files there older than 30 days, same rule as ScreenShots (§8). |
@@ -149,6 +150,8 @@ card instead of failing silently.
   UI appears **centred on the screen the card stack is on**, fully visible (never anchored on the corner card,
   never on another display). The same holds for the Quick Look panel: every window Cloppy itself shows opens on
   the display of the card the user clicked (Preview's and Finder's windows are placed by those apps).
+  Blip's and LocalSend's share extensions only hand the file to their own app, whose window that app places;
+  Cloppy must let that app come to the front (cooperative activation) and must not pull focus back afterwards.
 - Auto-hide after 8 s; hovering pauses it.
 - Debug flag `--show-in-screenshots` (launch argument) turns off the screenshot hiding for cards and the
   drop zone, so the supervisor can capture them for QC. Off in the installed LaunchAgent.
