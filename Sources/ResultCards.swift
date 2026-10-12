@@ -20,6 +20,10 @@
 // screen on the stack's display (for Blip/LocalSend the anchor also becomes the key window);
 // and a double-click opens Preview only on clickCount == 2, so a triple click does
 // not open it twice.
+// J03d: Blip/LocalSend are hand-off services — their extension only forwards the file to
+// their own app, so Cloppy yields activation to that app (before performing and again when
+// the extension finishes), never runs FocusReturn for them, and activates the app explicitly
+// if it never came forward; AirDrop/Mail keep today's behaviour (see ShareTarget.handOffBundleID).
 
 import AppKit
 import Combine
@@ -284,6 +288,9 @@ final class ResultCards {
         case "share-anchor" where parts.count == 2:
             guard let card = card(at: parts[1], command: command) else { break }
             card.logShareAnchor()
+        case "share-plan" where parts.count == 3:
+            guard let card = card(at: parts[1], command: command) else { break }
+            card.logSharePlan(service: parts[2])
         case "clicks" where parts.count == 3 || (parts.count == 4 && parts[3] == "dry"):
             // n down/up pairs with clickCount 1…n through the real mouseUp path (J03c);
             // `dry` routes the double-click's Preview open to log-only, like `doubleclick … dry`
@@ -375,10 +382,12 @@ final class ResultCards {
     }
 }
 
-// Hands focus back after Cloppy activated itself (Quick Look, the extension shares — J03b
-// QC #3): the app that was frontmost just before the activation is remembered, and when the
-// panel/sheet is done focus is returned to it — but only if Cloppy is still the active app,
-// so a user who switched away meanwhile keeps whatever they switched to.
+// Hands focus back after Cloppy activated itself (Quick Look — J03b QC #3; the AirDrop/Mail
+// shares keep the call as today, J03d): the app that was frontmost just before the
+// activation is remembered, and when the panel/sheet is done focus is returned to it — but
+// only if Cloppy is still the active app, so a user who switched away meanwhile keeps
+// whatever they switched to. The hand-off services (Blip, LocalSend) never use this — their
+// app takes the focus over (J03d).
 enum FocusReturn {
     private static var previousApp: NSRunningApplication?
 
@@ -991,9 +1000,9 @@ final class Card: NSObject {
     // Shares the card's file (its file URL) with one service. The invisible share anchor,
     // centred on the stack screen, is the service's source window (J03c) — never the card's
     // panel, whose corner position put the AirDrop picker half off-screen; for the two
-    // third-party extensions Cloppy activates itself — their sheets only come forward for an
-    // active caller. The anchor goes away again in didShareItems / didFailToShareItems (or on
-    // its 10-minute safety timeout).
+    // third-party extensions Cloppy activates itself (their sheets only come forward for an
+    // active caller) and yields activation to their app (J03d). The anchor goes away again
+    // in didShareItems / didFailToShareItems (or on its 10-minute safety timeout).
     func share(with target: ShareTarget) {
         guard let service = availableShareServices().first(where: { $0.target == target })?.service
         else { return }
@@ -1001,12 +1010,59 @@ final class Card: NSObject {
         setSharePaused(true)                       // until didShareItems / didFailToShareItems
         owner.shareAnchor.begin(visibleFrame: owner.stackVisibleFrame())   // ordered in, centred
         if target.needsCallerActive {
-            FocusReturn.rememberFrontmost()        // their sheets need an active caller (J03b)
-            NSApp.activate()
-            owner.shareAnchor.makeKey()            // sheets follow the key window (J03c r2),
-        }                                          // so they land on the anchor's screen
-        Log.write("share \(target.canonicalName) \(event.path)")
+            NSApp.activate()                       // their sheets need an active caller (J03b)
+            owner.shareAnchor.makeKey()            // sheets follow the key window (J03c r2)
+        }
+        yieldToHandOffApp(target)                  // its app may take the focus (J03d) — no
+        Log.write("share \(target.canonicalName) \(event.path)")   // FocusReturn after: it keeps it
         service.perform(withItems: [URL(fileURLWithPath: event.path)])
+    }
+
+    // MARK: - hand-off services (J03d)
+    //
+    // Blip's and LocalSend's extensions show nothing of their own beyond the system's
+    // "Loading items…" sheet — they only hand the file to their app, whose window that app
+    // places wherever it wants (not our business, PLAN.md §5.4). The hand-off needs that app
+    // to come to the front, but Cloppy — freshly activated so the sheet appears — holds the
+    // focus and, without yielding, blocks it (macOS cooperative activation); FocusReturn then
+    // immediately re-activated the user's previous app on top. So: yield to the target app
+    // right before performing and again when the extension finishes, never return focus for
+    // these two services, and ~1 s later make sure the app really came forward.
+
+    // Yields activation to the target app's running instance, if there is one.
+    // yieldActivation(to:) is the current, non-deprecated form of
+    // NSApp.yieldActivation(toApplicationWithBundleIdentifier:); when the app is not running
+    // yet there is nothing to yield to — the extension launches it, and the delayed check
+    // below activates it explicitly if it still never came forward.
+    private func yieldToHandOffApp(_ target: ShareTarget) {
+        guard let bundleID = target.handOffBundleID,
+              let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
+        else { return }
+        NSApp.yieldActivation(to: app)
+    }
+
+    // ~1 s after the extension finished, its app should be frontmost. If it is running but
+    // never came forward while Cloppy still holds the focus (nothing to yield to at the
+    // time, or the app missed its activation), activate it explicitly.
+    private func scheduleHandOffActivationCheck(_ target: ShareTarget, after delay: TimeInterval = 1) {
+        guard let bundleID = target.handOffBundleID else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
+                  !app.isActive, NSApp.isActive else { return }
+            app.activate()
+            Log.write("share \(target.canonicalName): activated \(bundleID)")
+        }
+    }
+
+    // The extension "failed" with a user cancel: Blip's extension cancels itself once its
+    // app window is up (~1 s in, "The operation was cancelled."). With the target app there
+    // to receive the file that is the hand-off itself, not an error.
+    private static func isHandOffCancel(_ error: Error, target: ShareTarget) -> Bool {
+        guard (error as NSError).code == NSUserCancelledError
+            || error.localizedDescription == "The operation was cancelled."
+        else { return false }
+        guard let bundleID = target.handOffBundleID else { return false }
+        return !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
     }
 
     // `share-menu <i>` (J03b): what the Share menu would contain, without opening or sharing.
@@ -1026,6 +1082,17 @@ final class Card: NSObject {
             + " visible=\(visible.map { owner.rectText($0) } ?? "0,0,0,0")"
         anchor.end()
         Log.write(line)
+    }
+
+    // `share-plan <i> <service>` (J03d): the steps a real share with this service would take
+    // — activate, anchor key, yield to the target's app, focus return — logged from the very
+    // ShareTarget properties share(with:) acts on, without performing anything.
+    func logSharePlan(service: String) {
+        guard let target = ShareTarget(canonicalName: service) else {
+            Log.write("share-plan: unknown service: \(service)")
+            return
+        }
+        Log.write("share-plan \(target.canonicalName): \(target.sharePlan)")
     }
 
     // `clicks <i> <n> [dry]` (J03c): n mouse down/up pairs with clickCount 1…n, delivered
@@ -1491,18 +1558,57 @@ extension Card: NSSharingServiceDelegate {
     }
 
     func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
-        setSharePaused(false)
-        owner.shareAnchor.end()                 // the share UI is gone — hide the anchor (J03c)
-        Log.write("share \(shareTargetName(of: sharingService)) shared")
-        FocusReturn.returnIfStillActive()          // the sheet is gone — focus back (J03b QC #3)
+        finishShare(sharingService, error: nil)
     }
 
     func sharingService(_ sharingService: NSSharingService,
                         didFailToShareItems items: [Any], error: Error) {
+        finishShare(sharingService, error: error)
+    }
+
+    // Both delegate ends go through here (J03d): unpause the card, hide the anchor, then
+    // either the hand-off path — yield to the target app again, make sure it really came
+    // forward, and never pull focus back (its app owns the focus now) — or today's path for
+    // the system services (log the outcome, focus back if Cloppy still has it, J03b QC #3).
+    private func finishShare(_ sharingService: NSSharingService, error: Error?) {
         setSharePaused(false)
-        owner.shareAnchor.end()                 // failed share — hide the anchor all the same
-        Log.write("share \(shareTargetName(of: sharingService)) failed: \(error.localizedDescription)")
-        FocusReturn.returnIfStillActive()          // failed share — focus back all the same
+        owner.shareAnchor.end()                 // the share UI is gone — hide the anchor (J03c)
+        let name = shareTargetName(of: sharingService)
+        guard let target = objc_getAssociatedObject(
+            sharingService, &Card.shareTargetAssociationKey) as? ShareTarget
+        else {
+            logShareOutcome(name, error: error)
+            FocusReturn.returnIfStillActive()
+            return
+        }
+        if let bundleID = target.handOffBundleID {
+            yieldToHandOffApp(target)           // the app may take the focus now (J03d)
+            scheduleHandOffActivationCheck(target)
+            if let failure = error {
+                if Card.isHandOffCancel(failure, target: target) {
+                    // Blip cancels its extension once its app window is up — that IS the
+                    // hand-off, not an error (J03d).
+                    Log.write("share \(name): handed off to \(bundleID)")
+                } else {
+                    Log.write("share \(name) failed: \(failure.localizedDescription)")
+                }
+            } else {
+                logShareOutcome(name, error: nil)
+                Log.write("share \(name): handed off to \(bundleID)")
+            }
+            // no FocusReturn for hand-off services: their app keeps the focus (J03d)
+        } else {
+            logShareOutcome(name, error: error)
+            FocusReturn.returnIfStillActive()
+        }
+    }
+
+    private func logShareOutcome(_ name: String, error: Error?) {
+        if let error {
+            Log.write("share \(name) failed: \(error.localizedDescription)")
+        } else {
+            Log.write("share \(name) shared")
+        }
     }
 
     private func shareTargetName(of service: NSSharingService) -> String {

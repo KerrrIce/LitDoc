@@ -3,6 +3,10 @@
 // LocalSend are third-party share extensions installed on this Mac (verified 2026-10-12 via
 // `pluginkit -m -v -p com.apple.share-services`), found among the services the system offers
 // for the card's file and identified by their extension identifiers.
+// J03d: Blip and LocalSend are hand-off services — their extensions have no UI of their own
+// (Blip's NSExtensionPrincipalClass hands the file straight to the app; LocalSend's ditto),
+// so Cloppy yields activation to their app (net.blip.macos / org.localsend.localsendApp)
+// instead of pulling focus back; see Card.share(with:) in ResultCards.swift.
 
 import AppKit
 
@@ -28,6 +32,45 @@ enum ShareTarget: CaseIterable {
     // ("activate Cloppy only if a service needs it to show its UI", J03b).
     var needsCallerActive: Bool {
         self == .blip || self == .localSend
+    }
+
+    // The app a hand-off service's extension forwards the file to (J03d): Blip → the Blip
+    // app, LocalSend → the LocalSend app. That app — not Cloppy — owns the focus once the
+    // share runs, so Cloppy yields activation to it (macOS cooperative activation: it cannot
+    // come to the front while Cloppy, freshly activated so the extension's sheet appears,
+    // holds the focus) and never returns focus afterwards. nil for the system services,
+    // whose pickers/composers are their own UI and anchor to the share anchor as before.
+    var handOffBundleID: String? {
+        switch self {
+        case .airDrop, .mail: return nil
+        case .blip: return "net.blip.macos"
+        case .localSend: return "org.localsend.localsendApp"
+        }
+    }
+
+    // AirDrop and Mail keep today's delegate behaviour (FocusReturn after the share, as for
+    // Quick Look — J03b QC #3); the hand-off services do not: their app takes the focus over.
+    var returnsFocus: Bool { handOffBundleID == nil }
+
+    // The steps share(with:) performs for this target, exactly as the `share-plan` debug
+    // command logs them (J03d): Cloppy activates itself and makes the share anchor key only
+    // for the two extensions (their sheets need an active caller and follow the key window,
+    // J03c), yields activation only to a hand-off service's app, and returns focus only for
+    // the system services.
+    var sharePlan: String {
+        [
+            "activate \(needsCallerActive ? "yes" : "no")",
+            "anchor key \(needsCallerActive ? "yes" : "no")",
+            handOffBundleID.map { "yield to \($0)" } ?? "yield none",
+            "focus return \(returnsFocus ? "yes" : "no")",
+        ].joined(separator: ", ")
+    }
+
+    // `share-plan <i> <service>` names the service by its canonical name.
+    init?(canonicalName: String) {
+        guard let match = ShareTarget.allCases.first(where: { $0.canonicalName == canonicalName })
+        else { return nil }
+        self = match
     }
 
     // Finds this target's service: the named system service for AirDrop/Mail, or — among the

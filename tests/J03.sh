@@ -19,6 +19,10 @@
 # default-app open dry), the Quick Look panel's dry frame — centred on the stack screen
 # like the share anchor (C31) — and snapshot sets for the supervisor in
 # /tmp/cloppy-J03c/snap-final/{rest,hover} (the 4-button row must fit the 196 pt card).
+# J03d: the hand-off plan (C32) — `share-plan <i> <service>` logs the steps a real share
+# would take (activate, anchor key, yield to <bundle id>, focus return) without sharing
+# anything: Blip and LocalSend yield activation to their own app and never return focus;
+# AirDrop and Mail yield nothing and keep today's focus return.
 # Re-runnable: wipes the scratch folders (incl. snap-final) at the start.
 
 set -u
@@ -690,6 +694,38 @@ C28_DIFF=0
 [[ -n $C28_TXT && "$C28X,$C28Y,$C28W,$C28H" != "$AX,$AY,$AW,$AH" ]] && C28_DIFF=1
 check C28-not-the-card $C28_DIFF \
   "anchor frame ${AX:-?},${AY:-?},${AW:-?},${AH:-?} != card frame ${C28X:-?},${C28Y:-?},${C28W:-?},${C28H:-?}"
+
+# C32 (J03d): `share-plan <i> <service>` — the steps a real share would take, logged without
+# performing anything. The two hand-off services (Blip, LocalSend) yield activation to their
+# own app and never pull focus back; AirDrop and Mail yield nothing and keep today's focus
+# return. And nothing may be performed: no "share <service> <path>" line may appear.
+dump_now
+index_of_file "$NAME9"
+"$S/postdebug" "share-plan $INDEX AirDrop"
+"$S/postdebug" "share-plan $INDEX Mail"
+"$S/postdebug" "share-plan $INDEX Blip"
+"$S/postdebug" "share-plan $INDEX LocalSend"
+"$S/postdebug" "share-plan $INDEX Nonsense"
+sleep 0.4
+plan_line() { grep -F "share-plan $1:" "$LOG" | tail -1 }
+P32A=$(plan_line AirDrop)
+P32M=$(plan_line Mail)
+P32B=$(plan_line Blip)
+P32L=$(plan_line LocalSend)
+C32_SYS=0
+[[ $P32A == *"activate no, anchor key no, yield none, focus return yes"* ]] \
+  && [[ $P32M == *"activate no, anchor key no, yield none, focus return yes"* ]] && C32_SYS=1
+check C32-system-services $C32_SYS \
+  "AirDrop: ${P32A#*Z } | Mail: ${P32M#*Z }"
+C32_HAND=0
+[[ $P32B == *"activate yes, anchor key yes, yield to net.blip.macos, focus return no"* ]] \
+  && [[ $P32L == *"activate yes, anchor key yes, yield to org.localsend.localsendApp, focus return no"* ]] && C32_HAND=1
+check C32-hand-off-services $C32_HAND \
+  "Blip: ${P32B#*Z } | LocalSend: ${P32L#*Z }"
+check C32-unknown-service $(( $(count_log "share-plan: unknown service: Nonsense") == 1 )) \
+  "$(grep -F 'share-plan: unknown service: Nonsense' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+C32_PERFORMED=$(grep -cE 'Z share (AirDrop|Mail|Blip|LocalSend) ' "$LOG")
+check C32-nothing-shared $(( C32_PERFORMED == 0 )) "$C32_PERFORMED share perform line(s) in the log (need 0)"
 
 # C29 (J03c bug 2): a triple click opens Preview exactly once — `clicks <i> <n> dry`
 # delivers n down/up pairs with clickCount 1…n through the real mouseUp path

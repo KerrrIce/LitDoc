@@ -21,6 +21,10 @@
 //   share-anchor <i>              log the anchor window a share from card <i> would use —
 //                                 created, centred and ordered in like a real share, then
 //                                 ordered out again; nothing is shared (J03c)
+//   share-plan <i> <service>       log the steps a real share with that service (AirDrop,
+//                                 Mail, Blip, LocalSend) would take — activate, anchor key,
+//                                 yield to <bundle id>, focus return — without sharing
+//                                 anything (J03d)
 //   clicks <i> <n> [dry]          deliver n mouse down/up pairs with clickCount 1…n through
 //                                 the real mouseUp path, without moving the pointer; `dry`
 //                                 makes the double-click's Preview open log-only (J03c).
