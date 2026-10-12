@@ -147,7 +147,8 @@ card instead of failing silently.
   services / share extensions; one that isn't available is left out). It shares the card's file. The card
   doesn't auto-hide while the menu is open, a share is in progress, or Quick Look shows its file. Every share
   UI appears **centred on the screen the card stack is on**, fully visible (never anchored on the corner card,
-  never on another display).
+  never on another display). The same holds for the Quick Look panel: every window Cloppy itself shows opens on
+  the display of the card the user clicked (Preview's and Finder's windows are placed by those apps).
 - Auto-hide after 8 s; hovering pauses it.
 - Debug flag `--show-in-screenshots` (launch argument) turns off the screenshot hiding for cards and the
   drop zone, so the supervisor can capture them for QC. Off in the installed LaunchAgent.
