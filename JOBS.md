@@ -9,7 +9,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J01 skeleton | `job/01-skeleton` | 7da7e797 | 2026-10-12 | merged | pass, 2 rounds (log not O_APPEND) |
 | J02 PNG optimiser + watcher | `job/02-png` | 011ba217 | 2026-10-12 | merged | pass, 2 rounds (8 robustness fixes) |
 | J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | merged | pass, 2 rounds (card memory leak) |
-| J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | running (round 4) | user requests after Phase 2 |
+| J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | merged | pass, 4 rounds — user hand check pending |
 
 <!-- Entry template, add below for each job:
 
@@ -123,4 +123,9 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   the pointer to the other display: layoutStack() re-reads the pointer's screen on every re-layout, so in real use
   the stack hops screens whenever a card auto-hides. → round 4: choose the stack's screen only when a new card
   arrives; keep it for removals/swipes/refits; fall back if that screen disconnects.
+- J03b round 4 (sticky stack screen, by display ID; re-anchor on disconnect): worker 91/91; supervisor 91/91
+  (C25 frames stable, C27 0.2123 vs 0.4310, C16 35.5 MB / growth 1.0 MB, J02 54/54). Side effects none.
+- Merged: `60d9633` on 2026-10-12. Still to be checked by the user by hand: real hover on light pictures, drag right
+  (close) vs. drag out (file), Space Quick Look + focus return, double-click Preview, each share target (AirDrop,
+  Mail, Blip, LocalSend), a physical ⌘C, two-screen behaviour.
 
