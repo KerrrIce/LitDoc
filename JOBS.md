@@ -9,7 +9,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J01 skeleton | `job/01-skeleton` | 7da7e797 | 2026-10-12 | merged | pass, 2 rounds (log not O_APPEND) |
 | J02 PNG optimiser + watcher | `job/02-png` | 011ba217 | 2026-10-12 | merged | pass, 2 rounds (8 robustness fixes) |
 | J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | merged | pass, 2 rounds (card memory leak) |
-| J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | running (round 2) | user requests after Phase 2 |
+| J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | running (round 3) | user requests after Phase 2 |
 
 <!-- Entry template, add below for each job:
 
@@ -109,4 +109,13 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   services for a PNG: AirDrop, Mail, Messages, Notes, Blip, LocalSend (ids `com.apple.share.AirDrop.send`,
   `com.apple.share.Mail.compose`, `net.blip.macos.share`, `org.localsend.localsendApp.ShareExtension`). Not
   merged yet: round 2 (the Clop-like redesign) sent to the same agent; full QC after round 2.
+- J03b round 2 (Clop-like redesign): worker 90/90 (6 earlier runs disturbed by the user's live clipboard/mouse use);
+  supervisor re-run 90/90 (C16 36.4 MB with 5 cards, growth 0.7 MB over 20 results). Snapshot review
+  (`/tmp/cloppy-qc/J03b-sheet.png`): layout right, but the hover veil is only an NSVisualEffectView (not drawn by
+  cacheDisplay → no dimming in snapshots; white icons on light pictures barely legible) and the rest gradient is
+  weak. Quick Look / Blip / LocalSend activate Cloppy and never return focus. → round 3: black tint under the
+  material, stronger bottom gradient, return focus to the previous app; new C27 (hover darker than rest).
+- Side-effect check 2026-10-12 15:20: 8 new screenshots in ~/Documents/ScreenShots — the user's own (none has
+  Cloppy's tag; some carry Clop's tag, large ones without it = Clop's 5-file limit). Clop self-updated 3.5.0 →
+  3.5.1 (AGENTS.md updated). Baselines refreshed; side-effects.sh ignores Clop's launch counters.
 
