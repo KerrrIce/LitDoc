@@ -11,6 +11,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | merged | pass, 2 rounds (card memory leak) |
 | J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | merged | pass, 4 rounds — user hand check pending |
 | J03c share/QL placement, triple-click, Open button | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
+| J03d hand-off, tiny anchor, drag fix, immediate cards | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | running (round 2) | user bug reports + request |
 
 <!-- Entry template, add below for each job:
 
@@ -156,4 +157,33 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   the user copying / Clop; tests write only to the test pasteboard). Side effects none from Cloppy (new
   screenshots untagged; Blip received a phone JPEG; Clop settings window moved) — baselines refreshed.
 - Merged: `e02d501` on 2026-10-12.
+
+## User hand check of J03c (2026-10-12)
+- ⌘⇧3 gave 3 files (one per display: 3420×2224 built-in, 2880×5120 portrait, 5120×2880 5K) — macOS behaviour, not
+  Cloppy. User: **leave as is** (PLAN.md §2).
+- Mail: works. AirDrop: centred on the right display but with a big "shadow area" underneath → investigating
+  (screenshot / window list requested from the user).
+- Blip: "Loading items…" sheet centred on the right display, then Blip's own window on the built-in display; log
+  `share Blip failed: The operation was cancelled.` ~1 s later. LocalSend: "refuses to open"; log `shared` in the
+  same second, then `focus returned to <previous app>`. LocalSend's extension has no UI (principal class
+  ShareController) → hands off to the LocalSend app; Cloppy doesn't yield activation and then re-activates the
+  previous app. → J03d: yield activation to `net.blip.macos` / `org.localsend.localsendApp`, no focus return for
+  those two. Placing Blip's/LocalSend's own windows is up to those apps (no Accessibility API).
+- AirDrop "shadow area" (user screenshot): grey translucent rectangle 960×722 px = 480×361 pt = the ShareAnchor's
+  frame, picker centred on it, visible in a normal screenshot → the system dims the share's source window. → tiny
+  (2×2 pt) centred anchor (queued as J03d round 2). User: Blip/LocalSend windows — let the apps decide (drop the
+  anchor-key trick). User also asked for cards to appear immediately with a filling progress ring (PLAN.md §5.4,
+  `df3b310`) → J03d round 2. Timing on copies: 3420×2224 10.8 MB → pngquant 0.94 s + oxipng 1.04 s; 3138×662 →
+  0.19 s + 0.26 s.
+- User: drag right to close "does not work at all, gets stuck at the edge". Cause: mouseDragged uses
+  locationInWindow while the window moves with the pointer → dx never accumulates. C25 used the `swipe` debug path,
+  which bypasses the event handler — the test didn't cover the real path. → J03d round 2 item C: screen
+  coordinates + C37 through synthetic in-process NSEvents against the moving panel (must fail on the old code).
+- Lesson: debug commands that skip the real event path can hide event-handling bugs; require at least one check per
+  gesture that goes through sendEvent with realistic coordinates.
+- J03d round 1: yield activation to Blip/LocalSend, no focus return for them, `share-plan` debug command (C32);
+  worker 104/104. **Process issue**: tests/J02.sh:93 and tests/J03.sh:158 run `pkill -x Cloppy` → killed the
+  user's running demo during their hand check (and would kill the installed app after J08). → round 2 item D:
+  tests kill only the PIDs they started. Round 2 also: tiny anchor (A), no anchor-key for Blip/LocalSend (B),
+  drag-right fix + real-event test C37 (C), cards appear immediately with progress ring (1–5, C33–C36).
 
