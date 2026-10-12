@@ -169,4 +169,10 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   ShareController) → hands off to the LocalSend app; Cloppy doesn't yield activation and then re-activates the
   previous app. → J03d: yield activation to `net.blip.macos` / `org.localsend.localsendApp`, no focus return for
   those two. Placing Blip's/LocalSend's own windows is up to those apps (no Accessibility API).
+- AirDrop "shadow area" (user screenshot): grey translucent rectangle 960×722 px = 480×361 pt = the ShareAnchor's
+  frame, picker centred on it, visible in a normal screenshot → the system dims the share's source window. → tiny
+  (2×2 pt) centred anchor (queued as J03d round 2). User: Blip/LocalSend windows — let the apps decide (drop the
+  anchor-key trick). User also asked for cards to appear immediately with a filling progress ring (PLAN.md §5.4,
+  `df3b310`) → J03d round 2. Timing on copies: 3420×2224 10.8 MB → pngquant 0.94 s + oxipng 1.04 s; 3138×662 →
+  0.19 s + 0.26 s.
 

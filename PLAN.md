@@ -150,8 +150,10 @@ card instead of failing silently.
   UI appears **centred on the screen the card stack is on**, fully visible (never anchored on the corner card,
   never on another display). The same holds for the Quick Look panel: every window Cloppy itself shows opens on
   the display of the card the user clicked (Preview's and Finder's windows are placed by those apps).
-  Blip's and LocalSend's share extensions only hand the file to their own app, whose window that app places;
-  Cloppy must let that app come to the front (cooperative activation) and must not pull focus back afterwards.
+  Blip's and LocalSend's share extensions only hand the file to their own app, whose window **that app places
+  (user: let the app decide, 2026-10-12)**; Cloppy must let that app come to the front (cooperative activation)
+  and must not pull focus back afterwards. The share anchor is a tiny point at the screen's centre: macOS dims the
+  share's source window while a picker is up, and a full-size anchor showed up as a grey rectangle behind AirDrop.
 - **Card appears immediately** (user, 2026-10-12): as soon as a new screenshot is accepted (the first event for
   it, before waiting for the size to settle), its card appears with the picture and a **progress ring that fills
   up** while Cloppy waits for the file and runs pngquant/oxipng ("Optimising…"). The tools report no progress,
