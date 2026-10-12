@@ -11,6 +11,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | merged | pass, 2 rounds (card memory leak) |
 | J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | merged | pass, 4 rounds — user hand check pending |
 | J03c share/QL placement, triple-click, Open button | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
+| J03d Blip/LocalSend hand-off | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | running | user bug report |
 
 <!-- Entry template, add below for each job:
 
@@ -156,4 +157,16 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   the user copying / Clop; tests write only to the test pasteboard). Side effects none from Cloppy (new
   screenshots untagged; Blip received a phone JPEG; Clop settings window moved) — baselines refreshed.
 - Merged: `e02d501` on 2026-10-12.
+
+## User hand check of J03c (2026-10-12)
+- ⌘⇧3 gave 3 files (one per display: 3420×2224 built-in, 2880×5120 portrait, 5120×2880 5K) — macOS behaviour, not
+  Cloppy. User: **leave as is** (PLAN.md §2).
+- Mail: works. AirDrop: centred on the right display but with a big "shadow area" underneath → investigating
+  (screenshot / window list requested from the user).
+- Blip: "Loading items…" sheet centred on the right display, then Blip's own window on the built-in display; log
+  `share Blip failed: The operation was cancelled.` ~1 s later. LocalSend: "refuses to open"; log `shared` in the
+  same second, then `focus returned to <previous app>`. LocalSend's extension has no UI (principal class
+  ShareController) → hands off to the LocalSend app; Cloppy doesn't yield activation and then re-activates the
+  previous app. → J03d: yield activation to `net.blip.macos` / `org.localsend.localsendApp`, no focus return for
+  those two. Placing Blip's/LocalSend's own windows is up to those apps (no Accessibility API).
 
