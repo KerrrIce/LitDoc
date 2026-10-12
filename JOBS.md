@@ -11,7 +11,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03 result cards | `job/03-cards` | 87ea65dd | 2026-10-12 | merged | pass, 2 rounds (card memory leak) |
 | J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | merged | pass, 4 rounds — user hand check pending |
 | J03c share/QL placement, triple-click, Open button | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
-| J03d Blip/LocalSend hand-off | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | running | user bug report |
+| J03d hand-off, tiny anchor, drag fix, immediate cards | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | running (round 2) | user bug reports + request |
 
 <!-- Entry template, add below for each job:
 
@@ -181,4 +181,9 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   coordinates + C37 through synthetic in-process NSEvents against the moving panel (must fail on the old code).
 - Lesson: debug commands that skip the real event path can hide event-handling bugs; require at least one check per
   gesture that goes through sendEvent with realistic coordinates.
+- J03d round 1: yield activation to Blip/LocalSend, no focus return for them, `share-plan` debug command (C32);
+  worker 104/104. **Process issue**: tests/J02.sh:93 and tests/J03.sh:158 run `pkill -x Cloppy` → killed the
+  user's running demo during their hand check (and would kill the installed app after J08). → round 2 item D:
+  tests kill only the PIDs they started. Round 2 also: tiny anchor (A), no anchor-key for Blip/LocalSend (B),
+  drag-right fix + real-event test C37 (C), cards appear immediately with progress ring (1–5, C33–C36).
 
