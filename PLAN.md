@@ -33,7 +33,7 @@ optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboa
 | Folder watch | `~/Documents/ScreenShots`, replace original in place, put the result on the clipboard. |
 | Clipboard | Copied PNGs are optimised and the clipboard is **replaced** with the optimised version. **Latest only** — no accumulation (Clop's `copyConsecutiveClipboardImages` is not carried over). |
 | Result card | Floating card, **bottom-right**, auto-hides after **8 s**, stays while hovered. |
-| Card actions | (2026-10-12) **Share** menu with AirDrop, Mail, Blip, LocalSend; **click + ⌘C** copies the card's file instead of a Copy button; "Already optimal" keeps a greyed-out Restore; error cards keep the technical message. |
+| Card actions | (2026-10-12) **Clop-like** card: picture as background, buttons float on it on hover; click = show the clean picture + select; Space = Quick Look; ⌘C = copy (no Copy button); double-click = open in Preview; drag right = close (no Close button); **Share** menu with AirDrop, Mail, Blip, LocalSend; "Already optimal" keeps a greyed-out Restore; error cards keep the technical message. |
 | Drop zone | Appears while a **PNG or PDF** file is being dragged, showing "Drag to optimize". |
 | Dropped PNG | Optimised **copy** in **`/Users/lez/Documents/OptimizedPics`**; original untouched; result on the clipboard; name clash → `<name> 2.png`. |
 | OptimizedPics cleanup | **Yes**: the login cleanup trashes files there older than 30 days, same rule as ScreenShots (§8). |
@@ -117,20 +117,33 @@ card instead of failing silently.
 
 - Non-activating panel, bottom-right, stacked (newest at the bottom, max 5), hidden from screenshots
   (`sharingType = .none`, matches Clop's `allowClopToAppearInScreenshots = false`), all Spaces.
-- Thumbnail (draggable out to other apps; PDF: first page), file name, "1.22 MB → 410 KB (−66 %)".
-- Actions (changed 2026-10-12 after the user tried the Phase 2 cards):
+- **Clop-like layout** (user, 2026-10-12; Clop's own card is 196×148 pt — `Clop/FloatingResult.swift`
+  `thumbnailView`): fixed-size card, the **picture is the background** (scaled to fill, rounded corners, thin
+  light border, shadow). At rest: a dark gradient at the bottom with the size line ("1.22 MB → 410 KB (−66 %)").
+  On hover: the picture dims/blurs and the **buttons float on it** (icon buttons with tooltips) plus the file
+  name; geometry never changes. PDF cards use the first page as the picture.
+- **Mouse and keyboard**:
+  - **click** on a non-button area → hides the floating buttons/dimming so the whole picture is visible (until the
+    pointer leaves and comes back) **and selects** the card (highlight border; keyboard focus without
+    activating Cloppy);
+  - selected card + **Space** → Quick Look of the file (Space or Esc closes it);
+  - selected card + **⌘C** → copies the card's file (PNG: the same pasteboard item as automatic copies; PDF: file
+    URL + PDF data); the card briefly says "Copied". There is no Copy button;
+  - **double-click** → opens the file in **Preview**;
+  - **drag the card to the right** (toward the screen's right edge) → it follows the pointer and, released far
+    enough right, slides off and closes; otherwise it springs back. There is no Close button. A drag that starts in
+    any other direction drags the file out to other apps (Finder, Mail, …) as before.
+- Buttons (changed 2026-10-12 after the user tried the Phase 2 cards):
   - folder PNG: **Restore original** (writes the backup back in place and copies it; greyed out when there is
-    nothing to restore, e.g. "Already optimal"), Show in Finder, Share, Close;
-  - clipboard PNG: **Restore original** (puts the original back on the clipboard), Show in Finder, Share, Close;
-  - dropped PNG: Show in Finder, Share, Close (the original was never changed);
-  - PDF: Open, Show in Finder, Share, Close; warning/error text when relevant;
-  - error: Close only; the card shows the technical error message (kept as is).
+    nothing to restore, e.g. "Already optimal"), Show in Finder, Share;
+  - clipboard PNG: **Restore original** (puts the original back on the clipboard), Show in Finder, Share;
+  - dropped PNG: Show in Finder, Share (the original was never changed);
+  - PDF: Open, Show in Finder, Share; warning/error text when relevant;
+  - error: no buttons; the card shows the technical error message (kept as is) and closes by dragging right or
+    auto-hide.
 - **Share** opens a menu with exactly **AirDrop, Mail, Blip, LocalSend**, in that order (the system share
   services / share extensions; one that isn't available is left out). It shares the card's file. The card
-  doesn't auto-hide while the menu is open or a share is in progress.
-- **Copy = click the card, then ⌘C** (no Copy button): clicking a card selects it (highlighted; it takes
-  keyboard focus without activating Cloppy, so the other app stays in front); ⌘C copies the card's file —
-  PNG: the same pasteboard item as the automatic copies; PDF: file URL + PDF data. The card briefly says "Copied".
+  doesn't auto-hide while the menu is open, a share is in progress, or Quick Look shows its file.
 - Auto-hide after 8 s; hovering pauses it.
 - Debug flag `--show-in-screenshots` (launch argument) turns off the screenshot hiding for cards and the
   drop zone, so the supervisor can capture them for QC. Off in the installed LaunchAgent.
