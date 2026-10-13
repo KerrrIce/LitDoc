@@ -277,4 +277,12 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Brief adds: pause semantics (files added during a pause stay untouched), single-instance lock per cache dir (exit 75),
   install.sh test overrides (`--label/--prefix/--watch/--`, plist under /tmp, `launchctl bootstrap` of the test label
   only), `--print` for the real defaults, tests J07 (M1–M4, L1, I1–I3).
+- J07 round 1: worker 53/53 (incl. J02 75/75, J03 120/120); nothing installed for real. Review: install.sh
+  `--uninstall` did `rm -rf "$PREFIX"` (a wrong --prefix could delete far more) → round 2: remove only installed files,
+  rmdir if empty, refuse /, $HOME, ~/Library, ~/Documents, non-com.lez.cloppy labels, test I4 with a fake HOME.
+  README cut-over listed drop-zone/clipboard switches → round 2: screenshots-first cut-over = only detach the
+  ScreenShots automation.
+- 2026-10-13: **Clop is not running** (`ClopCLI settings get` → "Clop is not running"); its ScreenShots automation
+  (`optimise -> copyToClipboard(format: imageData)`) is still attached, so the user's screenshots are currently not
+  optimised by anyone, and Clop would optimise originals in place again when restarted → J08 must detach it.
 
