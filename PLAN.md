@@ -149,8 +149,10 @@ card instead of failing silently.
   UI appears **centred on the screen the card stack is on**, fully visible (never anchored on the corner card,
   never on another display). Every window Cloppy itself shows opens on the display of the card the user clicked
   (Preview's and Finder's windows are placed by those apps).
-  Blip's and LocalSend's share extensions only hand the file to their own app, whose window **that app places
-  (user: let the app decide, 2026-10-12)**; Cloppy must let that app come to the front (cooperative activation)
+  **LocalSend** (2026-10-13): its share extension never delivers the file on this Mac (Cloppy yields and even
+  activates the app; nothing happens), but `open -a LocalSend <file>` works instantly (the app declares it opens
+  any file) → the menu item hands the file to LocalSend.app directly (NSWorkspace open with that app), no share
+  extension. Blip's and LocalSend's own windows: **that app places them (user: let the app decide, 2026-10-12)**; Cloppy must let that app come to the front (cooperative activation)
   and must not pull focus back afterwards. The share anchor is a tiny point at the screen's centre: macOS dims the
   share's source window while a picker is up, and a full-size anchor showed up as a grey rectangle behind AirDrop.
 - **Card appears immediately** (user, 2026-10-12): as soon as a new screenshot is accepted (the first event for

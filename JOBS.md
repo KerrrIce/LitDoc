@@ -235,4 +235,10 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   supervisor 116/116 (C40 click/real-click open, running/error click nothing; C38 ⓧ; C39 hand-off; C16 43.8 MB /
   +2.5 MB; J02 54/54). Snapshot `/tmp/cloppy-qc/J03e-hover2.png`: ⓧ + 3 centred buttons. Side effects none.
 - Merged: `e8fd397` on 2026-10-13.
+- LocalSend after J03e: log shows `yielded to …`, `shared`, `handed off to …`, `activated org.localsend.localsendApp`,
+  yet nothing appears → LocalSend's share extension doesn't deliver on this Mac. LocalSend.app declares document
+  types `public.data`/`public.content` (extensions `*`); user ran `open -a LocalSend <png>` → "opened LocalSend
+  instantly" → LocalSend item will open the file with LocalSend.app instead of the extension (queued after J02b).
+- Blip's "Loading items…" box = macOS's share-extension host sheet (not Blip's app, not Cloppy). Blip also declares
+  a Service "Blip…" (NSSendTypes public.content/url) → asked the user to try Finder → Services → Blip… .
 
