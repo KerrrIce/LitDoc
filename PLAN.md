@@ -91,6 +91,15 @@ card instead of failing silently.
    `com.lez.cloppy.optimised` (mirrors Clop's `copyImageFilePath = true`).
 6. Show a card.
 
+**Safety rules** (2026-10-13, from the independent audit `notes/audit-2026-10-13-gpt-6-sol.md`; user approved
+the fix job): the source must be a regular file — a symlink (or anything else) is refused with an error and
+nothing is written; the work file is always a new regular file that Cloppy creates from the source's bytes, so
+no tool can ever reach the original. Every tool run has a time limit (default 120 s); a tool that exceeds it is
+terminated, the file fails with an error card, and the queue carries on. The size limit (50 MB) is checked
+again just before optimising. A copy in OptimizedPics is published only complete and already tagged, and
+**never replaces an existing file** — the free name is claimed atomically, also against another process
+writing the same name at the same moment; when anything fails, nothing is left in OptimizedPics.
+
 ### 5.2 Where the result goes, per source
 
 - **Watched folder** (changed 2026-10-13, user: "the optimized pictures should appear in OptimizedPics") —
@@ -198,6 +207,7 @@ card instead of failing silently.
 | Source | `~/Customization/cloppy` — `Sources/*.swift`, `build.sh`, `install.sh`, README, PLAN, notes |
 | App | `~/Library/Application Support/Cloppy/Cloppy.app` (same convention as the sibling projects) |
 | LaunchAgent | `~/Library/LaunchAgents/com.lez.cloppy.plist`, `RunAtLoad`, `KeepAlive {SuccessfulExit: false}` so "Quit" stays quit but crashes restart |
+| Installer safety | (2026-10-13, audit A03/A10) test overrides `--label` and `--prefix` only together (a test install never shares the real app, plist, cache or log); every value XML-escaped; the new plist is written and validated before the old job is booted out |
 | Watched folder | `~/Documents/ScreenShots` |
 | Dropped-PNG output | `~/Documents/OptimizedPics` |
 | Caches | `~/Library/Caches/Cloppy/{backups,clipboard,work}` |
@@ -291,6 +301,7 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J07 | 5 | `MenuBar` + `install.sh` (`--uninstall`) + LaunchAgent plist + README | install/uninstall into a **test** label and scratch folder first (plist and app under /tmp; `launchctl bootstrap` of the test label only) | — (user chose "install screenshots first", 2026-10-13) |
 | J08 | 5 | Live install (§6 paths) + Clop cut-over (§7) | §7 verification steps | **user OK first** |
 | J09 | 5 | `~/Customization/screenshot-cleanup` changes (§8), in that repo | cleanup tests | **done early 2026-10-13 (user OK); installed** |
+| J10 | 5 | Audit fixes (AUDIT-1: A01–A06, A09, A10; §5.1 Safety rules, §6 installer row) before J05 | failing-first tests per finding; J02/J03/J07 all pass | reinstalling the live app: **user OK first** |
 
 Jobs may be split further if a worker struggles; record that in `JOBS.md`. Pushing / creating the GitHub
 repo only when the user asks.
