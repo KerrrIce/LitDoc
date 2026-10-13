@@ -15,6 +15,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03e close button + share-target fix + click opens | `job/03e-close-localsend` | 0159fe56 | 2026-10-13 | merged | pass, 2 rounds — user hand check pending |
 | J02b screenshots → copy in OptimizedPics (+ LocalSend Open With) | `job/02b-copy-mode` | a6cc0015 | 2026-10-13 | merged | pass, 2 rounds — user hand check pending |
 | J04 clipboard watcher | `job/04-clipboard` | 8823c9fd | 2026-10-13 | **deferred, stopped** | user: screenshots only for now |
+| J07 menu bar + install.sh + README | `job/07-menubar-install` | eb638cd5 | 2026-10-13 | running | user: install screenshots first |
 | J09 cleanup: OptimizedPics + Cloppy caches | `job/09-optimizedpics` (screenshot-cleanup repo) | 6174a8a8 | 2026-10-13 | merged + installed | pass, 2 rounds (README claim) |
 
 <!-- Entry template, add below for each job:
@@ -269,4 +270,11 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   while still reading the code (no commits, no changes, no test processes); worktree, branch and Paseo project
   removed. PLAN.md: clipboard deferred (§1, §2, §5.2, §10); new open question §3 for the cut-over: keep Clop's
   clipboard optimiser on or switch it off?
+
+## J07 — menu bar, installer, README (started 2026-10-13)
+- User chose "install screenshots first": J07 now, then J08 (real install + Clop cut-over for ScreenShots only —
+  needs the user's OK; Clop's drop zone stays on until Cloppy has one; Clop's clipboard optimiser = open question §3).
+- Brief adds: pause semantics (files added during a pause stay untouched), single-instance lock per cache dir (exit 75),
+  install.sh test overrides (`--label/--prefix/--watch/--`, plist under /tmp, `launchctl bootstrap` of the test label
+  only), `--print` for the real defaults, tests J07 (M1–M4, L1, I1–I3).
 
