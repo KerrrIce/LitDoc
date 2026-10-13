@@ -410,15 +410,21 @@ final class PNGOptimizer {
 
     // Startup (audit A02): remove temp files an interrupted run left in the optimized dir —
     // a crash between creating the hidden temp and publishing it would otherwise litter the
-    // folder forever. Only regular files matching exactly ".cloppy-*.tmp" go, one line each;
-    // everything else in the folder stays as it is.
+    // folder forever. ONLY temps whose modification time is more than ten minutes old: a
+    // fresh one belongs to a run in progress — this instance's or another process's — and
+    // must never be swept out from under it (J10 round 2). Only regular files matching
+    // exactly ".cloppy-*.tmp" go, one line each; everything else stays as it is.
+    static let staleTempAge: TimeInterval = 10 * 60
+
     static func removeStaleTempCopies(in dir: String) {
         let fm = FileManager.default
         guard let names = try? fm.contentsOfDirectory(atPath: dir) else { return }   // no dir: nothing to do
         for name in names.sorted() where name.hasPrefix(".cloppy-") && name.hasSuffix(".tmp") {
             let path = (dir as NSString).appendingPathComponent(name)
             guard let attributes = try? fm.attributesOfItem(atPath: path),
-                  attributes[.type] as? FileAttributeType == .typeRegular else { continue }
+                  attributes[.type] as? FileAttributeType == .typeRegular,
+                  let modified = attributes[.modificationDate] as? Date,
+                  Date().timeIntervalSince(modified) > PNGOptimizer.staleTempAge else { continue }
             do {
                 try fm.removeItem(atPath: path)
                 Log.write("removed leftover temp \(path)")
