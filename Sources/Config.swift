@@ -9,7 +9,8 @@ struct Config {
 
     let watch: String?           // nil = no folder watching (FolderWatcher arrives with job J02)
     let optimizedDir: String     // never created at startup, only when first needed (job J05)
-    let cacheDir: String         // backups/ clipboard/ work/ are created at startup
+    let cacheDir: String         // clipboard/ work/ are created at startup (backups/ went with the
+                                // in-place writes, J02b: the original itself is the backup now)
     let logFile: String
     let showInScreenshots: Bool  // debug flag: let cards appear in screenshots (job J03)
     let toolsDir: String          // pngquant/oxipng live here; absolute paths only (PLAN.md §4)
@@ -28,9 +29,10 @@ struct Config {
         "              [--show-in-screenshots] [--debug-no-fsevents] [--print-config] [--help]",
         "",
         "  --watch <folder>            folder to watch for new PNGs (default: none)",
-        "  --optimized-dir <folder>    where dropped PNGs are saved",
-        "                              (default: ~/Documents/OptimizedPics)",
-        "  --cache-dir <folder>        cache root with backups/, clipboard/ and work/ inside",
+        "  --optimized-dir <folder>    where the optimised copies are written (watched-folder",
+        "                              screenshots and dropped PNGs); must NOT be the --watch",
+        "                              folder (default: ~/Documents/OptimizedPics)",
+        "  --cache-dir <folder>        cache root with clipboard/ and work/ inside",
         "                              (default: ~/Library/Caches/Cloppy)",
         "  --log <file>                log file (default: ~/Library/Logs/cloppy.log)",
         "  --tools-dir <folder>        directory holding pngquant and oxipng",
@@ -141,6 +143,12 @@ struct Config {
             debugDryOpen: debugDryOpen,
             optimiseCopy: optimiseCopy
         )
+        // J02b: the optimized dir must never be the watched folder — Cloppy would watch (and
+        // re-process) its own tagged copies, and a screenshot would collide with itself.
+        // Both sides resolved like FSEvents sees them (realpath, /tmp → /private/tmp).
+        if let watch, watch == resolving(config.optimizedDir) {
+            usageError("--watch and --optimized-dir must not be the same folder: \(watch)")
+        }
         if printConfig {  // resolved settings only: nothing is created, nothing is logged
             print("watch: \(watch ?? "none")")
             print("optimizedDir: \(config.optimizedDir)")
@@ -164,7 +172,7 @@ struct Config {
     // log's parent folder. The optimized dir is deliberately NOT created here.
     func prepareFilesystem() {
         let fm = FileManager.default
-        for sub in ["backups", "clipboard", "work"] {
+        for sub in ["clipboard", "work"] {
             let dir = (cacheDir as NSString).appendingPathComponent(sub)
             do { try fm.createDirectory(atPath: dir, withIntermediateDirectories: true) }
             catch { creationError(dir) }
@@ -193,6 +201,26 @@ struct Config {
             exit(66)
         }
         return String(cString: resolved)
+    }
+
+    // realpath, tolerating a tail that does not exist yet (the optimized dir is created only
+    // when first needed): resolve the deepest existing ancestor, then re-attach the rest —
+    // so "/tmp/x/opt" and "/private/tmp/x/opt" compare equal in the same-folder guard.
+    private static func resolving(_ path: String) -> String {
+        var partial = path
+        var tail: [String] = []
+        while true {
+            if let resolved = realpath(partial, nil) {
+                let base = String(cString: resolved)
+                free(resolved)
+                return tail.reversed().reduce(base) { $0 + "/" + $1 }
+            }
+            let partialNSString = partial as NSString
+            let parent = partialNSString.deletingLastPathComponent
+            guard parent != partial else { return path }   // "/" itself failed: give up quietly
+            tail.append(partialNSString.lastPathComponent)
+            partial = parent
+        }
     }
 
     private static func usageError(_ problem: String) -> Never {

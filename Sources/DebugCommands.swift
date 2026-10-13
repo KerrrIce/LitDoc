@@ -33,14 +33,20 @@
 //                                 created, centred and ordered in like a real share, then
 //                                 ordered out again; nothing is shared (J03c)
 //   share-plan <i> <service>       log the steps a real share with that service (AirDrop,
-//                                 Mail, Blip, LocalSend) would take — activate, anchor key,
-//                                 yield to <bundle id>, focus return — without sharing
-//                                 anything (J03d)
+//                                 Mail, Blip) would take — activate, anchor key, yield to
+//                                 <bundle id> — or, for LocalSend, its open-with-app plan,
+//                                 without sharing anything (J03d; LocalSend J02b round 2)
 //   share-finish <i> <svc> [ok|cancel]   run share(with:)'s bookkeeping for that service
 //                                 WITHOUT performing (no UI, no activation), then the card's
 //                                 own delegate callback with a FRESH service instance —
 //                                 proves finishShare resolves the ShareTarget it remembered
-//                                 even when the delegate's object differs (J03e)
+//                                 even when the delegate's object differs (J03e). LocalSend
+//                                 refuses: it shares nothing any more (J02b round 2)
+//   share-pick <i> <service>       exactly the Share-menu item's action for LocalSend — the
+//                                 open-with-app path; LocalSend only (the other services
+//                                 would show real share UI) and only with --debug-dry-open,
+//                                 where it logs "share LocalSend: would open …" instead of
+//                                 opening the app (J02b round 2)
 // Removed in J03e round 2 with the interactions they drove: select, keys (⌘C/Space/Quick
 // Look), doubleclick and clicks (Preview), `action open/copy`.
 // There is deliberately no `action <i> share …`: tests must never actually share anything;

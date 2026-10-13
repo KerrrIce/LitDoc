@@ -27,6 +27,10 @@
 // their own app, so Cloppy yields activation to that app (before performing and again when
 // the extension finishes) and activates the app explicitly if it never came forward;
 // AirDrop/Mail keep today's behaviour (see ShareTarget.handOffBundleID).
+// J02b round 2 (2026-10-13): LocalSend's share extension never delivers the file on this
+// Mac, so its Share-menu item is no share any more — the card's file is opened WITH
+// LocalSend.app (`openWithLocalSend`; log "share LocalSend: opened with …"), with the same
+// cooperative yield first. Blip keeps its extension and hand-off exactly as before.
 // J03d round 2: the card appears the moment the watcher ACCEPTS a file (before the stability
 // wait) with a progress ring that estimates the pipeline's stages from the image's pixel
 // count; the result (or error) replaces the ring on the same card, and only then does the
@@ -39,6 +43,10 @@
 // object's title/identifier is only a fallback. `share-finish <i> <service> [ok|cancel]`
 // drives the real delegate path with a freshly created service instance, without performing
 // anything.
+// J02b (2026-10-13): folder cards are about the COPY in the optimized dir — picture, Show in
+// Finder, Share, drag-out and the click-open all point at it. "Restore original" changes no
+// file any more: it puts the untouched original from the watched folder on the pasteboard
+// (log "restored <original> to the clipboard") and stays greyed out for "Already optimal".
 
 import AppKit
 import Combine
@@ -50,9 +58,13 @@ import SwiftUI
 struct ResultEvent {
     enum Kind { case folder, error }
     let kind: Kind
-    let path: String        // the file the card is about (picture, drag-out, ⌘C, Show in Finder)
+    let path: String        // the file the card is about (picture, drag-out, Show in Finder,
+                            // click-open, Share) — for folder results the COPY in the optimized dir
     let status: String      // the status line, exactly as the card shows it
-    let backup: String?     // Restore writes these bytes back; nil = nothing to restore
+    let source: String?     // folder results: the untouched ORIGINAL in the watched folder; also
+                            // the key that ties a result to its running card (which shows the original)
+    let original: String?   // "Restore original" puts this file on the pasteboard; nil = nothing
+                            // to restore ("Already optimal" — nothing was changed anywhere)
 
     var fileName: String { (path as NSString).lastPathComponent }
 }
@@ -93,15 +105,17 @@ final class ResultCards {
     }
 
     // PNGOptimizer.onResult delivers here (already on the main thread). The running card for
-    // the same file (J03d r2) becomes the result card — never a second card for one file; a
-    // file whose running card was closed (ⓧ or eviction, J03e) stays cardless.
+    // the same file (J03d r2) becomes the result card — never a second card for one file; the
+    // tie is the ORIGINAL path (the running card shows it, the result names the copy in its
+    // `source`). A file whose running card was closed (ⓧ or eviction, J03e) stays cardless.
     func show(_ event: ResultEvent) {
-        if let running = cards.first(where: { !$0.isDone && $0.event.path == event.path }) {
+        let key = event.source ?? event.path
+        if let running = cards.first(where: { !$0.isDone && $0.event.path == key }) {
             running.finalize(with: event)
             return
         }
-        if closedRunningPaths.contains(event.path) {
-            closedRunningPaths.remove(event.path)   // this result is consumed; a NEW run shows a card
+        if closedRunningPaths.contains(key) {
+            closedRunningPaths.remove(key)   // this result is consumed; a NEW run shows a card
             return
         }
         addCard(event: event, running: false)
@@ -114,7 +128,8 @@ final class ResultCards {
     func showRunning(path: String) {
         closedRunningPaths.remove(path)   // a genuinely new run of this path shows its card again
         guard !cards.contains(where: { !$0.isDone && $0.event.path == path }) else { return }
-        addCard(event: ResultEvent(kind: .folder, path: path, status: "Optimising…", backup: nil),
+        addCard(event: ResultEvent(kind: .folder, path: path, status: "Optimising…",
+                                   source: nil, original: nil),
                 running: true)
     }
 
@@ -272,6 +287,11 @@ final class ResultCards {
         case "share-plan" where parts.count == 3:
             guard let card = card(at: parts[1], command: command) else { break }
             card.logSharePlan(service: parts[2])
+        case "share-pick" where parts.count == 3:
+            // `share-pick <i> <service>` (J02b round 2): the menu item's action — LocalSend
+            // only (dry-open only; see Card.debugSharePick).
+            guard let card = card(at: parts[1], command: command) else { break }
+            card.debugSharePick(service: parts[2])
         case "drag" where parts.count == 4:
             // `drag <i> <dx> <steps>`: a synthetic drag through the real event path (J03d r2)
             guard let card = card(at: parts[1], command: command) else { break }
@@ -399,10 +419,11 @@ final class CardModel: ObservableObject {
     func perform(_ action: Card.CardAction) { card?.perform(action) }
 
     // The optimisation result replaces the running face: status, error/restore state and a
-    // fresh picture of the finished file; the ring completes (J03d r2).
+    // fresh picture of the finished file (for folder results the copy in the optimized dir);
+    // the ring completes (J03d r2).
     fileprivate func apply(_ event: ResultEvent, thumbnail: NSImage?) {
         isError = event.kind == .error
-        restoreDisabled = event.backup == nil
+        restoreDisabled = event.original == nil
         status = event.status
         self.thumbnail = thumbnail
         state = .done
@@ -494,7 +515,7 @@ final class Card: NSObject {
             fileName: event.fileName,
             isError: running ? false : event.kind == .error,
             status: event.status,
-            restoreDisabled: running ? true : event.backup == nil,
+            restoreDisabled: running ? true : event.original == nil,
             thumbnail: Card.fillPicture(path: event.path),
             state: running ? .running : .done
         )
@@ -680,7 +701,7 @@ final class Card: NSObject {
     func finalize(with event: ResultEvent) {
         guard model.isRunning else { return }
         stopProgressClock()
-        self.event = event                // Restore & co. read the real backup from here on
+        self.event = event                // Restore & co. read the real original from here on
         model.apply(event, thumbnail: Card.fillPicture(path: event.path))
         hideScheduleChanged()
     }
@@ -758,29 +779,24 @@ final class Card: NSObject {
         NSWorkspace.shared.open(URL(fileURLWithPath: event.path))
     }
 
-    // "Restore original" (§5.4): the backup's bytes go back into the same inode, the optimised
-    // tag stays so the file is never re-optimised, and the restored file lands on the pasteboard.
+    // "Restore original" (§5.4, J02b): folder cards hold the COPY in the optimized dir, so
+    // restoring changes no file at all — the untouched original from the watched folder is
+    // put on the pasteboard as the usual 4-type item, pointing at the original.
     private func restoreOriginal() {
-        guard !model.restoreDisabled, let backup = event.backup else { return }
-        if let failure = PNGOptimizer.restoreOriginal(path: event.path, backup: backup) {
-            setStatus("Restore failed: \(failure)")
-            Log.write("error \(event.path): restore failed: \(failure)")
+        guard !model.restoreDisabled, let original = event.original else { return }
+        guard let data = FileManager.default.contents(atPath: original) else {
+            setStatus("Restore failed: cannot read \(original)")
+            Log.write("error \(event.path): restore failed: cannot read \(original)")
             return
         }
+        guard PNGOptimizer.Pasteboard.writeItem(path: original, data: data, name: owner.pasteboardName)
+        else {
+            Log.write("error \(original): pasteboard write failed")
+            return
+        }
+        Log.write("restored \(original) to the clipboard")
         setStatus("Restored original")
         model.disableRestore()
-        putFileOnPasteboard()
-    }
-
-    // (Restore's pasteboard half): the card's file as the usual 4-type item.
-    private func putFileOnPasteboard() {
-        guard let data = FileManager.default.contents(atPath: event.path) else {
-            Log.write("error \(event.path): cannot read file for pasteboard")
-            return
-        }
-        if !PNGOptimizer.Pasteboard.writeItem(path: event.path, data: data, name: owner.pasteboardName) {
-            Log.write("error \(event.path): pasteboard write failed")
-        }
     }
 
     // A new status line (the card's geometry is fixed, so this only swaps the text).
@@ -818,21 +834,38 @@ final class Card: NSObject {
 
     // MARK: - share (J03b)
 
-    // Resolves the Share menu (§5.4): exactly AirDrop, Mail, Blip, LocalSend — in this order,
-    // with each service's own title and icon. An unavailable service is left out (logged once).
-    // (J03e: the ShareTarget is no longer associated with the service object — the delegate
-    // is not always handed the same instance, which is what broke the hand-off.)
-    private func availableShareServices() -> [(target: ShareTarget, service: NSSharingService)] {
+    // Resolves the Share menu (§5.4): exactly AirDrop, Mail, Blip, LocalSend — in this
+    // order, with each service's own title and icon. LocalSend is no sharing service any
+    // more (J02b round 2): its extension never delivered the file on this Mac, so the item
+    // opens the card's file WITH LocalSend.app instead — title "LocalSend", LocalSend.app's
+    // own icon, left out when the app is not installed. An unavailable service is left out
+    // (logged once). (J03e: the ShareTarget is no longer associated with the service object —
+    // the delegate is not always handed the same instance, which is what broke the hand-off.)
+    private func availableShareMenuItems() -> [ShareMenuItem] {
         let offered = offeredSharingServices(for: URL(fileURLWithPath: event.path))
-        var resolved: [(target: ShareTarget, service: NSSharingService)] = []
+        var items: [ShareMenuItem] = []
         for target in ShareTarget.allCases {
-            if let service = target.service(offered: offered) {
-                resolved.append((target: target, service: service))
-            } else {
-                ShareTarget.noteMissing(target.canonicalName)
+            switch target {
+            case .airDrop, .mail, .blip:
+                if let service = target.service(offered: offered) {
+                    items.append(ShareMenuItem(target: target, service: service,
+                                               title: service.title, image: service.image,
+                                               appURL: nil))
+                } else {
+                    ShareTarget.noteMissing(target.canonicalName)
+                }
+            case .localSend:
+                if let appURL = target.localSendAppURL {
+                    items.append(ShareMenuItem(target: target, service: nil,
+                                               title: target.canonicalName,
+                                               image: NSWorkspace.shared.icon(forFile: appURL.path),
+                                               appURL: appURL))
+                } else {
+                    ShareTarget.noteMissing(target.canonicalName)
+                }
             }
         }
-        return resolved
+        return items
     }
 
     // The Share button: its menu pops up at the click point. popUp(positioning:at:in:) only
@@ -841,11 +874,11 @@ final class Card: NSObject {
     private func openShareMenu() {
         guard let hosting = panel.contentView else { return }
         let menu = NSMenu()
-        for item in availableShareServices() {
+        for item in availableShareMenuItems() {
             let menuItem = NSMenuItem(
-                title: item.service.title, action: #selector(shareChosen(_:)), keyEquivalent: ""
+                title: item.title, action: #selector(shareChosen(_:)), keyEquivalent: ""
             )
-            menuItem.image = item.service.image
+            menuItem.image = item.image
             menuItem.target = self
             menuItem.representedObject = item.target
             menu.addItem(menuItem)
@@ -861,15 +894,16 @@ final class Card: NSObject {
         share(with: target)
     }
 
-    // Shares the card's file (its file URL) with one service. The invisible share anchor,
-    // centred on the stack screen, is the service's source window (J03c) — never the card's
-    // panel, whose corner position put the AirDrop picker half off-screen; for the two
-    // third-party extensions Cloppy activates itself (their sheets only come forward for an
-    // active caller) and yields activation to their app (J03d). The anchor goes away again
-    // in didShareItems / didFailToShareItems (or on its 10-minute safety timeout).
+    // Shares the card's file (its file URL) with one service — or, for LocalSend, opens it
+    // with LocalSend.app (J02b round 2). The invisible share anchor, centred on the stack
+    // screen, is the service's source window (J03c) — never the card's panel, whose corner
+    // position put the AirDrop picker half off-screen; for the Blip extension Cloppy
+    // activates itself (its sheet only comes forward for an active caller) and yields
+    // activation to the Blip app (J03d). The anchor goes away again in didShareItems /
+    // didFailToShareItems (or on its 10-minute safety timeout).
     // J03e: the active share's ShareTarget is remembered ON THE CARD right before perform —
     // the delegate's service object is not always the instance associated here, so
-    // finishShare reads this first (that is the LocalSend/Blip hand-off fix).
+    // finishShare reads this first (that is the Blip hand-off fix).
     func share(with target: ShareTarget) {
         share(with: target, simulatedFinish: false)
     }
@@ -878,17 +912,22 @@ final class Card: NSObject {
     // the bookkeeping only — delegate, hide pause, anchor, remembering the target, the share
     // log line — WITHOUT performing anything and without touching the live session (no
     // activate, no yield); the delegate callback is then invoked with a FRESH service
-    // instance (see debugShareFinish below).
+    // instance (see debugShareFinish below). LocalSend never takes this path (J02b round 2).
     private func share(with target: ShareTarget, simulatedFinish: Bool) {
-        guard let service = availableShareServices().first(where: { $0.target == target })?.service
-        else { return }
+        guard let item = availableShareMenuItems().first(where: { $0.target == target }) else { return }
+        simulatedShareFinish = simulatedFinish   // this call's mode, before any dispatch
+        if target == .localSend {
+            guard let appURL = item.appURL else { return }
+            openWithLocalSend(appURL: appURL, dry: dryOpen)
+            return
+        }
+        guard let service = item.service else { return }
         service.delegate = self
         setSharePaused(true)                       // until didShareItems / didFailToShareItems
         owner.shareAnchor.begin(visibleFrame: owner.stackVisibleFrame())   // ordered in, centred
         if simulatedFinish {
-            simulatedShareFinish = true            // finishShare must never activate anything (J03e)
+            // finishShare must never activate anything (J03e)
         } else {
-            simulatedShareFinish = false           // a later REAL share activates as usual again
             if target.needsCallerActive {
                 NSApp.activate()                   // their sheets need an active caller (J03b)
             }                                      // anchor never key: apps place their windows (J03d r2)
@@ -900,32 +939,63 @@ final class Card: NSObject {
         service.perform(withItems: [URL(fileURLWithPath: event.path)])
     }
 
-    // MARK: - hand-off services (J03d)
-    //
-    // Blip's and LocalSend's extensions show nothing of their own beyond the system's
-    // "Loading items…" sheet — they only hand the file to their app, whose window that app
-    // places wherever it wants (not our business, PLAN.md §5.4). The hand-off needs that app
-    // to come to the front, but Cloppy — freshly activated so the sheet appears — holds the
-    // focus and, without yielding, blocks it (macOS cooperative activation). So: yield to
-    // the target app right before performing and again when the extension finishes, and
-    // ~1 s later make sure the app really came forward. (J03e r2: the old FocusReturn that
-    // re-activated the user's previous app is gone — nothing but these shares ever activates
-    // Cloppy now, and these hand the focus away on purpose.)
+    // LocalSend (J02b round 2, PLAN.md §5.4): its share extension never delivers the file on
+    // this Mac, so choosing it is no share at all — the card's file is opened WITH
+    // LocalSend.app (which declares it opens any file), listing the screenshot ready to
+    // send. Cloppy yields activation to a running LocalSend first (cooperative activation,
+    // same log line as the Blip hand-off), then opens with activates = true. With
+    // --debug-dry-open nothing is opened; the "would open" line replaces the open (tests).
+    private func openWithLocalSend(appURL: URL, dry: Bool) {
+        let bundleID = ShareTarget.localSendBundleID
+        if dry {
+            Log.write("share LocalSend: would open \(event.path) with \(bundleID)")
+            return
+        }
+        yieldToRunningApp(named: "LocalSend", bundleID: bundleID)
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.open([URL(fileURLWithPath: event.path)], withApplicationAt: appURL,
+                                configuration: configuration) { _, error in
+            if let error {
+                Log.write("share LocalSend failed: \(error.localizedDescription)")
+            } else {
+                Log.write("share LocalSend: opened with \(bundleID)")
+            }
+        }
+    }
 
-    // Yields activation to the target app's running instance, if there is one.
-    // yieldActivation(to:) is the current, non-deprecated form of
-    // NSApp.yieldActivation(toApplicationWithBundleIdentifier:); when the app is not running
-    // yet there is nothing to yield to — the extension launches it, and the delayed check
-    // below activates it explicitly if it still never came forward. J03e logs the call, so a
-    // demo log proves the yield really happens before perform (it is a no-op unless Cloppy
-    // happens to be the active app). Never called on the `share-finish` debug path.
-    private func yieldToHandOffApp(_ target: ShareTarget) {
-        guard let bundleID = target.handOffBundleID,
-              let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
-        else { return }
+    // MARK: - hand-off (Blip, J03d) and the LocalSend open (J02b round 2)
+    //
+    // Blip's extension shows nothing of its own beyond the system's "Loading items…" sheet
+    // — it only hands the file to the Blip app, whose window Blip places wherever it wants
+    // (not our business, PLAN.md §5.4). The hand-off needs that app to come to the front,
+    // but Cloppy — freshly activated so the sheet appears — holds the focus and, without
+    // yielding, blocks it (macOS cooperative activation). So: yield to the target app right
+    // before performing and again when the extension finishes, and ~1 s later make sure the
+    // app really came forward. LocalSend needs the same yield before its open (J02b round 2).
+    // (J03e r2: the old FocusReturn that re-activated the user's previous app is gone —
+    // nothing but these paths ever activates Cloppy now, and they hand the focus away on
+    // purpose.)
+
+    // Yields activation to an app's running instance, if there is one — a no-op unless
+    // Cloppy happens to be the active app. yieldActivation(to:) is the current,
+    // non-deprecated form of NSApp.yieldActivation(toApplicationWithBundleIdentifier:);
+    // when the app is not running yet there is nothing to yield to. Never called on the
+    // `share-finish` debug path (simulatedShareFinish keeps the test run from touching the
+    // live session's activation at all); the `share-pick` path returns before it in dry mode.
+    private func yieldToRunningApp(named name: String, bundleID: String) {
         guard !simulatedShareFinish else { return }   // debug path: no activation changes at all
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
+        else { return }
         NSApp.yieldActivation(to: app)
-        Log.write("share \(target.canonicalName): yielded to \(bundleID)")
+        Log.write("share \(name): yielded to \(bundleID)")
+    }
+
+    // Blip's hand-off yield: to the Blip app, right before performing and again when the
+    // extension finishes.
+    private func yieldToHandOffApp(_ target: ShareTarget) {
+        guard let bundleID = target.handOffBundleID else { return }
+        yieldToRunningApp(named: target.canonicalName, bundleID: bundleID)
     }
 
     // ~1 s after the extension finished, its app should be frontmost. If it is running but
@@ -965,7 +1035,7 @@ final class Card: NSObject {
 
     // `share-menu <i>` (J03b): what the Share menu would contain, without opening or sharing.
     func logShareMenu(index: Int) {
-        let titles = availableShareServices().map { $0.service.title }
+        let titles = availableShareMenuItems().map { $0.title }
         Log.write("share-menu \(index) \(titles.isEmpty ? "(none)" : titles.joined(separator: ", "))")
     }
 
@@ -983,8 +1053,9 @@ final class Card: NSObject {
     }
 
     // `share-plan <i> <service>` (J03d): the steps a real share with this service would take
-    // — activate, anchor key, yield to the target's app, focus return — logged from the very
-    // ShareTarget properties share(with:) acts on, without performing anything.
+    // — activate, anchor key, yield to the target's app — or, for LocalSend, the open-with
+    // app plan (J02b round 2), logged from the very ShareTarget properties share(with:)
+    // acts on, without performing anything.
     func logSharePlan(service: String) {
         guard let target = ShareTarget(canonicalName: service) else {
             Log.write("share-plan: unknown service: \(service)")
@@ -999,13 +1070,19 @@ final class Card: NSObject {
     // for cancel — invoked with a FRESHLY created NSSharingService instance for that service,
     // NOT the object the bookkeeping used: macOS is free to hand the delegate a different
     // instance than perform() was called on, and that is exactly the case that used to lose
-    // the associated ShareTarget (the hand-off bug).
+    // the associated ShareTarget (the hand-off bug). LocalSend refuses (J02b round 2): it
+    // shares nothing any more — its menu item opens the app, driven by `share-pick` instead.
     func debugShareFinish(service: String, ok: Bool) {
         guard let target = ShareTarget(canonicalName: service) else {
             Log.write("share-finish: unknown service: \(service)")
             return
         }
-        guard availableShareServices().contains(where: { $0.target == target }) else {
+        guard target != .localSend else {
+            Log.write("share-finish: LocalSend is not a sharing service (use share-pick)")
+            return
+        }
+        guard availableShareMenuItems().contains(where: { $0.target == target && $0.service != nil })
+        else {
             Log.write("share-finish: \(target.canonicalName) not available")
             return
         }
@@ -1028,6 +1105,30 @@ final class Card: NSObject {
                 )
             )
         }
+    }
+
+    // `share-pick <i> LocalSend` (J02b round 2): exactly the menu item's action — the same
+    // openWithLocalSend path a real menu pick takes. LocalSend ONLY (the sharing services
+    // would show real share UI) and only with --debug-dry-open (a real open would bring
+    // LocalSend to the front of the user's session); other services are refused.
+    func debugSharePick(service: String) {
+        guard let target = ShareTarget(canonicalName: service) else {
+            Log.write("share-pick: unknown service: \(service)")
+            return
+        }
+        guard target == .localSend else {
+            Log.write("share-pick: \(service) refused: only LocalSend (a share would show real UI)")
+            return
+        }
+        guard dryOpen else {
+            Log.write("share-pick: \(service) refused: needs --debug-dry-open")
+            return
+        }
+        guard let appURL = target.localSendAppURL else {
+            Log.write("share-pick: LocalSend not available")
+            return
+        }
+        openWithLocalSend(appURL: appURL, dry: true)
     }
 
     // `click-real <i>` (J03e r2): a REAL-event single click — a synthetic mouse down + up
@@ -1591,15 +1692,16 @@ extension Card: NSSharingServiceDelegate {
     }
 
     // Both delegate ends go through here (J03d): unpause the card, hide the anchor, then
-    // either the hand-off path — yield to the target app again, make sure it really came
+    // the Blip hand-off path — yield to the target app again, make sure it really came
     // forward, and never pull focus back (its app owns the focus now) — or today's path for
-    // the system services (log the outcome, focus back if Cloppy still has it, J03b QC #3).
+    // the system services (log the outcome; no focus return any more, J03e r2).
     // J03e: the ShareTarget comes from what the card REMEMBERS about the active share
     // (set in share(with:) right before perform) — the service object handed to this
     // delegate method is not always the instance the target was resolved for, and the old
-    // associated-object lookup then came back nil, dumping every Blip/LocalSend share into
-    // the system-service branch ("shared" / "failed" instead of "handed off"). Only when
-    // nothing is remembered does the service's own title/identifier decide.
+    // associated-object lookup then came back nil, dumping every Blip share into the
+    // system-service branch ("shared" / "failed" instead of "handed off"). Only when
+    // nothing is remembered does the service's own title/identifier decide. LocalSend never
+    // arrives here since J02b round 2 (opened as an app, no delegate).
     private func finishShare(_ sharingService: NSSharingService, error: Error?) {
         setSharePaused(false)
         owner.shareAnchor.end()                 // the share UI is gone — hide the anchor (J03c)

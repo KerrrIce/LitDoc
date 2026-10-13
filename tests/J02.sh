@@ -3,6 +3,16 @@
 # Scratch folder /tmp/cloppy-J02 only; all pasteboard checks use the named pasteboard
 # com.lez.cloppy.test-J02 — the user's real clipboard is never written or read (T11 reads only
 # NSPasteboard.general.changeCount). Re-runnable: wipes the scratch folder at the start.
+# J02b (2026-10-13): folder mode writes an optimised COPY into opt/ (--optimized-dir) and puts
+# that copy on the pasteboard; the original in watch/ is never modified (bytes, dates, xattrs)
+# and only gains the marker xattr. Logging is two grep-able lines per result: "source
+# <original>" then "optimised <copy> … [folder]". No backups any more (T12: the backups dir
+# is not even created). New checks: T1' (original untouched + copy in opt/), T2' (5 copies,
+# originals untouched), T7' (unchanged copy, "Already optimal"), T7b (name clash " 2.png"),
+# T7c (--watch == --optimized-dir refused, exit 64).
+# J02b round 2: the copy is written BEFORE the original is tagged — a failed copy write
+# (T7d: unwritable opt dir) leaves the original unmarked and retryable; a failed original
+# tag removes the copy again. T7d covers the unwritable-dir case end to end.
 
 set -u
 
@@ -51,6 +61,9 @@ xattr_names() {  # sorted xattr names, one per line
 sips_val() { sips -g "$1" "$2" 2>/dev/null | tail -1 | awk '{print $2}' }
 
 pbfield() { print -r -- "$1" | sed -n "s/^$2=//p" | head -1 }
+
+urldecode() { printf '%b' "${1//\%/\\x}" }   # %20 → space, %E2%80%AF → U+202F (macOS puts a
+                                              # narrow no-break space before AM/PM in screenshot names)
 
 # Optimised-line parser: “… optimised <path> <before> -> <after> bytes (-NN%) [folder|copy]”.
 parse_result() {  # parse_result <path>  → BEFORE/AFTER/PCT/MODE (0/empty when no line matched)
@@ -114,6 +127,8 @@ mkdir -p "$S/watch" "$S/cache" "$S/opt" "$S/empty"
 : > "$S/app-stdout.log"
 : > "$S/app-stderr.log"
 WATCH=$(realpath "$S/watch")   # the app realpath's --watch; log lines carry the resolved path
+OPT="$S/opt"                    # --optimized-dir as configured (NOT realpath'd: the copy's log
+                                # lines, card paths and pasteboard URLs carry this spelling)
 
 if [[ ! -x $APP_BIN ]]; then
   (cd "$ROOT" && ./build.sh >/dev/null) || { print "FAIL setup — build.sh failed"; exit 1 }
@@ -147,48 +162,59 @@ else
 fi
 
 # ---------------------------------------------------------------- T1 screenshot-like arrival
+# J02b: the original stays untouched in watch/ (bytes, size, dates, xattrs — plus the marker);
+# the optimised COPY lands in opt/ (tagged) and on the test pasteboard.
 
 HIDDEN="$WATCH/.Screenshot-tmp.png"
 cp "$REF" "$HIDDEN"
 chmod u+w "$HIDDEN"
 sleep 1.2   # the app must see (and ignore) the hidden temp file first, like screencapture's
-INODE0=$(stat -f '%i' "$HIDDEN")
 BIRTH0=$(stat -f '%B' "$HIDDEN")
+MTIME0=$(stat -f '%m' "$HIDDEN")
 XATTRS0=$(xattr_names "$HIDDEN")
 mv "$HIDDEN" "$WATCH/$REF_NAME"
 
-if wait_for "optimised $WATCH/$REF_NAME " 10; then
-  check T1-optimised 1 "one 'optimised' line for $REF_NAME"
+if wait_for "optimised $OPT/$REF_NAME " 10; then
+  check T1-optimised 1 "one 'optimised' line for the copy opt/$REF_NAME"
 else
-  check T1-optimised 0 "no 'optimised' line for $REF_NAME within 10 s"
+  check T1-optimised 0 "no 'optimised' line for opt/$REF_NAME within 10 s"
 fi
 sleep 1.5   # let error/extra lines surface too
 
-parse_result "$WATCH/$REF_NAME"
-SIZE_NOW=$(stat -f %z "$WATCH/$REF_NAME")
-check T1-line-count $(( $(count_log "optimised $WATCH/$REF_NAME ") == 1 \
-                      && $(count_log "already optimal $WATCH/$REF_NAME ") == 0 \
+parse_result "$OPT/$REF_NAME"
+SIZE_NOW=$(stat -f %z "$OPT/$REF_NAME")
+check T1-line-count $(( $(count_log "optimised $OPT/$REF_NAME ") == 1 \
+                      && $(count_log "already optimal $OPT/$REF_NAME ") == 0 \
                       && $(count_log "error $WATCH/$REF_NAME") == 0 )) \
-  "optimised=$(count_log "optimised $WATCH/$REF_NAME ") already=$(count_log "already optimal $WATCH/$REF_NAME ") error=$(count_log "error $WATCH/$REF_NAME")"
-check T1-hidden-ignored $(( $(count_log "optimised $HIDDEN ") == 0 )) "hidden temp file got no optimised line"
+  "optimised=$(count_log "optimised $OPT/$REF_NAME ") already=$(count_log "already optimal $OPT/$REF_NAME ") error=$(count_log "error $WATCH/$REF_NAME")"
+check T1-source-line $(( $(count_log "source $WATCH/$REF_NAME") == 1 )) \
+  "one 'source' line naming the original ($(count_log "source $WATCH/$REF_NAME") found)"
+check T1-hidden-ignored $(( $(count_log "source $HIDDEN") == 0 )) "hidden temp file got no source line"
 NUM_OK=0; [[ $BEFORE == 486642 && $AFTER == $SIZE_NOW && $MODE == folder ]] && NUM_OK=1
-check T1-numbers $NUM_OK "log says $BEFORE -> $AFTER bytes [$MODE], file on disk $SIZE_NOW bytes (fixture 486642)"
+check T1-numbers $NUM_OK "log says $BEFORE -> $AFTER bytes [$MODE], copy on disk $SIZE_NOW bytes (fixture 486642)"
 check T1-expected-size $(( (AFTER >= 131000 && AFTER <= 136000) )) \
-  "optimised size $AFTER bytes (expected ≈133724 from png-research.md)"
+  "copy size $AFTER bytes (expected ≈133724 from png-research.md)"
 check T1-percent $(( PCT == 73 )) "saving reported -$PCT% (expected -73%)"
-PW=$(sips_val pixelWidth "$WATCH/$REF_NAME"); PH=$(sips_val pixelHeight "$WATCH/$REF_NAME"); PD=$(sips_val dpiWidth "$WATCH/$REF_NAME")
-check T1-pixels $(( PW == 3138 && PH == 662 )) "pixel size ${PW}x${PH} (fixture 3138x662)"
-check T1-dpi $(( ${PD%%.*} == 144 )) "dpiWidth $PD (pHYs kept, 144 dpi)"
-INODE1=$(stat -f '%i' "$WATCH/$REF_NAME"); BIRTH1=$(stat -f '%B' "$WATCH/$REF_NAME")
-check T1-inode $(( INODE0 == INODE1 )) "inode kept: $INODE0 -> $INODE1"
-check T1-birth $(( BIRTH0 == BIRTH1 )) "birth time kept: $BIRTH0 -> $BIRTH1"
+
+# the original: untouched (bytes, size, dates, xattrs) apart from the marker xattr
+ORIG_SHA=$(sha "$WATCH/$REF_NAME"); ORIG_SIZE=$(stat -f %z "$WATCH/$REF_NAME")
+ORIG_SHA_OK=0; [[ $ORIG_SHA == $REF_SHA ]] && ORIG_SHA_OK=1
+check T1-original-bytes $ORIG_SHA_OK "original byte-identical to the fixture (${ORIG_SHA:0:12}…)"
+check T1-original-size $(( ORIG_SIZE == 486642 )) "original still $ORIG_SIZE bytes (486642)"
+BIRTH1=$(stat -f '%B' "$WATCH/$REF_NAME"); MTIME1=$(stat -f '%m' "$WATCH/$REF_NAME")
+check T1-original-dates $(( BIRTH0 == BIRTH1 && MTIME0 == MTIME1 )) \
+  "original birth $BIRTH0 -> $BIRTH1, mtime $MTIME0 -> $MTIME1 (both unchanged)"
 XATTRS1=$(xattr_names "$WATCH/$REF_NAME")
 XATTRS_EXPECTED=$( { print -r -- "$XATTRS0"; print com.lez.cloppy.optimised; } | sort )
 XA_OK=0; [[ $XATTRS1 == $XATTRS_EXPECTED ]] && XA_OK=1
-check T1-xattrs $XA_OK "xattrs = original $(print -r -- "$XATTRS0" | grep -c .) names + com.lez.cloppy.optimised"
-BACKUPS=("$S/cache/backups"/*.png(N))
-BK_OK=0; [[ ${#BACKUPS[@]} == 1 && $(sha "${BACKUPS[1]}") == $REF_SHA ]] && BK_OK=1
-check T1-backup $BK_OK "${#BACKUPS[@]} backup(s) in cache/backups, byte-identical to fixture: $(sha "${BACKUPS[1]}") vs $REF_SHA"
+check T1-original-xattrs $XA_OK "original xattrs = its $(print -r -- "$XATTRS0" | grep -c .) original name(s) + com.lez.cloppy.optimised"
+
+# the copy: a valid optimised PNG in opt/, tagged
+PW=$(sips_val pixelWidth "$OPT/$REF_NAME"); PH=$(sips_val pixelHeight "$OPT/$REF_NAME"); PD=$(sips_val dpiWidth "$OPT/$REF_NAME")
+check T1-copy-pixels $(( PW == 3138 && PH == 662 )) "copy pixel size ${PW}x${PH} (fixture 3138x662)"
+check T1-copy-dpi $(( ${PD%%.*} == 144 )) "copy dpiWidth $PD (pHYs kept, 144 dpi)"
+T1_COPY_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised "$OPT/$REF_NAME" 2>/dev/null) == true ]] && T1_COPY_TAG=1
+check T1-copy-tagged $T1_COPY_TAG "copy carries com.lez.cloppy.optimised"
 
 sleep 0.6   # pasteboard write is dispatched to the main thread just after the log line
 PBOUT=$($PB "$PBNAME")
@@ -196,15 +222,17 @@ PBITEMS=$(pbfield "$PBOUT" items)
 PBTYPES=$(pbfield "$PBOUT" item0-types)
 PBSHA=$(pbfield "$PBOUT" item0-png-sha256)
 PBSTR=$(pbfield "$PBOUT" item0-string)
+PBURL=$(pbfield "$PBOUT" item0-fileurl)
 check T1-pb-items $(( PBITEMS == 1 )) "pasteboard holds $PBITEMS item"
 TY_OK=0; [[ $PBTYPES == "com.lez.cloppy.optimised,public.file-url,public.png,public.utf8-plain-text" ]] && TY_OK=1
 check T1-pb-types $TY_OK "types: $PBTYPES"
-PN_OK=0; [[ $PBSHA == $(sha "$WATCH/$REF_NAME") ]] && PN_OK=1
-check T1-pb-png $PN_OK "public.png sha256 == file sha256 ($(sha "$WATCH/$REF_NAME"))"
-ST_OK=0; [[ $PBSTR == "$WATCH/$REF_NAME" ]] && ST_OK=1
-check T1-pb-path $ST_OK "public.utf8-plain-text = $PBSTR"
+PN_OK=0; [[ $PBSHA == $(sha "$OPT/$REF_NAME") ]] && PN_OK=1
+check T1-pb-png $PN_OK "public.png sha256 == the COPY's sha256 ($(sha "$OPT/$REF_NAME"))"
+ST_OK=0; [[ $PBSTR == "$OPT/$REF_NAME" && $(urldecode "$PBURL") == "file://$OPT/$REF_NAME" ]] && ST_OK=1
+check T1-pb-copy $ST_OK "path + file URL point at the copy: $PBSTR"
 
 # ---------------------------------------------------------------- T2 burst of 5
+# J02b: 5 copies in opt/, originals in watch/ untouched.
 
 for f in "${BURST[@]}"; do
   cp "$f" "$WATCH/${f:t}"
@@ -216,31 +244,33 @@ WAITED=0
 while (( WAITED < 90 )); do
   BURST_OK=1
   for f in "${BURST[@]}"; do
-    (( $(count_log "optimised $WATCH/${f:t} ") == 1 )) || BURST_OK=0
+    (( $(count_log "optimised $OPT/${f:t} ") == 1 )) || BURST_OK=0
   done
   (( BURST_OK )) && break
   sleep 1
   WAITED=$(( WAITED + 1 ))
 done
-NAMES_OK=1; SMALLER_OK=1; DETAIL=""
+NAMES_OK=1; SMALLER_OK=1; ORIGS_OK=1; DETAIL=""
 for f in "${BURST[@]}"; do
-  parse_result "$WATCH/${f:t}"
+  parse_result "$OPT/${f:t}"
   DETAIL="$DETAIL ${f:t}:$BEFORE->$AFTER"
-  [[ $(count_log "optimised $WATCH/${f:t} ") == 1 ]] || NAMES_OK=0
+  [[ $(count_log "optimised $OPT/${f:t} ") == 1 && -f "$OPT/${f:t}" ]] || NAMES_OK=0
   (( AFTER < BEFORE )) || SMALLER_OK=0
+  [[ $(sha "$WATCH/${f:t}") == $(sha "$f") ]] || ORIGS_OK=0
 done
-check T2-five-lines $(( BURST_OK && NAMES_OK )) "one optimised line per file after ${WAITED}s:$DETAIL"
-check T2-all-smaller $(( SMALLER_OK )) "every result strictly smaller:$DETAIL"
+check T2-five-lines $(( BURST_OK && NAMES_OK )) "one optimised line + copy in opt/ per file after ${WAITED}s:$DETAIL"
+check T2-all-smaller $(( SMALLER_OK )) "every copy strictly smaller than its original:$DETAIL"
+check T2-originals-untouched $(( ORIGS_OK )) "all 5 originals in watch/ byte-identical to their fixtures"
 
 sleep 0.6
 PBOUT=$($PB "$PBNAME")
 PBSHA=$(pbfield "$PBOUT" item0-png-sha256)
 PB_MATCH=0
 for f in "${BURST[@]}"; do
-  [[ $PBSHA == $(sha "$WATCH/${f:t}") ]] && PB_MATCH=1
+  [[ $PBSHA == $(sha "$OPT/${f:t}") ]] && PB_MATCH=1
 done
 check T2-pb-last $(( $(pbfield "$PBOUT" items) == 1 && PB_MATCH == 1 )) \
-  "pasteboard holds 1 item, one of the five (sha ${PBSHA:0:12}…)"
+  "pasteboard holds 1 item, one of the five copies (sha ${PBSHA:0:12}…)"
 
 # ---------------------------------------------------------------- T3 ignored files
 
@@ -262,11 +292,12 @@ IGN_UNCHANGED=1; IGN_NOLINES=1; IGN_DETAIL=""
 for i in {1..${#IGN_PATHS[@]}}; do
   p=${IGN_PATHS[i]}
   [[ $(sha "$p") == ${IGN_SHA_BEFORE[i]} ]] || IGN_UNCHANGED=0
-  (( $(count_log "optimised $p ") == 0 && $(count_log "already optimal $p ") == 0 && $(count_log "error $p") == 0 )) || IGN_NOLINES=0
+  (( $(count_log "source $p") == 0 && $(count_log "error $p") == 0 )) || IGN_NOLINES=0
+  [[ ! -e "$OPT/${p:t}" ]] || IGN_NOLINES=0   # no copy written for an ignored file either
   IGN_DETAIL="$IGN_DETAIL ${p:t}"
 done
 check T3-byte-identical $(( IGN_UNCHANGED )) "all 6 ignored files byte-identical after 7 s (incl. a rescan)"
-check T3-no-result-lines $(( IGN_NOLINES )) "no optimised/already-optimal/error line for any of them"
+check T3-no-result-lines $(( IGN_NOLINES )) "no source/error line and no copy in opt/ for any of them"
 
 # ---------------------------------------------------------------- T4 no re-processing
 
@@ -286,19 +317,21 @@ tail -c $(( TOT - HALF )) "$REF" >> "$WATCH/slow.png"
 SLOW_OK=0
 WAITED=0
 while (( WAITED < 25 )); do
-  (( $(count_log "optimised $WATCH/slow.png ") == 1 )) && { SLOW_OK=1; break }
+  (( $(count_log "optimised $OPT/slow.png ") == 1 )) && { SLOW_OK=1; break }
   sleep 1
   WAITED=$(( WAITED + 1 ))
 done
 sleep 1
-parse_result "$WATCH/slow.png"
+parse_result "$OPT/slow.png"
 SLOW_ERRORS=$(count_log "error $WATCH/slow.png")
-check T5-one-line $(( SLOW_OK && $(count_log "optimised $WATCH/slow.png ") == 1 )) \
-  "exactly one optimised line for slow.png after ${WAITED}s ($BEFORE -> $AFTER bytes)"
+check T5-one-line $(( SLOW_OK && $(count_log "optimised $OPT/slow.png ") == 1 )) \
+  "exactly one optimised line for the slow.png copy after ${WAITED}s ($BEFORE -> $AFTER bytes)"
 check T5-no-error-lines $(( SLOW_ERRORS == 0 )) \
   "$SLOW_ERRORS error line(s) for slow.png (IEND check keeps the truncated first half out of the optimiser)"
-PW=$(sips_val pixelWidth "$WATCH/slow.png"); PH=$(sips_val pixelHeight "$WATCH/slow.png")
-check T5-valid-png $(( PW == 3138 && PH == 662 )) "result is a valid PNG, ${PW}x${PH} (fixture 3138x662)"
+PW=$(sips_val pixelWidth "$OPT/slow.png"); PH=$(sips_val pixelHeight "$OPT/slow.png")
+check T5-valid-png $(( PW == 3138 && PH == 662 )) "copy is a valid PNG, ${PW}x${PH} (fixture 3138x662)"
+SLOW_ORIG=0; [[ $(sha "$WATCH/slow.png") == $REF_SHA ]] && SLOW_ORIG=1
+check T5-original-untouched $SLOW_ORIG "slow.png original in watch/ byte-identical to the fixture"
 
 # ---------------------------------------------------------------- T6 missed event (rescan only)
 
@@ -310,40 +343,123 @@ chmod u+w "$WATCH/missed.png"
 wait_for "found by rescan $WATCH/missed.png" 12
 check T6-rescan-found $(( $(count_log "found by rescan $WATCH/missed.png") >= 1 )) \
   "'found by rescan' line for missed.png (count $(count_log "found by rescan $WATCH/missed.png"))"
-wait_for "optimised $WATCH/missed.png " 20
-check T6-optimised $(( $(count_log "optimised $WATCH/missed.png ") == 1 )) \
-  "missed.png optimised without FSEvents (count $(count_log "optimised $WATCH/missed.png "))"
+wait_for "optimised $OPT/missed.png " 20
+check T6-optimised $(( $(count_log "optimised $OPT/missed.png ") == 1 )) \
+  "missed.png copy in opt/ without FSEvents (count $(count_log "optimised $OPT/missed.png "))"
 
 # ---------------------------------------------------------------- T7 already optimal
+# J02b: not smaller -> an unchanged copy in opt/, the original tagged and untouched.
 
-cp "$WATCH/$REF_NAME" "$WATCH/notsmaller.png"
+cp "$OPT/$REF_NAME" "$WATCH/notsmaller.png"   # the T1 output: already pngquant+oxipng-optimised
 chmod u+w "$WATCH/notsmaller.png"
 xattr -d com.lez.cloppy.optimised "$WATCH/notsmaller.png" 2>/dev/null
+T7_INPUT_SHA=$(sha "$OPT/$REF_NAME")
 
 T7_MODE=none
 WAITED=0
 while (( WAITED < 25 )); do
-  grep -qF "already optimal $WATCH/notsmaller.png " "$LOG" && { T7_MODE=already; break }
-  grep -qF "optimised $WATCH/notsmaller.png " "$LOG" && { T7_MODE=optimised; break }
+  grep -qF "already optimal $OPT/notsmaller.png " "$LOG" && { T7_MODE=already; break }
+  grep -qF "optimised $OPT/notsmaller.png " "$LOG" && { T7_MODE=optimised; break }
   sleep 0.5
   WAITED=$(( WAITED + 0.5 ))
 done
 sleep 0.5
 if [[ $T7_MODE == already ]]; then
-  T7_IDENTICAL=0; [[ $(sha "$WATCH/notsmaller.png") == $(sha "$WATCH/$REF_NAME") ]] && T7_IDENTICAL=1
-  print "info T7 — observed: 'already optimal' (byte-identical to the T1 output: $T7_IDENTICAL)"
+  T7_COPY_OK=0; [[ $(sha "$OPT/notsmaller.png") == $T7_INPUT_SHA ]] && T7_COPY_OK=1
+  print "info T7 — observed: 'already optimal' (copy byte-identical to the input: $T7_COPY_OK)"
 else
-  parse_result "$WATCH/notsmaller.png"
-  T7_IDENTICAL=$(( AFTER < BEFORE ))
+  parse_result "$OPT/notsmaller.png"
+  T7_COPY_OK=$(( AFTER < BEFORE ))
   print "info T7 — observed: tiny saving $BEFORE -> $AFTER bytes"
 fi
-T7_TAGGED=0; [[ $(xattr -p com.lez.cloppy.optimised "$WATCH/notsmaller.png" 2>/dev/null) == true ]] && T7_TAGGED=1
-check T7-tagged $(( T7_TAGGED )) "file carries com.lez.cloppy.optimised (mode: $T7_MODE)"
+T7_ORIG_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised "$WATCH/notsmaller.png" 2>/dev/null) == true ]] && T7_ORIG_TAG=1
+check T7-original-tagged $T7_ORIG_TAG "original in watch/ carries com.lez.cloppy.optimised (mode: $T7_MODE)"
+T7_COPY_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised "$OPT/notsmaller.png" 2>/dev/null) == true ]] && T7_COPY_TAG=1
+check T7-copy-tagged $T7_COPY_TAG "copy in opt/ tagged too (mode: $T7_MODE)"
+T7_SRC=0; [[ $(count_log "source $WATCH/notsmaller.png") == 1 ]] && T7_SRC=1
+check T7-source-line $T7_SRC "one 'source' line naming the original (mode: $T7_MODE)"
 if [[ $T7_MODE == already ]]; then
-  check T7-byte-identical $(( T7_IDENTICAL )) "untagged already-optimised copy reported 'already optimal' and left byte-identical"
+  check T7-copy-unchanged $T7_COPY_OK "unchanged copy in opt/, byte-identical to the input ('Already optimal')"
+  T7_ORIG_OK=0; [[ $(sha "$WATCH/notsmaller.png") == $T7_INPUT_SHA ]] && T7_ORIG_OK=1
+  check T7-original-unchanged $T7_ORIG_OK "original in watch/ byte-identical to the input"
 else
-  check T7-smaller $(( T7_IDENTICAL )) "result still strictly smaller ($BEFORE -> $AFTER)"
+  check T7-smaller $T7_COPY_OK "copy still strictly smaller ($BEFORE -> $AFTER)"
 fi
+
+# ---------------------------------------------------------------- T7b name clash (J02b)
+# The same screenshot name arriving twice — the second time after the first was removed from
+# the watch folder and re-added under the same name — must land as "<name> 2.png" next to the
+# first copy.
+
+CLASH_BASE=${REF_NAME:r}
+rm -f "$WATCH/$REF_NAME"   # the T1 original leaves; its copy opt/<name>.png stays
+cp "$REF" "$WATCH/$REF_NAME"
+chmod u+w "$WATCH/$REF_NAME"
+if wait_for "optimised $OPT/$CLASH_BASE 2.png " 15; then
+  CLASH_OK=1
+else
+  CLASH_OK=0
+fi
+CLASH_OK=$(( CLASH_OK && $(count_log "optimised $OPT/$CLASH_BASE 2.png ") == 1 ))
+CLASH_BOTH=0; [[ -f "$OPT/$CLASH_BASE.png" && -f "$OPT/$CLASH_BASE 2.png" ]] && CLASH_BOTH=1
+check T7b-clash-name $(( CLASH_OK && CLASH_BOTH )) \
+  "same name twice -> '$CLASH_BASE 2.png' alongside '$CLASH_BASE.png'"
+
+# ---------------------------------------------------------------- T7c same-folder guard (J02b)
+# --watch and --optimized-dir resolving to the same folder must refuse to start (exit 64).
+
+"$APP_BIN" --watch "$S/watch" --optimized-dir "$S/watch" --log "$S/guard.log" \
+  >/dev/null 2> "$S/guard.err"
+GUARD_RC=$?
+GUARD_MSG=0; grep -q "must not be the same folder" "$S/guard.err" && GUARD_MSG=1
+check T7c-same-folder $(( GUARD_RC == 64 && GUARD_MSG )) \
+  "--watch == --optimized-dir refused: exit $GUARD_RC, message: $(head -1 "$S/guard.err")"
+"$APP_BIN" --watch "$WATCH" --optimized-dir "$WATCH/" --log "$S/guard.log" \
+  >/dev/null 2> "$S/guard2.err"
+GUARD2_RC=$?
+check T7c-trailing-slash $(( GUARD2_RC == 64 )) "trailing-slash + realpath'd variant refused too (exit $GUARD2_RC)"
+"$APP_BIN" --watch "$WATCH" --optimized-dir "$S/opt" --log "$S/guard.log" --print-config \
+  >/dev/null 2>&1
+GUARD3_RC=$?
+check T7c-different-ok $(( GUARD3_RC == 0 )) "different folders still accepted (exit $GUARD3_RC)"
+
+# ---------------------------------------------------------------- T7d unwritable opt dir (J02b r2)
+# When the copy cannot be written (no access to the optimized dir), the original must keep
+# NO marker and nothing may land in opt/; once the dir is writable again, the (touched, so
+# changed) file is retried and gets its copy plus the marker.
+
+stop_app_checked T7d-stop
+mkdir -p "$S/opt2"
+chmod 555 "$S/opt2"          # a FRESH opt dir the app cannot write into
+start_app --optimized-dir "$S/opt2"   # the last --optimized-dir wins
+wait_started 10
+cp "${BURST[2]}" "$WATCH/nodir.png"
+chmod u+w "$WATCH/nodir.png"
+if wait_for "error $WATCH/nodir.png" 15; then
+  check T7d-error-line 1 "error line: $(grep -F "error $WATCH/nodir.png" "$LOG" | tail -1 | sed 's/^[^ ]* //' | cut -c1-90)…"
+else
+  check T7d-error-line 0 "no error line for nodir.png within 15 s"
+fi
+sleep 1
+T7D_UNTAGGED=0; [[ $(xattr -p com.lez.cloppy.optimised "$WATCH/nodir.png" 2>/dev/null) != true ]] && T7D_UNTAGGED=1
+check T7d-original-untagged $T7D_UNTAGGED "original carries NO marker after the failed write"
+T7D_NOCOPY=0; [[ ! -e "$S/opt2/nodir.png" ]] && T7D_NOCOPY=1
+check T7d-no-copy $T7D_NOCOPY "nothing written to opt2/"
+T7D_CANNOT=0; grep -qF "cannot write $S/opt2/nodir.png" "$LOG" && T7D_CANNOT=1
+check T7d-cannot-write $T7D_CANNOT "the error names the write failure"
+
+chmod 755 "$S/opt2"
+touch "$WATCH/nodir.png"   # changed: the failure memory releases it
+if wait_for "optimised $S/opt2/nodir.png " 20; then
+  check T7d-retried 1 "nodir.png retried after the dir became writable"
+else
+  check T7d-retried 0 "nodir.png not retried within 20 s"
+fi
+sleep 0.5
+T7D_TAGGED=0; [[ $(xattr -p com.lez.cloppy.optimised "$WATCH/nodir.png" 2>/dev/null) == true ]] && T7D_TAGGED=1
+check T7d-original-tagged $T7D_TAGGED "original now carries the marker"
+T7D_COPY=0; [[ -f "$S/opt2/nodir.png" && $(xattr -p com.lez.cloppy.optimised "$S/opt2/nodir.png" 2>/dev/null) == true ]] && T7D_COPY=1
+check T7d-copy-there $T7D_COPY "copy in opt2/, tagged ($(stat -f %z "$S/opt2/nodir.png" 2>/dev/null) bytes)"
 
 # ---------------------------------------------------------------- T8 missing tools
 
@@ -380,20 +496,20 @@ stop_app_checked T8-sigterm
 # ---------------------------------------------------------------- T9 one-shot copy mode
 
 T9_BASE=${REF_NAME:r}
-OUT1=$("$APP_BIN" --optimise-copy "$REF" --optimized-dir "$S/opt" --cache-dir "$S/cache" --log "$LOG")
+OUT1=$("$APP_BIN" --optimise-copy "$REF" --optimized-dir "$S/opt9" --cache-dir "$S/cache" --log "$LOG")
 RC1=$?
-OUT2=$("$APP_BIN" --optimise-copy "$REF" --optimized-dir "$S/opt" --cache-dir "$S/cache" --log "$LOG")
+OUT2=$("$APP_BIN" --optimise-copy "$REF" --optimized-dir "$S/opt9" --cache-dir "$S/cache" --log "$LOG")
 RC2=$?
 check T9-exit0 $(( RC1 == 0 && RC2 == 0 )) "both one-shot runs exited 0 (rc $RC1, $RC2)"
-T9S_OK=0; [[ $OUT1 == "$S/opt/$T9_BASE.png" && $OUT2 == "$S/opt/$T9_BASE 2.png" ]] && T9S_OK=1
+T9S_OK=0; [[ $OUT1 == "$S/opt9/$T9_BASE.png" && $OUT2 == "$S/opt9/$T9_BASE 2.png" ]] && T9S_OK=1
 check T9-stdout $T9S_OK "stdout names the outputs: '$OUT1' / '$OUT2'"
-SZ1=$(stat -f %z "$S/opt/$T9_BASE.png" 2>/dev/null || echo 0)
-SZ2=$(stat -f %z "$S/opt/$T9_BASE 2.png" 2>/dev/null || echo 0)
+SZ1=$(stat -f %z "$S/opt9/$T9_BASE.png" 2>/dev/null || echo 0)
+SZ2=$(stat -f %z "$S/opt9/$T9_BASE 2.png" 2>/dev/null || echo 0)
 check T9-files $(( SZ1 > 0 && SZ2 > 0 && SZ1 < 486642 && SZ2 < 486642 )) \
   "both files exist and are smaller: $SZ1 and $SZ2 bytes (< 486642)"
 T9T_OK=0
-[[ $(xattr -p com.lez.cloppy.optimised "$S/opt/$T9_BASE.png" 2>/dev/null) == true ]] && \
-[[ $(xattr -p com.lez.cloppy.optimised "$S/opt/$T9_BASE 2.png" 2>/dev/null) == true ]] && T9T_OK=1
+[[ $(xattr -p com.lez.cloppy.optimised "$S/opt9/$T9_BASE.png" 2>/dev/null) == true ]] && \
+[[ $(xattr -p com.lez.cloppy.optimised "$S/opt9/$T9_BASE 2.png" 2>/dev/null) == true ]] && T9T_OK=1
 check T9-tagged $T9T_OK "both copies tagged com.lez.cloppy.optimised"
 T9U_OK=0; [[ $(sha "$REF") == $REF_SHA ]] && T9U_OK=1
 check T9-source-untouched $T9U_OK "reference fixture unchanged ($(sha "$REF"))"
@@ -421,6 +537,8 @@ fi
 
 WORK_LEFT=$(ls -A "$S/cache/work" 2>/dev/null | wc -l | tr -d ' ')
 check T12-work-clean $(( WORK_LEFT == 0 )) "$WORK_LEFT files left in cache/work"
+NOBK=0; [[ ! -e "$S/cache/backups" ]] && NOBK=1
+check T12-no-backups-dir $NOBK "cache/backups no longer created (J02b: no backups — the original is the backup)"
 # Only the instances THIS test started need to be gone — no blanket kill (J03d r2). Other
 # Cloppy instances (the user's own) are left alone and merely reported.
 T12_LEFT=0; T12_LEFT_DETAIL=""
