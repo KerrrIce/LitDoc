@@ -1,9 +1,15 @@
 // PNG optimisation (PLAN.md §5.1): pngquant with Clop's exact setting, then oxipng, serially,
 // one file at a time. The external tools only ever touch copies under <cache>/work/, which are
-// deleted afterwards. Three output modes planned; job J02 implements two:
-//   - inPlace: watched folder (§5.2) — backup, tag, then truncate+write the same inode;
-//   - copy:    a fresh file in a target folder (--optimized-dir now, the clipboard cache later).
-// Each result is one grep-able log line (no cards yet — that is job J03).
+// deleted afterwards. Both output modes write a COPY (the in-place rewrite with a cache backup
+// was removed 2026-10-13, when the user chose "optimised copies in OptimizedPics, the original
+// stays untouched" — the original itself is the backup now):
+//   - folderCopy: watched folder (§5.2) — the original is only TAGGED (never modified), the
+//     optimised copy lands in --optimized-dir and on the clipboard, log tag [folder];
+//   - copy: a fresh file in a target folder (--optimise-copy now, the drop zone later), no
+//     pasteboard side effects, log tag [copy].
+// Folder-mode logging is TWO grep-able lines so both files can be traced from the log:
+//   "source <original>"        the untouched screenshot in the watched folder
+//   "optimised|already optimal <copy> … [folder]"   the result written to the optimized dir.
 
 import AppKit
 import Foundation
@@ -26,12 +32,6 @@ enum Xattr {
         }
         return code == 0 ? nil : String(cString: strerror(errno))
     }
-
-    // Best-effort removal; false just means it was not there (or is already gone).
-    @discardableResult
-    static func remove(_ name: String, path: String) -> Bool {
-        removexattr(path, name, 0) == 0
-    }
 }
 
 final class PNGOptimizer {
@@ -46,15 +46,15 @@ final class PNGOptimizer {
     }
 
     enum Mode {
-        case inPlace                       // watched folder (§5.2 "Watched folder")
-        case copy(to: String)              // target folder; clash → "<name> 2.png" (§5.2 "Dropped")
+        case copy(to: String)              // one-shot / drop zone: "<name>.png", clash → "<name> 2.png"
+        case folderCopy(to: String)        // watched folder (§5.2): + tag the original, clipboard, [folder]
     }
 
     enum Outcome {
-        case optimised(before: Int, after: Int, output: String, backup: String?)
+        case optimised(before: Int, after: Int, output: String)
         case alreadyOptimal(output: String, size: Int)
         case failed(String)
-        case retry   // in place only: the source changed while the tools ran — watcher re-queues it
+        case retry   // folder mode: the source changed while the tools ran — watcher re-queues it
     }
 
     static let tag = "com.lez.cloppy.optimised"   // xattr on files, type on the pasteboard
@@ -136,9 +136,9 @@ final class PNGOptimizer {
               let before = (attributes[.size] as? NSNumber)?.intValue else {
             return fail(sourcePath, "cannot read file")
         }
-        // Snapshot for the changed-during-optimisation guard (in place mode): the tools take a
+        // Snapshot for the changed-during-optimisation guard (folder mode): the tools take a
         // moment, and if the file on disk is not exactly this one (same inode/size/mtime) when
-        // the result is about to be written, someone rewrote it meanwhile — write nothing then.
+        // the result is about to be written, someone rewrote it meanwhile — discard it then.
         let sourceStamp = SourceStamp(attributes: attributes)
 
         // 1. Work copy: the tools never touch anything outside <cache>/work/.
@@ -178,25 +178,27 @@ final class PNGOptimizer {
                 return fail(sourcePath, "cannot read optimised work file")
             }
 
-            // 4. Keep the result only when strictly smaller (§5.1 step 4).
+            // 4. Keep the result only when strictly smaller (§5.1 step 4). Not smaller: the
+            //    original's bytes are written out unchanged, so the optimized dir still holds
+            //    every screenshot ("Already optimal").
             emitStage(sourcePath, .writing)
-            if data.count < before {
-                switch mode {
-                case .inPlace:
-                    guard unchanged(sourcePath, since: sourceStamp) else { return retryChanged(sourcePath) }
-                    return writeInPlace(sourcePath, data: data, before: before)
-                case .copy(let dir): return writeCopy(sourcePath, dir: dir, data: data, before: before, changed: true)
+            let improved = data.count < before
+            let result = improved ? data : (fm.contents(atPath: sourcePath) ?? data)
+
+            if case .folderCopy = mode {
+                // Folder mode (§5.2, J02b): the original in the watched folder is never
+                // modified — same bytes, same dates, same xattrs. Cloppy adds only its marker
+                // xattr, so the file is never processed twice. Tag FIRST: when the marker
+                // cannot be set (a read-only file) the run fails before anything is written
+                // to the optimized dir, and the watcher's failure memory prevents repeats.
+                // And the source must still be the file the work copy was made of — if it
+                // changed while the tools ran, discard the result and let the watcher retry.
+                guard unchanged(sourcePath, since: sourceStamp) else { return retryChanged(sourcePath) }
+                if let reason = Xattr.set(PNGOptimizer.tag, path: sourcePath) {
+                    return fail(sourcePath, "cannot set xattr \(PNGOptimizer.tag): \(reason)")
                 }
             }
-            // Not smaller: the folder file is tagged and left byte-identical; the copy mode
-            // still writes an unchanged copy so the target folder holds what was dropped.
-            let original = fm.contents(atPath: sourcePath) ?? data
-            switch mode {
-            case .inPlace:
-                guard unchanged(sourcePath, since: sourceStamp) else { return retryChanged(sourcePath) }
-                return tagInPlace(sourcePath, data: original)
-            case .copy(let dir): return writeCopy(sourcePath, dir: dir, data: original, before: before, changed: false)
-            }
+            return finishCopy(source: sourcePath, mode: mode, data: result, before: before, changed: improved)
         } catch {
             return fail(sourcePath, "\(error)")
         }
@@ -204,79 +206,19 @@ final class PNGOptimizer {
 
     // MARK: - output modes (§5.2)
 
-    private func writeInPlace(_ path: String, data: Data, before: Int) -> Outcome {
-        let fm = FileManager.default
-        // Back up the original first (§5.2): no backup, no overwrite.
-        var backupPath = ""
-        do {
-            let backupDir = URL(fileURLWithPath: config.cacheDir).appendingPathComponent("backups")
-            try fm.createDirectory(at: backupDir, withIntermediateDirectories: true)
-            let stamp = backupStamp()
-            let name = (((path as NSString).lastPathComponent as NSString).deletingPathExtension)
-            let backup = backupDir.appendingPathComponent("\(stamp)-\(name).png")
-            try fm.copyItem(at: URL(fileURLWithPath: path), to: backup)
-            backupPath = backup.path
-        } catch {
-            return fail(path, "cannot back up original: \(error)")
+    // Both modes end here: write <name>.png into the target dir (clash → "<name> 2.png", the
+    // folder created if missing) and tag the copy. Folder mode adds the two-line log (the
+    // "source <original>" line before the result line naming the copy), puts the copy on the
+    // pasteboard, and its card event remembers the original so "Restore original" can put it
+    // on the clipboard later — unless the result was already optimal, where nothing was
+    // changed anywhere and Restore stays greyed out.
+    private func finishCopy(source: String, mode: Mode, data: Data, before: Int, changed: Bool) -> Outcome {
+        let dir: String
+        var folder = false
+        switch mode {
+        case .copy(let target): dir = target
+        case .folderCopy(let target): dir = target; folder = true
         }
-        // Tag FIRST, then overwrite the bytes in place (same inode): the creation date (used by
-        // screenshot-cleanup) and Finder xattrs (kMDItemIsScreenCapture, …) survive. No
-        // replace/rename — that would give the file a new inode and drop them.
-        if let reason = Xattr.set(PNGOptimizer.tag, path: path) {
-            return fail(path, "cannot set xattr \(PNGOptimizer.tag): \(reason)")
-        }
-        do {
-            let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
-            do {
-                try handle.truncate(atOffset: 0)
-                try handle.write(contentsOf: data)
-                try handle.synchronize()
-                try? handle.close()
-            } catch {
-                // A failed write must never leave a damaged screenshot: roll the backup's bytes
-                // back into the same inode and drop the tag again (it is not optimised now).
-                try? handle.close()
-                return fail(path, "cannot write in place: \(error); \(restore(path: path, from: backupPath))")
-            }
-        } catch {
-            return fail(path, "cannot write in place: \(error)")
-        }
-        Log.write("optimised \(path) \(before) -> \(data.count) bytes (\(percent(before, data.count))) [folder]")
-        putOnPasteboard(path: path, data: data)
-        emit(ResultEvent(kind: .folder, path: path,
-                         status: PNGOptimizer.statusLine(before: before, after: data.count),
-                         backup: backupPath))
-        return .optimised(before: before, after: data.count, output: path, backup: backupPath)
-    }
-
-    // Best-effort rollback after a failed in-place write; returns a short outcome for the log.
-    private func restore(path: String, from backup: String) -> String {
-        let fm = FileManager.default
-        guard let data = fm.contents(atPath: backup) else { return "restore failed: cannot read backup" }
-        do {
-            let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
-            defer { try? handle.close() }
-            try handle.truncate(atOffset: 0)
-            try handle.write(contentsOf: data)
-            try handle.synchronize()
-        } catch {
-            return "restore failed: \(error)"
-        }
-        Xattr.remove(PNGOptimizer.tag, path: path)
-        return "original restored from backup"
-    }
-
-    private func tagInPlace(_ path: String, data: Data) -> Outcome {
-        if let reason = Xattr.set(PNGOptimizer.tag, path: path) {
-            return fail(path, "cannot set xattr \(PNGOptimizer.tag): \(reason)")
-        }
-        Log.write("already optimal \(path) [folder]")
-        putOnPasteboard(path: path, data: data)
-        emit(ResultEvent(kind: .folder, path: path, status: "Already optimal", backup: nil))
-        return .alreadyOptimal(output: path, size: data.count)
-    }
-
-    private func writeCopy(_ source: String, dir: String, data: Data, before: Int, changed: Bool) -> Outcome {
         let fm = FileManager.default
         do {
             try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -295,15 +237,24 @@ final class PNGOptimizer {
         if let reason = Xattr.set(PNGOptimizer.tag, path: target) {
             return fail(source, "cannot set xattr \(PNGOptimizer.tag) on \(target): \(reason)")
         }
+
+        if folder {
+            Log.write("source \(source)")
+        }
         if changed {
-            Log.write("optimised \(target) \(before) -> \(data.count) bytes (\(percent(before, data.count))) [copy]")
+            Log.write("optimised \(target) \(before) -> \(data.count) bytes "
+                      + "(\(percent(before, data.count))) [\(folder ? "folder" : "copy")]")
+            if folder { putOnPasteboard(path: target, data: data) }
             emit(ResultEvent(kind: .folder, path: target,
                              status: PNGOptimizer.statusLine(before: before, after: data.count),
-                             backup: nil))
-            return .optimised(before: before, after: data.count, output: target, backup: nil)
+                             source: folder ? source : nil,
+                             original: folder ? source : nil))
+            return .optimised(before: before, after: data.count, output: target)
         }
-        Log.write("already optimal \(target) [copy]")
-        emit(ResultEvent(kind: .folder, path: target, status: "Already optimal", backup: nil))
+        Log.write("already optimal \(target) [\(folder ? "folder" : "copy")]")
+        if folder { putOnPasteboard(path: target, data: data) }
+        emit(ResultEvent(kind: .folder, path: target, status: "Already optimal",
+                         source: folder ? source : nil, original: nil))
         return .alreadyOptimal(output: target, size: data.count)
     }
 
@@ -330,7 +281,7 @@ final class PNGOptimizer {
         }
     }
 
-    // Card actions (Copy, Restore — job J03) write the very same item; main thread only.
+    // Card actions (Restore — job J03/J02b) write the very same item; main thread only.
     enum Pasteboard {
         // One item: PNG data + file URL + path string + the marker type (mirrors Clop's
         // copyImageFilePath = true). NSPasteboard(name:) with --pasteboard so tests never touch
@@ -392,16 +343,9 @@ final class PNGOptimizer {
         return "-\(Int((Double(before - after) / Double(before) * 100).rounded()))%"
     }
 
-    private func backupStamp() -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyyMMdd'T'HHmmss.SSS"
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        return formatter.string(from: Date()) + "-" + UUID().uuidString.prefix(6)
-    }
-
     // MARK: - changed-during-optimisation guard
 
-    // In place mode, compared against a fresh stat right before any mutation of the source.
+    // Folder mode: compared against a fresh stat right before the original is tagged.
     private struct SourceStamp {
         let inode: UInt64
         let size: Int
@@ -442,35 +386,7 @@ final class PNGOptimizer {
 
     private func fail(_ path: String, _ message: String) -> Outcome {
         Log.write("error \(path): \(message)")
-        emit(ResultEvent(kind: .error, path: path, status: message, backup: nil))
+        emit(ResultEvent(kind: .error, path: path, status: message, source: nil, original: nil))
         return .failed(message)
-    }
-
-    // Card "Restore original" (§5.4, job J03): write the backup's bytes back into the file in
-    // place — same inode, creation date and Finder xattrs survive, and the optimised tag stays,
-    // so the file is never re-optimised. Nil on success; an error message (with the system's
-    // reason) on failure, with the file left untouched. Main thread (a card action).
-    static func restoreOriginal(path: String, backup: String) -> String? {
-        let fm = FileManager.default
-        guard let data = fm.contents(atPath: backup) else {
-            let reason = fm.fileExists(atPath: backup) ? "cannot read file" : "no such file"
-            return "cannot read backup \(backup): \(reason)"
-        }
-        do {
-            let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
-            do {
-                try handle.truncate(atOffset: 0)
-                try handle.write(contentsOf: data)
-                try handle.synchronize()
-                try? handle.close()
-            } catch {
-                try? handle.close()
-                return "cannot write \(path): \(error)"
-            }
-        } catch {
-            return "cannot write \(path): \(error)"
-        }
-        Log.write("restored \(path) from \(backup)")
-        return nil
     }
 }

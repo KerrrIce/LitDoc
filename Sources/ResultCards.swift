@@ -39,6 +39,10 @@
 // object's title/identifier is only a fallback. `share-finish <i> <service> [ok|cancel]`
 // drives the real delegate path with a freshly created service instance, without performing
 // anything.
+// J02b (2026-10-13): folder cards are about the COPY in the optimized dir — picture, Show in
+// Finder, Share, drag-out and the click-open all point at it. "Restore original" changes no
+// file any more: it puts the untouched original from the watched folder on the pasteboard
+// (log "restored <original> to the clipboard") and stays greyed out for "Already optimal".
 
 import AppKit
 import Combine
@@ -50,9 +54,13 @@ import SwiftUI
 struct ResultEvent {
     enum Kind { case folder, error }
     let kind: Kind
-    let path: String        // the file the card is about (picture, drag-out, ⌘C, Show in Finder)
+    let path: String        // the file the card is about (picture, drag-out, Show in Finder,
+                            // click-open, Share) — for folder results the COPY in the optimized dir
     let status: String      // the status line, exactly as the card shows it
-    let backup: String?     // Restore writes these bytes back; nil = nothing to restore
+    let source: String?     // folder results: the untouched ORIGINAL in the watched folder; also
+                            // the key that ties a result to its running card (which shows the original)
+    let original: String?   // "Restore original" puts this file on the pasteboard; nil = nothing
+                            // to restore ("Already optimal" — nothing was changed anywhere)
 
     var fileName: String { (path as NSString).lastPathComponent }
 }
@@ -93,15 +101,17 @@ final class ResultCards {
     }
 
     // PNGOptimizer.onResult delivers here (already on the main thread). The running card for
-    // the same file (J03d r2) becomes the result card — never a second card for one file; a
-    // file whose running card was closed (ⓧ or eviction, J03e) stays cardless.
+    // the same file (J03d r2) becomes the result card — never a second card for one file; the
+    // tie is the ORIGINAL path (the running card shows it, the result names the copy in its
+    // `source`). A file whose running card was closed (ⓧ or eviction, J03e) stays cardless.
     func show(_ event: ResultEvent) {
-        if let running = cards.first(where: { !$0.isDone && $0.event.path == event.path }) {
+        let key = event.source ?? event.path
+        if let running = cards.first(where: { !$0.isDone && $0.event.path == key }) {
             running.finalize(with: event)
             return
         }
-        if closedRunningPaths.contains(event.path) {
-            closedRunningPaths.remove(event.path)   // this result is consumed; a NEW run shows a card
+        if closedRunningPaths.contains(key) {
+            closedRunningPaths.remove(key)   // this result is consumed; a NEW run shows a card
             return
         }
         addCard(event: event, running: false)
@@ -114,7 +124,8 @@ final class ResultCards {
     func showRunning(path: String) {
         closedRunningPaths.remove(path)   // a genuinely new run of this path shows its card again
         guard !cards.contains(where: { !$0.isDone && $0.event.path == path }) else { return }
-        addCard(event: ResultEvent(kind: .folder, path: path, status: "Optimising…", backup: nil),
+        addCard(event: ResultEvent(kind: .folder, path: path, status: "Optimising…",
+                                   source: nil, original: nil),
                 running: true)
     }
 
@@ -399,10 +410,11 @@ final class CardModel: ObservableObject {
     func perform(_ action: Card.CardAction) { card?.perform(action) }
 
     // The optimisation result replaces the running face: status, error/restore state and a
-    // fresh picture of the finished file; the ring completes (J03d r2).
+    // fresh picture of the finished file (for folder results the copy in the optimized dir);
+    // the ring completes (J03d r2).
     fileprivate func apply(_ event: ResultEvent, thumbnail: NSImage?) {
         isError = event.kind == .error
-        restoreDisabled = event.backup == nil
+        restoreDisabled = event.original == nil
         status = event.status
         self.thumbnail = thumbnail
         state = .done
@@ -494,7 +506,7 @@ final class Card: NSObject {
             fileName: event.fileName,
             isError: running ? false : event.kind == .error,
             status: event.status,
-            restoreDisabled: running ? true : event.backup == nil,
+            restoreDisabled: running ? true : event.original == nil,
             thumbnail: Card.fillPicture(path: event.path),
             state: running ? .running : .done
         )
@@ -680,7 +692,7 @@ final class Card: NSObject {
     func finalize(with event: ResultEvent) {
         guard model.isRunning else { return }
         stopProgressClock()
-        self.event = event                // Restore & co. read the real backup from here on
+        self.event = event                // Restore & co. read the real original from here on
         model.apply(event, thumbnail: Card.fillPicture(path: event.path))
         hideScheduleChanged()
     }
@@ -758,29 +770,24 @@ final class Card: NSObject {
         NSWorkspace.shared.open(URL(fileURLWithPath: event.path))
     }
 
-    // "Restore original" (§5.4): the backup's bytes go back into the same inode, the optimised
-    // tag stays so the file is never re-optimised, and the restored file lands on the pasteboard.
+    // "Restore original" (§5.4, J02b): folder cards hold the COPY in the optimized dir, so
+    // restoring changes no file at all — the untouched original from the watched folder is
+    // put on the pasteboard as the usual 4-type item, pointing at the original.
     private func restoreOriginal() {
-        guard !model.restoreDisabled, let backup = event.backup else { return }
-        if let failure = PNGOptimizer.restoreOriginal(path: event.path, backup: backup) {
-            setStatus("Restore failed: \(failure)")
-            Log.write("error \(event.path): restore failed: \(failure)")
+        guard !model.restoreDisabled, let original = event.original else { return }
+        guard let data = FileManager.default.contents(atPath: original) else {
+            setStatus("Restore failed: cannot read \(original)")
+            Log.write("error \(event.path): restore failed: cannot read \(original)")
             return
         }
+        guard PNGOptimizer.Pasteboard.writeItem(path: original, data: data, name: owner.pasteboardName)
+        else {
+            Log.write("error \(original): pasteboard write failed")
+            return
+        }
+        Log.write("restored \(original) to the clipboard")
         setStatus("Restored original")
         model.disableRestore()
-        putFileOnPasteboard()
-    }
-
-    // (Restore's pasteboard half): the card's file as the usual 4-type item.
-    private func putFileOnPasteboard() {
-        guard let data = FileManager.default.contents(atPath: event.path) else {
-            Log.write("error \(event.path): cannot read file for pasteboard")
-            return
-        }
-        if !PNGOptimizer.Pasteboard.writeItem(path: event.path, data: data, name: owner.pasteboardName) {
-            Log.write("error \(event.path): pasteboard write failed")
-        }
     }
 
     // A new status line (the card's geometry is fixed, so this only swaps the text).

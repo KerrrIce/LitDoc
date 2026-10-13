@@ -15,14 +15,15 @@ if let source = config.optimiseCopy {
     let outcome = PNGOptimizer(config: config)
         .optimiseSync(path: source, mode: .copy(to: config.optimizedDir))
     switch outcome {
-    case .optimised(_, _, let output, _), .alreadyOptimal(let output, _):
+    case .optimised(_, _, let output), .alreadyOptimal(let output, _):
         print(output)
         exit(0)
     case .failed(let message):
         FileHandle.standardError.write("Cloppy: \(message)\n".data(using: .utf8)!)
         exit(1)
     case .retry:
-        // Unreachable in copy mode (no in-place write); the switch must still be exhaustive.
+        // Unreachable in copy mode (the changed-source guard runs in folder mode only); the
+        // switch must still be exhaustive.
         FileHandle.standardError.write("Cloppy: unexpected retry in copy mode\n".data(using: .utf8)!)
         exit(1)
     }

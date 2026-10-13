@@ -44,6 +44,10 @@
 # features. Every run passes --debug-dry-open, so a click only logs `open … with default
 # app` and no test ever opens Preview/Finder. The ⓧ button-row check (btncenter) proves the
 # three remaining buttons stay centred on the 196 pt card.
+# J02b (2026-10-13): folder cards are about the COPY in opt/ — the log lines, the open/Finder/
+# Share/drag paths and the pasteboard all name the copy, while error lines still name the
+# original in watch/. "Restore original" (C5) changes no file: it puts the untouched
+# watch-folder original on the pasteboard (log "restored <original> to the clipboard").
 # Snapshots: /tmp/cloppy-J03e/snap-final/hover (hovered done + running + error cards, the ⓧ
 # on light and dark faces).
 # Re-runnable: wipes the scratch folders (incl. snap-final) at the start.
@@ -210,6 +214,8 @@ mkdir -p "$S/watch" "$S/cache" "$S/opt" "$S/empty" "$S/snap" "$SNAPFINAL" \
 : > "$S/app-stdout.log"
 : > "$S/app-stderr.log"
 WATCH=$(realpath "$S/watch")   # the app realpath's --watch; log lines carry the resolved path
+OPT="$S/opt"                    # --optimized-dir as configured (NOT realpath'd): the copies'
+                                # log lines, card paths, opens and pasteboard URLs use this
 
 if [[ ! -x $APP_BIN ]]; then
   (cd "$ROOT" && ./build.sh >/dev/null) || { print "FAIL setup — build.sh failed"; exit 1 }
@@ -258,7 +264,7 @@ check S3 $(( $? == 0 )) "debug channel registered"
 # ---------------------------------------------------------------- C1 one card, exactly placed
 
 fresh_copy "$REF"; NAME1=$REPLY
-wait_for "optimised $WATCH/$NAME1 " 20
+wait_for "optimised $OPT/$NAME1 " 20
 sleep 0.6   # card event + pasteboard write hop to the main thread just after the log line
 dump_now
 
@@ -289,7 +295,7 @@ typeset -a ORDER=("$NAME1")
 for i in 2 3 4; do
   fresh_copy "${OTHERS[$(( i - 1 ))]}"; N=$REPLY
   ORDER+=("$N")
-  wait_for "optimised $WATCH/$N " 25
+  wait_for "optimised $OPT/$N " 25
   sleep 0.4
   hover_on "$N" || true
   dump_now; hover_all
@@ -318,7 +324,7 @@ check C2-right-aligned $(( RIGHT_OK && Y4 - VY == 16 )) "all right edges at x=${
 # 3 more results -> 7 in total -> exactly 5 cards, the 2 oldest evicted
 for i in 5 6 7; do
   fresh_copy "${OTHERS[$(( i - 4 ))]}"; N=$REPLY
-  wait_for "optimised $WATCH/$N " 25
+  wait_for "optimised $OPT/$N " 25
   sleep 0.4
   hover_on "$N" || true
   dump_now; hover_all
@@ -338,7 +344,7 @@ check C2-eviction $EVICT_OK "oldest two (${ORDER[1]}, ${ORDER[2]}) gone; newest 
 # ---------------------------------------------------------------- C3 auto-hide (no hover)
 
 fresh_copy "${OTHERS[1]}"; NAME3=$REPLY
-wait_for "optimised $WATCH/$NAME3 " 25   # the card appears right after this line; hides at +8 s
+wait_for "optimised $OPT/$NAME3 " 25   # the card appears right after this line; hides at +8 s
 sleep 7
 dump_now
 index_of_file "$NAME3"
@@ -352,7 +358,7 @@ check C3-gone-at-9.5s $(( ${#INDEX} == 0 )) "at ~9.5 s: card gone (index=${INDEX
 # ---------------------------------------------------------------- C4 hover pauses the hide
 
 fresh_copy "${OTHERS[2]}"; NAME4=$REPLY
-wait_for "optimised $WATCH/$NAME4 " 25
+wait_for "optimised $OPT/$NAME4 " 25
 sleep 0.4
 hover_on "$NAME4" || true
 sleep 12
@@ -372,34 +378,40 @@ dump_now
 index_of_file "$NAME4"
 check C4-gone-at-9.5s $(( ${#INDEX} == 0 )) "9.5 s after hover off: gone"
 
-# ---------------------------------------------------------------- C5 restore
+# ---------------------------------------------------------------- C5 restore (J02b: original → clipboard)
 
 fresh_copy "${OTHERS[3]}"; NAME5=$REPLY
 F5_SHA=$(sha "${OTHERS[3]}")
-wait_for "optimised $WATCH/$NAME5 " 25
+wait_for "optimised $OPT/$NAME5 " 25
 sleep 0.4
 hover_on "$NAME5" || true          # keep it alive through C5-C7
 dump_now
 index_of_file "$NAME5"
-INODE5=$(stat -f %i "$WATCH/$NAME5")
+ORIG5_SHA=$(sha "$WATCH/$NAME5")   # the untouched original (still the fixture bytes)
+COPY5_SHA=$(sha "$OPT/$NAME5")     # the copy the card is about
 "$S/postdebug" "action $INDEX restore"
-wait_for "restored $WATCH/$NAME5 from" 10
+wait_for "restored $WATCH/$NAME5 to the clipboard" 10
 sleep 0.4
-R_SHA=$(sha "$WATCH/$NAME5"); R_INODE=$(stat -f %i "$WATCH/$NAME5")
-[[ $R_SHA == $F5_SHA ]]; check C5-bytes $(( $? == 0 )) "restored sha ${R_SHA:0:12}... == fixture ${F5_SHA:0:12}..."
-check C5-inode $(( R_INODE == INODE5 )) "same inode: $INODE5 -> $R_INODE"
-[[ $(xattr -p com.lez.cloppy.optimised "$WATCH/$NAME5" 2>/dev/null) == true ]]; check C5-tag $(( $? == 0 )) "tag com.lez.cloppy.optimised still present"
+R_ORIG=$(sha "$WATCH/$NAME5"); R_COPY=$(sha "$OPT/$NAME5")
+[[ $R_ORIG == "$ORIG5_SHA" && $R_COPY == "$COPY5_SHA" ]]; check C5-files-unchanged $(( $? == 0 )) \
+  "no file changed: original ${R_ORIG:0:12}… (was ${ORIG5_SHA:0:12}…), copy ${R_COPY:0:12}… (was ${COPY5_SHA:0:12}…)"
+[[ $R_ORIG == "$F5_SHA" ]]; check C5-original-is-fixture $(( $? == 0 )) \
+  "the watch-folder original still holds the fixture bytes (${R_ORIG:0:12}… == ${F5_SHA:0:12}…)"
 PBOUT=$($PB "$PBNAME")
 [[ $(pbfield "$PBOUT" items) == 1 \
    && $(pbfield "$PBOUT" item0-types) == "com.lez.cloppy.optimised,public.file-url,public.png,public.utf8-plain-text" ]]; check C5-pb-item $(( $? == 0 )) \
   "pasteboard: $(pbfield "$PBOUT" items) item, types $(pbfield "$PBOUT" item0-types)"
-[[ $(pbfield "$PBOUT" item0-png-sha256) == $F5_SHA ]]; check C5-pb-png $(( $? == 0 )) "pasteboard png sha256 == fixture sha"
+[[ $(pbfield "$PBOUT" item0-png-sha256) == $F5_SHA ]]; check C5-pb-png $(( $? == 0 )) \
+  "pasteboard png sha256 == the ORIGINAL's (fixture) sha (${F5_SHA:0:12}…)"
+PB5STR=$(pbfield "$PBOUT" item0-string)
+[[ $PB5STR == "$WATCH/$NAME5" ]]; check C5-pb-original $(( $? == 0 )) \
+  "pasteboard path points at the original: $PB5STR"
 dump_now
 index_of_file "$NAME5"
 [[ $(card_status $INDEX) == "Restored original" ]]; check C5-status $(( $? == 0 )) "card status=\"$(card_status ${INDEX:-none})\""
-OPT_BEFORE=$(count_log "optimised $WATCH/$NAME5 ")
-sleep 12   # two rescans at 5 s: the tag must keep the restored file out
-OPT_AFTER=$(count_log "optimised $WATCH/$NAME5 ")
+OPT_BEFORE=$(count_log "optimised $OPT/$NAME5 ")
+sleep 12   # two rescans at 5 s: the tag must keep the original out
+OPT_AFTER=$(count_log "optimised $OPT/$NAME5 ")
 check C5-no-reoptimise $(( OPT_AFTER == OPT_BEFORE )) "optimised lines $OPT_BEFORE -> $OPT_AFTER after 12 s (need still 1)"
 
 # ---------------------------------------------------------------- C7 ⓧ close button + gap closing
@@ -473,7 +485,7 @@ LAT_CARD=$(awk -v a="$T34A" -v b="$T34B" 'BEGIN { printf "%.2f", b - a }')
 C34_OK=$(awk -v l="$LAT_CARD" 'BEGIN { print (l <= 0.6) ? 1 : 0 }')
 check C34-card-quick $(( C34_FOUND && C34_OK )) \
   "first card line ${LAT_CARD}s after the mv (need <= 0.60, found=$C34_FOUND)"
-wait_for "optimised $WATCH/lat.png " 25
+wait_for "optimised $OPT/lat.png " 25
 T34C=$EPOCHREALTIME
 LAT_OPT=$(awk -v a="$T34A" -v c="$T34C" 'BEGIN { printf "%.2f", c - a }')
 print "info: lat.png — card after ${LAT_CARD}s, optimised line after ${LAT_OPT}s"
@@ -481,15 +493,15 @@ close_file lat.png   # deterministic card set for the checks below: a hovered ca
 sleep 0.3            # otherwise linger (its auto-hide paused) and shift indexes later
 
 fresh_copy "$REF"; NAME9=$REPLY   # a fresh optimisation (also the byte source for C9)
-wait_for "optimised $WATCH/$NAME9 " 25
+wait_for "optimised $OPT/$NAME9 " 25
 sleep 0.4
 hover_on "$NAME9" || true
 
-# C9: an untagged copy of an already-optimised file
-cp "$WATCH/$NAME9" "$WATCH/already.png"
+# C9: an untagged copy of an already-optimised file (the COPY in opt/ now holds those bytes)
+cp "$OPT/$NAME9" "$WATCH/already.png"
 chmod u+w "$WATCH/already.png"
 xattr -d com.lez.cloppy.optimised "$WATCH/already.png" 2>/dev/null
-wait_for "already optimal $WATCH/already.png " 25
+wait_for "already optimal $OPT/already.png " 25
 sleep 0.5
 dump_now
 index_of_file "already.png"
@@ -561,6 +573,8 @@ index_of_file "$NAME15"
   "error card: \"$(card_status ${INDEX:-none})\""
 RO_OK=0; [[ $(sha "$WATCH/$NAME15") == $REF_SHA ]] && RO_OK=1
 check C15-byte-identical $RO_OK "read-only file byte-identical, mode still $(stat -f %Sp "$WATCH/$NAME15")"
+RO_COPY=0; [[ ! -e "$OPT/$NAME15" ]] && RO_COPY=1
+check C15-no-copy $RO_COPY "nothing written to opt/ when the marker cannot be set (J02b)"
 check C15-reason $(( $(grep -cF "cannot set xattr com.lez.cloppy.optimised: Permission denied" "$LOG") >= 1 )) \
   "log line: $(grep -E 'Z error .*cannot set xattr' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 
@@ -706,17 +720,17 @@ check C39-nothing-activated $(( C39_ACT == 0 )) "$C39_ACT explicit-activation li
 # C40 runs in run 4; a drag never counts as a click — C25.)
 dump_now
 index_of_file "$NAME9"
-O40A=$(count_log "open $WATCH/$NAME9 with default app")
+O40A=$(count_log "open $OPT/$NAME9 with default app")
 "$S/postdebug" "click $INDEX"
-wait_for "open $WATCH/$NAME9 with default app" 5
-O40B=$(count_log "open $WATCH/$NAME9 with default app")
+wait_for "open $OPT/$NAME9 with default app" 5
+O40B=$(count_log "open $OPT/$NAME9 with default app")
 check C40-click-opens $(( O40B == O40A + 1 )) \
-  "click on the done card -> $(grep -F "open $WATCH/$NAME9 with default app" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+  "click on the done card -> $(grep -F "open $OPT/$NAME9 with default app" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 "$S/postdebug" "hover $INDEX off"
 sleep 0.2
 "$S/postdebug" "click-real $INDEX"
 sleep 0.5
-O40C=$(count_log "open $WATCH/$NAME9 with default app")
+O40C=$(count_log "open $OPT/$NAME9 with default app")
 SK40=$(grep -c 'click-real skipped' "$LOG")
 check C40-real-click-opens $(( O40C == O40B + 1 && SK40 == 0 )) \
   "real mouse down/up at the card's centre (overlay hidden): opens $(( O40C - O40B )) time(s), $SK40 skip(s)"
@@ -784,22 +798,22 @@ sleep 0.3
 # (each card hides 8 s after it appears — the set builds in ~6 s, snapshot straight after).
 
 fresh_copy "${OTHERS[5]}"; NAMEF=$REPLY
-wait_for "optimised $WATCH/$NAMEF " 25
+wait_for "optimised $OPT/$NAMEF " 25
 sleep 0.3
 
 fresh_copy "$REF"; NAMER=$REPLY
-wait_for "optimised $WATCH/$NAMER " 25
+wait_for "optimised $OPT/$NAMER " 25
 sleep 0.3
 dump_now
 index_of_file "$NAMER"
 "$S/postdebug" "action $INDEX restore"
-wait_for "restored $WATCH/$NAMER from" 10
+wait_for "restored $WATCH/$NAMER to the clipboard" 10
 sleep 0.2
 
-cp "$WATCH/$NAME9" "$WATCH/already2.png"   # REF-optimised bytes: >= 50 KB, so the watcher takes it
+cp "$OPT/$NAME9" "$WATCH/already2.png"   # REF-optimised bytes: >= 50 KB, so the watcher takes it
 chmod u+w "$WATCH/already2.png"
 xattr -d com.lez.cloppy.optimised "$WATCH/already2.png" 2>/dev/null
-wait_for "already optimal $WATCH/already2.png " 25
+wait_for "already optimal $OPT/already2.png " 25
 sleep 0.2
 
 cp "${OTHERS[1]}" "$WATCH/readonly2.png"
@@ -910,7 +924,7 @@ L33B=$(card_log_line $NAME33)
 P33B=$(print -r -- "$L33B" | sed -nE 's/.* progress=([0-9.]+)$/\1/p')
 check C33-ring-advances $(( $(awk -v a="${P33A:-0}" -v b="${P33B:-0}" 'BEGIN { print (b > a) ? 1 : 0 }') )) \
   "progress $P33A -> $P33B one second later (ring moves while running)"
-wait_for "optimised $WATCH/$NAME33 " 30
+wait_for "optimised $OPT/$NAME33 " 30
 sleep 0.5
 dump_now
 index_of_file "$NAME33"
@@ -966,8 +980,8 @@ if (( ${#RUNPNGS[@]} >= 2 )); then
 fi
 check SNAP-running-pngs $RUNSNAP_OK \
   "${#RUNPNGS[@]} snapshot PNG(s) in /tmp/cloppy-J03d/snap-final/running ($(ls -l /tmp/cloppy-J03d/snap-final/running | tail -n +2 | awk '{print $9, $5}' | tr '\n' ' '))"
-wait_for "optimised $WATCH/$NAMER1 " 40
-wait_for "optimised $WATCH/$NAMER2 " 40
+wait_for "optimised $OPT/$NAMER1 " 40
+wait_for "optimised $OPT/$NAMER2 " 40
 
 # the error card for C38 and the J03e snapshot set: a read-only file fails at the tagging
 # step (its own card: running first, then the error face) — hovered at once so it never
@@ -1024,20 +1038,20 @@ dump_now
 index_of_file "$NAME38"
 check C38-close-click $(( ${#INDEX} == 0 )) \
   "a real click at the ⓧ's frame closed the running card (index=${INDEX:-none})"
-wait_for "optimised $WATCH/$NAME38 " 60
+wait_for "optimised $OPT/$NAME38 " 60
 sleep 0.8
 PB38=$(pbfield "$("$PB" "$PBNAME")" item0-png-sha256)
-[[ $PB38 == $(sha "$WATCH/$NAME38") ]]; PB38_OK=$?
+[[ $PB38 == $(sha "$OPT/$NAME38") ]]; PB38_OK=$?
 dump_now
 index_of_file "$NAME38"
-check C38-optimisation-finished $(( $(count_log "optimised $WATCH/$NAME38 ") == 1 )) \
-  "the optimisation still finished: $(count_log "optimised $WATCH/$NAME38 ") optimised line(s) (need 1)"
-check C38-pasteboard $(( PB38_OK == 0 )) "test pasteboard holds the result (sha ${PB38:0:12}... == file sha)"
+check C38-optimisation-finished $(( $(count_log "optimised $OPT/$NAME38 ") == 1 )) \
+  "the optimisation still finished: $(count_log "optimised $OPT/$NAME38 ") optimised line(s) (need 1)"
+check C38-pasteboard $(( PB38_OK == 0 )) "test pasteboard holds the result (sha ${PB38:0:12}... == copy's sha)"
 check C38-no-new-card $(( ${#INDEX} == 0 )) "no card for $NAME38 after the result (index=${INDEX:-none})"
 
 # a hovered DONE card: the full row with Close first, `action <i> close` removes it at once
 fresh_copy "$REF"; NAME38B=$REPLY
-wait_for "optimised $WATCH/$NAME38B " 30
+wait_for "optimised $OPT/$NAME38B " 30
 sleep 0.5
 hover_on "$NAME38B" || true
 dump_now
@@ -1081,7 +1095,7 @@ for i in {1..12}; do
   sleep 0.08
   [[ $(card_log_line $NAMEE2) == *"state=running"* ]] && { E2_FOUND=1; break; }
 done
-wait_for "optimised $WATCH/$NAMEE1 " 40   # E1 done while E2 still optimises
+wait_for "optimised $OPT/$NAMEE1 " 40   # E1 done while E2 still optimises
 hover_on "$NAMEE1" || true
 dump_now
 index_of_file "$NAMEE2"
@@ -1105,7 +1119,7 @@ if (( ${#EPNGS[@]} == 3 )); then
 fi
 check SNAPJ3e-pngs $ESNAP_OK \
   "${#EPNGS[@]} snapshot PNG(s) in $SNAPFINALE/hover ($(ls -l "$SNAPFINALE/hover" | tail -n +2 | awk '{print $9, $5}' | tr '\n' ' '))"
-wait_for "optimised $WATCH/$NAMEE2 " 40
+wait_for "optimised $OPT/$NAMEE2 " 40
 stop_app_checked E-stop
 rm -f "$WATCH/$NAMEE_ERR"   # untagged failure — keep later runs' rescans clean
 
@@ -1127,7 +1141,7 @@ C35_RUN=0
 [[ $(card_field ${INDEX:-0} state) == running ]] && C35_RUN=1
 check C35-still-running $(( C35_SEEN && ${#INDEX} > 0 && C35_RUN )) \
   "after 9 s running: index=${INDEX:-none} state=$(card_field ${INDEX:-0} state) hidesIn=$(card_field ${INDEX:-0} hidesIn)"
-wait_for "optimised $WATCH/$NAME35 " 90   # 10 s of sleep per tool + the real runs
+wait_for "optimised $OPT/$NAME35 " 90   # 10 s of sleep per tool + the real runs
 sleep 7
 dump_now
 index_of_file "$NAME35"
@@ -1157,7 +1171,7 @@ start_app
 wait_started 10
 for i in {1..30}; do
   fresh_copy "$REF"
-  wait_for "optimised $WATCH/$REPLY " 25
+  wait_for "optimised $OPT/$REPLY " 25
   if (( i == 5 )); then
     sleep 1   # 5 cards visible
     FP_A=$(footprint)

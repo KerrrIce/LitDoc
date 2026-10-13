@@ -16,8 +16,10 @@ final class FolderWatcher {
         | Int(kFSEventStreamEventFlagKernelDropped)
         | Int(kFSEventStreamEventFlagRootChanged)
     // Only arrivals count: Created or Renamed into place (a browser finishing a download, or
-    // screencapture mv-ing its hidden temp file to the final name). Our own in-place writes are
-    // plain modifications and must not re-trigger anything.
+    // screencapture mv-ing its hidden temp file to the final name). Cloppy's own folder-mode
+    // writes land in the optimized dir (never watched — Config refuses --watch ==
+    // --optimized-dir), and tagging an original is a plain modification, so neither
+    // re-triggers anything.
     private static let appearedFlags = Int(kFSEventStreamEventFlagItemCreated)
         | Int(kFSEventStreamEventFlagItemRenamed)
 
@@ -180,10 +182,9 @@ final class FolderWatcher {
 
     // MARK: - candidates
 
-    // .png, not hidden, a regular file, within the size window. Tagged files are skipped
-    // silently: FSEvents keeps the Created flag on events that follow our own in-place writes,
-    // and logging those would echo every optimisation back into the log. Vanished paths (the
-    // old name of a rename) stay silent too.
+    // .png, not hidden, a regular file, within the size window. Tagged files (every original
+    // Cloppy has already processed, J02b) are skipped silently — logging them would echo every
+    // optimisation back into the log. Vanished paths (the old name of a rename) stay silent too.
     private func isCandidate(_ path: String, logIgnored: Bool) -> Bool {
         func ignore(_ reason: String) -> Bool {
             if logIgnored { Log.write("ignored \(path): \(reason)") }
@@ -246,7 +247,9 @@ final class FolderWatcher {
     }
 
     private func handOff(_ path: String) {
-        optimizer.optimise(path: path, mode: .inPlace) { [weak self] outcome in
+        // J02b: folder mode writes an optimised COPY into --optimized-dir; the original stays
+        // untouched in the watched folder (only the marker xattr is added, inside the optimiser).
+        optimizer.optimise(path: path, mode: .folderCopy(to: config.optimizedDir)) { [weak self] outcome in
             guard let self else { return }
             self.eventQueue.async { self.finished(path, outcome: outcome) }
         }
