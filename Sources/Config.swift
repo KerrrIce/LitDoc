@@ -21,12 +21,15 @@ struct Config {
     let debugSlowTools: Double    // tests: sleep this long before each tool run (running-card checks)
     let debugDryOpen: Bool        // tests: a card click logs the open without opening anything (J03e r2)
     let optimiseCopy: String?     // one-shot: optimise a copy of this file into --optimized-dir, then exit
+    let toolTimeout: Double       // per-tool deadline in seconds (audit A04); SIGTERM, then SIGKILL
+    let debugFail: DebugFail?     // tests only (audit A06): fail one publishing step on purpose
 
     private static let usage = [
         "usage: Cloppy [--watch <folder>] [--optimized-dir <folder>] [--cache-dir <folder>]",
         "              [--log <file>] [--tools-dir <folder>] [--pasteboard <name>]",
-        "              [--rescan-interval <seconds>] [--optimise-copy <file>] [--debug-commands]",
-        "              [--show-in-screenshots] [--debug-no-fsevents] [--print-config] [--help]",
+        "              [--rescan-interval <seconds>] [--tool-timeout <seconds>]",
+        "              [--optimise-copy <file>] [--debug-commands] [--show-in-screenshots]",
+        "              [--debug-no-fsevents] [--print-config] [--help]",
         "",
         "  --watch <folder>            folder to watch for new PNGs (default: none)",
         "  --optimized-dir <folder>    where the optimised copies are written (watched-folder",
@@ -40,6 +43,9 @@ struct Config {
         "  --pasteboard <name>         write results to NSPasteboard(name:) instead of the general",
         "                              pasteboard (tests use this to leave the real clipboard alone)",
         "  --rescan-interval <seconds> safety rescan every N seconds, default 60",
+        "  --tool-timeout <seconds>    per-tool deadline: a pngquant/oxipng run longer than this",
+        "                              is killed and fails that file; the queue carries on",
+        "                              (default 120)",
         "  --optimise-copy <file>      one-shot: optimise a copy of <file> into --optimized-dir,",
         "                              print its path and exit (no watching, no pasteboard)",
         "  --show-in-screenshots       let result cards appear in screenshots (debug)",
@@ -47,11 +53,13 @@ struct Config {
         "  --debug-commands            accept com.lez.cloppy.debug distributed notifications that", 
         "                              drive the result cards and the menu bar (tests/QC;",
         "                              dump/snapshot/action/hover/drag/click/click-real/",
-        "                              close-click/share-menu/share-finish/menu)",
+        "                              close-click/share-menu/share-finish/screen-change/menu)",
         "  --debug-dry-open             a card click logs the default-app open without opening",
         "                              anything (tests)",
         "  --debug-slow-tools <secs>   sleep <secs> before each pngquant/oxipng run, so the",
         "                              running card's progress ring can be observed (tests)",
+        "  --debug-fail <step>         tests only: make one publishing step fail — tag-copy,",
+        "                              publish or tag-original (nothing may be left behind)",
         "  --print-config              print the resolved settings and exit",
         "  --help                      show this help and exit",
     ].joined(separator: "\n")
@@ -73,13 +81,16 @@ struct Config {
         var debugDryOpen = false
         var debugSlowTools: Double?
         var printConfig = false
+        var toolTimeout: Double?
+        var debugFail: DebugFail?
 
         var i = 1
         while i < args.count {
             let arg = args[i]
             switch arg {
             case "--watch", "--optimized-dir", "--cache-dir", "--log", "--tools-dir",
-                 "--pasteboard", "--rescan-interval", "--optimise-copy", "--debug-slow-tools":
+                 "--pasteboard", "--rescan-interval", "--optimise-copy", "--debug-slow-tools",
+                 "--tool-timeout", "--debug-fail":
                 guard i + 1 < args.count, !args[i + 1].hasPrefix("-") else {
                     usageError("missing value for \(arg)")
                 }
@@ -96,11 +107,21 @@ struct Config {
                         usageError("--rescan-interval needs a positive number of seconds, got: \(value)")
                     }
                     rescanInterval = seconds
+                case "--tool-timeout":
+                    guard let seconds = Double(value), seconds > 0 else {
+                        usageError("--tool-timeout needs a positive number of seconds, got: \(value)")
+                    }
+                    toolTimeout = seconds
                 case "--debug-slow-tools":
                     guard let seconds = Double(value), seconds >= 0 else {
                         usageError("--debug-slow-tools needs a non-negative number of seconds, got: \(value)")
                     }
                     debugSlowTools = seconds
+                case "--debug-fail":
+                    guard let step = DebugFail(rawValue: value) else {
+                        usageError("--debug-fail needs tag-copy, publish or tag-original, got: \(value)")
+                    }
+                    debugFail = step
                 default: optimiseCopy = expand(value)
                 }
                 i += 2
@@ -141,7 +162,9 @@ struct Config {
             debugCommands: debugCommands,
             debugSlowTools: debugSlowTools ?? 0,
             debugDryOpen: debugDryOpen,
-            optimiseCopy: optimiseCopy
+            optimiseCopy: optimiseCopy,
+            toolTimeout: toolTimeout ?? 120,
+            debugFail: debugFail
         )
         // J02b: the optimized dir must never be the watched folder — Cloppy would watch (and
         // re-process) its own tagged copies, and a screenshot would collide with itself.
@@ -163,6 +186,8 @@ struct Config {
             print("debugSlowTools: \(debugSlowTools ?? 0)")
             print("debugDryOpen: \(debugDryOpen)")
             print("optimiseCopy: \(optimiseCopy ?? "none")")
+            print("toolTimeout: \(config.toolTimeout)")
+            print("debugFail: \(debugFail?.rawValue ?? "none")")
             exit(0)
         }
         return config

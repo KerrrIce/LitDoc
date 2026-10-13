@@ -12,6 +12,7 @@ let config = Config.parse(CommandLine.arguments)  // exits 0/64/66 for --help/--
 if let source = config.optimiseCopy {
     config.prepareFilesystem()
     Log.open(path: config.logFile)
+    PNGOptimizer.removeStaleTempCopies(in: config.optimizedDir)   // audit A02: startup sweep
     let outcome = PNGOptimizer(config: config)
         .optimiseSync(path: source, mode: .copy(to: config.optimizedDir))
     switch outcome {
@@ -31,6 +32,7 @@ if let source = config.optimiseCopy {
 
 config.prepareFilesystem()
 Log.open(path: config.logFile)
+PNGOptimizer.removeStaleTempCopies(in: config.optimizedDir)   // audit A02: startup sweep
 SingleInstance.take(cacheDir: config.cacheDir)   // one Cloppy per cache dir (J07): exit 75 if taken
 
 let app = NSApplication.shared
