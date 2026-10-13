@@ -33,7 +33,7 @@ optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboa
 | Folder watch | `~/Documents/ScreenShots`, replace original in place, put the result on the clipboard. |
 | Clipboard | Copied PNGs are optimised and the clipboard is **replaced** with the optimised version. **Latest only** — no accumulation (Clop's `copyConsecutiveClipboardImages` is not carried over). |
 | Result card | Floating card, **bottom-right**, auto-hides after **8 s**, stays while hovered. |
-| Card actions | (2026-10-12) **Clop-like** card: picture as background, buttons float on it on hover; click = show the clean picture + select; Space = Quick Look; ⌘C = copy (no Copy button); double-click = open in Preview; **Open** button = default app; drag right = close (no Close button); **Share** menu with AirDrop, Mail, Blip, LocalSend; "Already optimal" keeps a greyed-out Restore; error cards keep the technical message. |
+| Card actions | (2026-10-12) **Clop-like** card: picture as background, buttons float on it on hover; click = show the clean picture + select; Space = Quick Look; ⌘C = copy (no Copy button); double-click = open in Preview; **Open** button = default app; **red ⓧ top-left = close** (drag right removed 2026-10-13); **Share** menu with AirDrop, Mail, Blip, LocalSend; "Already optimal" keeps a greyed-out Restore; error cards keep the technical message. |
 | Full-screen screenshots | (2026-10-12) ⌘⇧3 saves one file per display (macOS behaviour; no setting limits it to the pointer's display). **Left as is**: Cloppy optimises every file macOS saves; for one display use ⌘⇧5 → Capture Entire Screen → click the display, or ⌘⇧4. |
 | Drop zone | Appears while a **PNG or PDF** file is being dragged, showing "Drag to optimize". |
 | Dropped PNG | Optimised **copy** in **`/Users/lez/Documents/OptimizedPics`**; original untouched; result on the clipboard; name clash → `<name> 2.png`. |
@@ -131,9 +131,10 @@ card instead of failing silently.
   - selected card + **⌘C** → copies the card's file (PNG: the same pasteboard item as automatic copies; PDF: file
     URL + PDF data); the card briefly says "Copied". There is no Copy button;
   - **double-click** → opens the file in **Preview**;
-  - **drag the card to the right** (toward the screen's right edge) → it follows the pointer and, released far
-    enough right, slides off and closes; otherwise it springs back. There is no Close button. A drag that starts in
-    any other direction drags the file out to other apps (Finder, Mail, …) as before.
+  - **Close button** (user, 2026-10-13; replaces drag-right-to-close, which the screen edge made unusable — the
+    pointer can't travel past the right edge): a red ⓧ (white x in a red circle) at the card's **top-left
+    corner**, shown on hover, on every card (also running and error cards). Dragging the card in any direction
+    drags the file out to other apps (Finder, Mail, …).
 - Buttons (changed 2026-10-12 after the user tried the Phase 2 cards):
   - folder PNG: **Restore original** (writes the backup back in place and copies it; greyed out when there is
     nothing to restore, e.g. "Already optimal"), **Open**, Show in Finder, Share;
@@ -142,8 +143,7 @@ card instead of failing silently.
   - PDF: Open, Show in Finder, Share; warning/error text when relevant;
   - **Open** (user, 2026-10-12) opens the file with its **default app** (Preview for PNG/PDF on this Mac today);
     double-click still opens it in Preview explicitly;
-  - error: no buttons; the card shows the technical error message (kept as is) and closes by dragging right or
-    auto-hide.
+  - error: no action buttons (only the ⓧ); the card shows the technical error message (kept as is).
 - **Share** opens a menu with exactly **AirDrop, Mail, Blip, LocalSend**, in that order (the system share
   services / share extensions; one that isn't available is left out). It shares the card's file. The card
   doesn't auto-hide while the menu is open, a share is in progress, or Quick Look shows its file. Every share
