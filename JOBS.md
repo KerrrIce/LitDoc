@@ -13,7 +13,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03c share/QL placement, triple-click, Open button | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
 | J03d hand-off, tiny anchor, drag fix, immediate cards | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
 | J03e close button + share-target fix + click opens | `job/03e-close-localsend` | 0159fe56 | 2026-10-13 | merged | pass, 2 rounds — user hand check pending |
-| J02b screenshots → copy in OptimizedPics (+ LocalSend Open With) | `job/02b-copy-mode` | a6cc0015 | 2026-10-13 | running (round 2) | user decisions 2026-10-13 |
+| J02b screenshots → copy in OptimizedPics (+ LocalSend Open With) | `job/02b-copy-mode` | a6cc0015 | 2026-10-13 | merged | pass, 2 rounds — user hand check pending |
 | J09 cleanup: OptimizedPics + Cloppy caches | `job/09-optimizedpics` (screenshot-cleanup repo) | 6174a8a8 | 2026-10-13 | merged + installed | pass, 2 rounds (README claim) |
 
 <!-- Entry template, add below for each job:
@@ -251,4 +251,11 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   BEFORE the copy is written → a failed copy write (disk full / no OptimizedPics access) leaves the screenshot marked
   done without a copy, never retried. → round 2: write copy, then tag original (delete copy if tagging fails); T7d;
   plus LocalSend via Open With (brief J02b-round2-localsend).
+- J02b round 2: copy written first, original tagged after (copy removed if tagging fails; T7d unwritable opt/ →
+  original untagged, retried after chmod + touch); LocalSend via NSWorkspace open with LocalSend.app (`share-pick` dry,
+  C41). Worker J02 75/75, J03 120/120. Supervisor: own check `/tmp/cloppy-qc/J02b/orig.sh` — original sha/size/birth/
+  mtime/xattrs unchanged + marker, copy 133,724 B in opt/; `tests/J03.sh` 120/120 (incl. J02 75/75, C5 Restore =
+  original on the pasteboard, C15 nothing in opt/, C41, C16 45.4 MB / +5.3 MB). Side effects none (Blip/LocalSend
+  download folders = the user's own transfers; real OptimizedPics still empty).
+- Merged: `97ae808` on 2026-10-13.
 
