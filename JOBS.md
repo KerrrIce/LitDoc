@@ -319,3 +319,13 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   matters for J05), A02–A12 confirmed in code with lower live severity for most, A13 rejected (PLAN §5.4 already
   documents LocalSend via Open With). No fixes dispatched yet.
 - Merged: `b4af399` on 2026-10-13.
+
+## J10 — audit fixes (started 2026-10-13)
+- User: "permission granted. You can send the fix job now." (approved: A01, A03, A04, A05, A02, A06; supervisor added
+  the small A09 and A10 in the same code, plus silencing the "stack screen disconnected" log line when no card is shown).
+- PLAN updated first (`6a7e8a5`): §5.1 Safety rules, §6 Installer safety row, §10 J10 row.
+- Brief `/tmp/cloppy-qc/briefs/J10.md`; worker `pi/zai/glm-5.3` (max), worktree `job/10-audit-fixes`. Failing-first
+  tests N1–N16 in a new tests/J10.sh; the real agent's pid must be unchanged before/after the tests.
+- Not in scope: A07, A08, A11, A12 (Low), A13 (rejected).
+- J08 note: the user allowed the Documents access; the live log shows `watching /Users/lez/Documents/ScreenShots`
+  at 13:46:06Z. Still waiting for a test screenshot.
