@@ -12,6 +12,8 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | merged | pass, 4 rounds — user hand check pending |
 | J03c share/QL placement, triple-click, Open button | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
 | J03d hand-off, tiny anchor, drag fix, immediate cards | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
+| J03e close button + share-target fix (+ click opens) | `job/03e-close-localsend` | 0159fe56 | 2026-10-13 | running (round 2) | user bug reports + requests |
+| J09 cleanup: OptimizedPics + Cloppy caches | `job/09-optimizedpics` (screenshot-cleanup repo) | 6174a8a8 | 2026-10-13 | merged + installed | pass, 2 rounds (README claim) |
 
 <!-- Entry template, add below for each job:
 
@@ -193,4 +195,38 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Running-card snapshots OK (`/tmp/cloppy-qc/J03d-running.png`). Tests contain no pkill/killall any more.
   Side effects: none from Cloppy (new screenshots untagged; Finder .DS_Store files). Baselines refreshed.
 - Merged: `89ff92d` on 2026-10-12.
+
+## User hand check of J03d + decisions (2026-10-13)
+- LocalSend still doesn't respond. Demo log: `share LocalSend shared`, never `handed off to …` → finishShare's
+  objc_getAssociatedObject on the delegate's NSSharingService returns nil (macOS hands back another object), so the
+  hand-off branch never runs (C32 tested only the decision, not the delegate path). → J03e item 2.
+- Drag right to close still "stuck at the edge": the pointer itself stops at the screen's right edge (no display to
+  the right of the built-in; card 16 pt from the edge). User: replace it with a red ⓧ close button top-left. → J03e.
+- Markup: Cloppy's Quick Look shows no Markup button (user). The Markup editor is the action extension
+  `com.apple.MarkupUI.Markup` (ui-services, editor role) — only reachable through private NSExtension API. User chose:
+  **click opens** (default app), remove the Open button; via AskUserQuestion: **drop ⌘C and Space** (and selection,
+  double-click, click-to-collapse).
+- User: **screenshots → optimised copy in ~/Documents/OptimizedPics, original in ScreenShots untouched** (Restore =
+  copy the original). PLAN.md §1/§2/§5.2/§5.4 rewritten (`642c766`).
+- User: extend screenshot-cleanup to OptimizedPics now (OK given after the exact effect was explained: 0 files
+  trashed today, 32 Clop backups deleted as at every login, possible new Documents prompt, rollback) → J09
+  dispatched in a worktree of the screenshot-cleanup repo; the supervisor installs after QC.
+
+## J09 — screenshot-cleanup: OptimizedPics + Cloppy caches (done early, user OK 2026-10-13)
+- Brief: cleanup.sh also trashes OptimizedPics files born > 30 days ago (same rule as ScreenShots) and empties
+  ~/Library/Caches/Cloppy/{backups,clipboard}; paths/trash command overridable for tests; README; no install by worker.
+- Worker: pi/zai/glm-5.3 (max), agent 6174a8a8, worktree of the screenshot-cleanup repo.
+- Rounds: 2 (README claimed the copies "can always be regenerated … loses nothing" — false, originals age out too).
+- QC: `tests/cleanup-test.sh` 17/17 (re-run by supervisor); real-path DRY_RUN: would delete 32 Clop backups, nothing
+  old enough to trash, Cloppy caches missing (skipped).
+- Merged `612f356` in ~/Customization/screenshot-cleanup (not pushed). **Installed by the supervisor** (`./install.sh`,
+  2026-10-13 05:07Z): RunAtLoad run exit 0; log `deleted 32 Clop backup(s)` + 2 `skipped … missing`; ScreenShots 53 → 53
+  entries, OptimizedPics 0 → 0, Clop backups 32 → 0; no Documents prompt needed (folders read fine). Rollback:
+  `git revert 612f356` + `./install.sh`, or `./install.sh --uninstall`.
+- J03e round 1: ⓧ close button (AppKit sibling view over the hosting view — inside NSHostingView it didn't draw),
+  drag-to-close removed (drag = file drag-out in any direction), share target remembered on the card (fallback match
+  by extension id/title), `yielded to` log, debug `close-click` (real event path) and `share-finish` (fresh service
+  instance; C39 fails on the old code: `share LocalSend shared` / `share Blip failed: …cancelled`). Worker 134/134.
+  Snapshots (`/tmp/cloppy-qc/J03e-hover.png`): ⓧ visible top-left on error, done and running cards. → round 2:
+  click opens (default app), remove Open/⌘C/Space/selection/double-click/collapse; `--debug-dry-open`.
 
