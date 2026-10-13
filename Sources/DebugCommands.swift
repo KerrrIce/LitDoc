@@ -47,6 +47,10 @@
 //                                 would show real share UI) and only with --debug-dry-open,
 //                                 where it logs "share LocalSend: would open …" instead of
 //                                 opening the app (J02b round 2)
+//   menu                          log the menu-bar items (titles/states) and the icon name
+//   menu pause|resume             the Pause item's action (MenuBar.swift, J07)
+//   menu open-log                 the Open-log item's action (log-only with --debug-dry-open)
+//   menu quit                     the Quit item's action: logs "stopped (quit)" and exit 0
 // Removed in J03e round 2 with the interactions they drove: select, keys (⌘C/Space/Quick
 // Look), doubleclick and clicks (Preview), `action open/copy`.
 // There is deliberately no `action <i> share …`: tests must never actually share anything;
@@ -58,16 +62,20 @@ final class DebugCommands {
     static let notificationName = Notification.Name("com.lez.cloppy.debug")
 
     private let cards: ResultCards
+    private let menuBar: MenuBar
     private var observer: NSObjectProtocol?
 
-    init(cards: ResultCards) {
+    init(cards: ResultCards, menuBar: MenuBar) {
         self.cards = cards
+        self.menuBar = menuBar
         observer = DistributedNotificationCenter.default().addObserver(
             forName: DebugCommands.notificationName, object: nil, queue: .main
-        ) { [weak cards] note in
+        ) { [weak cards, weak menuBar] note in
             guard let command = note.object as? String else { return }
             Log.write("debug \(command)")
-            cards?.handle(command)
+            // `menu …` drives the menu bar (J07), everything else the result cards.
+            if command == "menu" || command.hasPrefix("menu ") { menuBar?.handle(command) }
+            else { cards?.handle(command) }
         }
         Log.write("debug commands enabled (\(DebugCommands.notificationName.rawValue))")
     }

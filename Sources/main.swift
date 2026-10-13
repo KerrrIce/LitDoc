@@ -31,6 +31,7 @@ if let source = config.optimiseCopy {
 
 config.prepareFilesystem()
 Log.open(path: config.logFile)
+SingleInstance.take(cacheDir: config.cacheDir)   // one Cloppy per cache dir (J07): exit 75 if taken
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)  // no Dock icon; Info.plist has LSUIElement too

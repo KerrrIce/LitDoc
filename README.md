@@ -1,0 +1,124 @@
+# Cloppy
+
+Cloppy is a small menu-bar app that optimises PNG screenshots — today only files appearing
+in `~/Documents/ScreenShots`. [Clop](https://lowtechguys.com/clop/) stays installed for
+videos; Cloppy is to take over its image work (see "Cut-over from Clop" below — done by the
+supervisor with the user's OK, not yet run).
+
+## What it does today
+
+1. Watches `~/Documents/ScreenShots`. Every new PNG (50 KB–50 MB, not hidden, not already
+   handled) is optimised with Clop's exact recipe:
+   `pngquant --speed 4 --quality 0-100` then `oxipng -o 2 --strip safe`
+   (≈ −73 % on a real screenshot, no visible loss, the 144 dpi `pHYs` marker kept).
+2. The **original stays untouched** in ScreenShots (it only gains a `com.lez.cloppy.optimised`
+   marker so it is never processed twice). The optimised **copy lands in
+   `~/Documents/OptimizedPics`** and goes on the clipboard.
+3. A result card (bottom-right, 8 s, pauses on hover) shows the saving. Click opens the copy,
+   dragging the card drags the file out; buttons: ⓧ close, **Restore original** (puts the
+   untouched screenshot on the clipboard), **Show in Finder**, **Share** (AirDrop, Mail,
+   Blip; LocalSend opens the app directly — its share extension does not deliver here).
+4. The menu-bar icon has **Pause automatic optimisation** (while paused nothing new is
+   touched, and screenshots that arrive during the pause stay untouched after Resume too),
+   **Open log** and **Quit Cloppy** (stays quit; a crash is restarted by launchd).
+
+Clipboard watching, the drag-and-drop drop zone and PDF compression are planned (PLAN.md);
+not built yet. One Cloppy runs per cache folder — a second instance exits with code 75.
+
+## How it works
+
+| Piece | What it does |
+|---|---|
+| `Sources/FolderWatcher.swift` | FSEvents on the watched folder (size-stable wait, like `dmg-watch`), a safety rescan every 60 s for files whose event was missed, restart on FSEvents trouble. Pause-aware. |
+| `Sources/PNGOptimizer.swift` | Serial pngquant → oxipng pipeline; the tools only ever touch copies under `~/Library/Caches/Cloppy/work/`. Writes the copy to OptimizedPics, tags the original, updates the clipboard. |
+| `Sources/ResultCards.swift` + `ShareServices.swift` | The result cards and their Share targets. |
+| `Sources/MenuBar.swift` | Status item, pause bookkeeping, Open log, Quit. |
+| `Sources/SingleInstance.swift` | `flock` on `<cache>/cloppy.lock`; a second instance on the same cache exits 75. |
+| `build.sh` → `Cloppy.app` | Swift/AppKit, `LSUIElement` (no Dock icon), ad-hoc signed. |
+| LaunchAgent `com.lez.cloppy` | Runs the app at login; `KeepAlive {SuccessfulExit: false}` restarts crashes but not Quit. |
+| `tests/J02.sh`, `tests/J03.sh`, `tests/J07.sh` | The PNG/folder tests, the card tests, and the menu-bar/install tests (all against scratch folders under `/tmp`). |
+
+`~/Customization/screenshot-cleanup` trashes ScreenShots and OptimizedPics files older than
+30 days at every login and empties Cloppy's caches.
+
+## Install / update / uninstall
+
+```sh
+./install.sh              # build, install the app + LaunchAgent, start it
+./install.sh --print      # show the resolved paths and arguments, install nothing
+./install.sh --uninstall  # unload the agent; remove the app, the plist and the cache
+```
+
+It installs `~/Library/Application Support/Cloppy/Cloppy.app` and
+`~/Library/LaunchAgents/com.lez.cloppy.plist` (arguments: the app binary +
+`--watch /Users/lez/Documents/ScreenShots`; log `~/Library/Logs/cloppy.log`). Re-run
+`./install.sh` after any change under `Sources/`. Uninstall keeps the log and
+`~/Documents/OptimizedPics`; it removes `~/Library/Caches/Cloppy`.
+
+**First run:** macOS asks for access to the **Documents** folder (the watched folder and
+OptimizedPics live there). Allow it — without it the app cannot read ScreenShots.
+
+### Test installs (what the tests use)
+
+```sh
+./install.sh --label com.lez.cloppy.test --prefix /tmp/cloppy/inst --watch /tmp/cloppy/watch \
+             -- --optimized-dir /tmp/cloppy/opt --cache-dir /tmp/cloppy/cache --log /tmp/cloppy/cloppy.log
+./install.sh --uninstall --label com.lez.cloppy.test --prefix /tmp/cloppy/inst
+```
+
+With `--prefix` everything (app, plist, agent output) lives under that folder; nothing is
+written to `~/Library`.
+
+## Logs
+
+`~/Library/Logs/cloppy.log` — one line per event, ISO-8601 UTC, e.g.
+
+```
+2026-10-13T08:01:02Z started Cloppy 0.1.0 pid=1234 watch=/Users/lez/Documents/ScreenShots …
+2026-10-13T08:01:14Z source /Users/lez/Documents/ScreenShots/Screenshot ….png
+2026-10-13T08:01:15Z optimised /Users/lez/Documents/OptimizedPics/Screenshot ….png 486642 -> 133724 bytes (-73%) [folder]
+2026-10-13T08:03:00Z paused
+2026-10-13T08:04:00Z resumed
+2026-10-13T08:05:00Z stopped (quit)
+```
+
+`launchctl print gui/$(id -u)/com.lez.cloppy` shows the agent's state and last exit code.
+
+## Debug flags
+
+`--print-config` (resolved settings, then exit), `--optimise-copy <file>` (one-shot copy
+into `--optimized-dir`), `--pasteboard <name>` (never touch the real clipboard),
+`--rescan-interval <s>`, `--debug-commands` (drive the cards and the menu bar via
+distributed notifications — `dump`, `action`, `click`, … and `menu`, `menu pause|resume`,
+`menu open-log`, `menu quit`; posted with `tests/postdebug.swift`),
+`--debug-dry-open`, `--debug-no-fsevents`, `--debug-slow-tools <s>`,
+`--show-in-screenshots`. `Cloppy --help` lists them all.
+
+## Cut-over from Clop
+
+**Not run yet — this is done by the supervisor with the user's OK (job J08).** Clop keeps
+running for videos (Desktop automation + CLI); Cloppy takes over everything else. They must
+not both handle ScreenShots or the clipboard.
+
+1. Test Cloppy against a scratch folder (done: J02/J03/J07 pass).
+2. Turn off Clop's overlapping features (leave `videoDirs` untouched):
+   ```sh
+   C=/Applications/Clop.app/Contents/SharedSupport/ClopCLI
+   $C pipeline detach --source ~/Documents/ScreenShots --type image --all
+   $C pipeline detach --source clipboard --type image --all
+   $C settings set enableClipboardOptimiser false   # only if the user says so (clipboard is deferred)
+   $C settings set enableDragAndDrop false
+   ```
+   Verify with `$C pipeline list`, `defaults read com.lowtechguys.Clop imageDirs` (empty) and
+   `videoDirs` (still `~/Desktop`).
+3. Install Cloppy for real (`./install.sh`) and approve the Documents prompt.
+4. Videos by hand afterwards: `$C optimise video <file>` (Clop must be running).
+
+**Rollback:** unload Cloppy (`launchctl bootout gui/$(id -u)/com.lez.cloppy`, or
+`./install.sh --uninstall`) and re-attach Clop:
+
+```sh
+$C pipeline attach 'optimise -> copyToClipboard(format: imageData)' --source '~/Documents/ScreenShots' --type image --skip-optimisation
+$C settings set enableClipboardOptimiser true
+$C settings set enableDragAndDrop true
+```
