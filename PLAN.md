@@ -69,7 +69,8 @@ menu-bar icon, started at login by a LaunchAgent. Same build/install pattern as
 | `PDFCompressor` | Clop's adaptive DPI (`notes/clop-adaptive-dpi.swift`) + Clop's Ghostscript recipe, render check, writes the `-optimised` copy. |
 | `RenderCheck` | Port of `notes/pdf-render-check.swift` (validated; warn above 10 % ink lost per page). |
 | `ResultCards` | Floating cards (§5.4). |
-| `MenuBar` | Status icon with: Pause automatic optimisation, Open log, Quit. |
+| `MenuBar` | Status icon with: Pause automatic optimisation, Open log, Quit. Pause (2026-10-13): while paused no new screenshot is touched, and screenshots added during the pause stay untouched after Resume (rescans skip them); the icon shows the paused state. |
+| Single instance | (2026-10-13) One Cloppy per cache folder: a lock in the cache dir; a second instance on the same cache refuses to start (exit 75, logged). The demo and tests use their own cache dirs. |
 | `Log` | One line per event to `~/Library/Logs/cloppy.log`, ISO-8601 UTC like the sibling projects. |
 
 Tool paths are absolute (`/opt/homebrew/bin/pngquant`, `oxipng`, `gs`); a missing tool shows an error
@@ -287,7 +288,7 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J04 | 3 | `ClipboardWatcher` (§5.2) | PNG clipboard tests | **deferred 2026-10-13** (user: screenshots only for now; started and stopped before any code) |
 | J05 | 4 | `DragMonitor` + `DropZone` (§5.5) + OptimizedPics output | drop zone tests | — |
 | J06 | 4 | `PDFCompressor` (Clop adaptive DPI + recipe) + `RenderCheck` (§5.3) | PDF tests incl. the known-bad warning | **show user** |
-| J07 | 5 | `MenuBar` + `install.sh` (`--uninstall`) + LaunchAgent plist + README | install/uninstall into a **test** label and scratch folder first | — |
+| J07 | 5 | `MenuBar` + `install.sh` (`--uninstall`) + LaunchAgent plist + README | install/uninstall into a **test** label and scratch folder first (plist and app under /tmp; `launchctl bootstrap` of the test label only) | — (user chose "install screenshots first", 2026-10-13) |
 | J08 | 5 | Live install (§6 paths) + Clop cut-over (§7) | §7 verification steps | **user OK first** |
 | J09 | 5 | `~/Customization/screenshot-cleanup` changes (§8), in that repo | cleanup tests | **done early 2026-10-13 (user OK); installed** |
 
