@@ -293,3 +293,29 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   running, kill -9 → restarted, quit → stays quit, uninstall clean; I4; J02 75/75; J03 120/120; I3 nothing left).
 - Merged: `3473388` on 2026-10-13.
 
+
+## J08 — real install + Clop cut-over for ScreenShots (in progress, 2026-10-13)
+- User approved: "Yes, install now"; Clop clipboard optimiser: "Switch it off" (answers PLAN §3).
+- Clop before/after saved in `/tmp/cloppy-qc/J08/` (before-pipelines.txt, before-defaults.txt, after-clop-defaults.txt).
+- `ClopCLI pipeline detach --source /Users/lez/Documents/ScreenShots --type image --all` → removed 1 pipeline.
+  `ClopCLI settings set enableClipboardOptimiser false` failed (Clop not running, exit 64) → key verified in Clop's
+  binary, then `defaults write com.lowtechguys.Clop enableClipboardOptimiser -bool false`. Diff = exactly that plus the
+  ScreenShots removals; videoDirs still `~/Desktop`.
+- `./install.sh` from `bffdbae`: launchctl state running, pid 62668. Log shows only `started …` — waiting for the
+  user's Allow on the Documents prompt, then a test screenshot.
+- Rollback: `./install.sh --uninstall`; `ClopCLI pipeline attach 'optimise -> copyToClipboard(format: imageData)'
+  --source '~/Documents/ScreenShots' --type image --skip-optimisation`; `defaults write com.lowtechguys.Clop
+  enableClipboardOptimiser -bool true`.
+
+## AUDIT-1 — independent code audit (2026-10-13)
+- User: "Dispatch gpt-6-sol xhigh for an independent code audit, write into a markdown file." Paseo `codex/gpt-6-sol`,
+  thinking xhigh, mode auto (Codex sandbox), worktree `job/audit-1` at `bffdbae`. Brief `/tmp/cloppy-qc/briefs/AUDIT1.md`:
+  read-only on code, no live install/Clop/launchctl/real folders/general pasteboard, scratch `/tmp/cloppy-audit/`.
+- Approved two sandbox escalations: `./build.sh` (module cache), one scratch watcher instance (symlinks checked: all
+  inside /tmp/cloppy-audit; named pasteboard; own PID only). Codex could not `git commit` (worktree gitdir outside its
+  sandbox) → supervisor committed.
+- Result: `notes/audit-2026-10-13-gpt-6-sol.md`, 13 findings. Supervisor QC (section at its end): A01 reproduced
+  independently (symlink target stripped via `--optimise-copy`, 133,748 → 133,724 B; the live watcher skips symlinks;
+  matters for J05), A02–A12 confirmed in code with lower live severity for most, A13 rejected (PLAN §5.4 already
+  documents LocalSend via Open With). No fixes dispatched yet.
+- Merged: `b4af399` on 2026-10-13.
