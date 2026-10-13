@@ -13,6 +13,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03c share/QL placement, triple-click, Open button | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
 | J03d hand-off, tiny anchor, drag fix, immediate cards | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
 | J03e close button + share-target fix + click opens | `job/03e-close-localsend` | 0159fe56 | 2026-10-13 | merged | pass, 2 rounds — user hand check pending |
+| J02b screenshots → copy in OptimizedPics | `job/02b-copy-mode` | a6cc0015 | 2026-10-13 | running | user decision 2026-10-13 |
 | J09 cleanup: OptimizedPics + Cloppy caches | `job/09-optimizedpics` (screenshot-cleanup repo) | 6174a8a8 | 2026-10-13 | merged + installed | pass, 2 rounds (README claim) |
 
 <!-- Entry template, add below for each job:
