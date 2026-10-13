@@ -4,8 +4,10 @@
 #   ./install.sh              real install: app in ~/Library/Application Support/Cloppy/,
 #                             agent com.lez.cloppy in ~/Library/LaunchAgents, watching
 #                             ~/Documents/ScreenShots; log ~/Library/Logs/cloppy.log
-#   ./install.sh --uninstall  boot the agent out, remove the plist, the app and the cache
-#                             (~/Library/Caches/Cloppy); keeps the log and OptimizedPics
+#   ./install.sh --uninstall  boot the agent out and remove ONLY what install.sh created
+#                             (the app bundle, the plist, the test layout's launchd.out; the
+#                             prefix only if empty then) plus the fixed cache path
+#                             ~/Library/Caches/Cloppy; keeps the log and OptimizedPics
 #   ./install.sh --print      show the resolved paths, label and ProgramArguments; install
 #                             nothing, build nothing, touch nothing
 #
@@ -69,6 +71,48 @@ PREFIX=${PREFIX/#\~\//$HOME\/}
 WATCH=${WATCH/#\~\//$HOME\/}
 LOG=${LOG/#\~\//$HOME\/}
 
+# Lexical canonicalization (~ expanded, "."/".." folded, trailing "/" gone) — deliberately
+# NOT realpath, so both sides of the comparison below are spelled the same way even for
+# paths that do not exist yet (the prefix) and across /tmp vs /private/tmp.
+resolved_path() {
+  local path=${1/#\~\//$HOME\/} p
+  local -a parts stack
+  parts=("${(s:/:)path}")
+  for p in "${parts[@]}"; do
+    [[ -z $p || $p == . ]] && continue
+    if [[ $p == .. ]]; then
+      (( ${#stack[@]} )) && stack[-1]=()
+    else
+      stack+=("$p")
+    fi
+  done
+  print -r -- "/${(j:/:)stack}"
+}
+
+# Refuse dangerous targets outright: a typo in --prefix/--watch must never delete, install
+# into or watch /, the home directory, ~/Library or ~/Documents — and only Cloppy's own
+# labels may be booted in or out.
+check_target() {  # check_target <flag name> <value>
+  local what=$1 value=$2 resolved danger
+  if [[ -z $value ]]; then
+    echo "install.sh: refusing: $what is empty" >&2
+    exit 64
+  fi
+  resolved=$(resolved_path "$value")
+  for danger in / "$HOME" "$HOME/Library" "$HOME/Documents"; do
+    if [[ $resolved == $(resolved_path "$danger") ]]; then
+      echo "install.sh: refusing: $what must not be $resolved" >&2
+      exit 64
+    fi
+  done
+}
+check_target --prefix "$PREFIX"
+check_target --watch "$WATCH"
+if [[ $LABEL != com.lez.cloppy* ]]; then
+  echo "install.sh: refusing: --label must start with com.lez.cloppy (got: $LABEL)" >&2
+  exit 64
+fi
+
 APP="$PREFIX/Cloppy.app"
 BIN="$APP/Contents/MacOS/Cloppy"
 if (( TEST_LAYOUT )); then
@@ -105,15 +149,26 @@ fi
 launchctl bootout "$GUI/$LABEL" 2>/dev/null || true   # out with the old job, if any
 
 if [[ $MODE == uninstall ]]; then
+  # Remove ONLY what install.sh created (J07 QC #1): the app bundle, the plist, the test
+  # layout's launchd.out — then the prefix only if it is empty now. A wrong --prefix can
+  # cost at most a Cloppy.app-shaped bundle, never the folder's other contents.
+  rm -rf "$APP"
   rm -f "$PLIST"
-  rm -rf "$PREFIX"          # the app (and, in a test install, the plist + agent output)
+  (( TEST_LAYOUT )) && rm -f "$PREFIX/launchd.out"
+  rmdir "$PREFIX" 2>/dev/null || true
   if (( ! TEST_LAYOUT )); then
-    rm -rf "$HOME/Library/Caches/Cloppy"   # work/clipboard caches; test caches are the test's business
+    rm -rf "$HOME/Library/Caches/Cloppy"   # work/clipboard caches; a fixed path, never $PREFIX
   fi
   print "Uninstalled:"
   print "  booted out LaunchAgent $LABEL"
+  print "  removed $APP"
   print "  removed $PLIST"
-  print "  removed $PREFIX"
+  (( TEST_LAYOUT )) && print "  removed $PREFIX/launchd.out"
+  if [[ -d $PREFIX ]]; then
+    print "  kept $PREFIX (not empty — other files left as they are)"
+  else
+    print "  removed $PREFIX (was empty)"
+  fi
   (( TEST_LAYOUT )) || print "  removed ~/Library/Caches/Cloppy"
   print "  kept: the log ($HOME/Library/Logs/cloppy.log) and ~/Documents/OptimizedPics"
   exit 0

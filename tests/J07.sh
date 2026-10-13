@@ -8,7 +8,8 @@
 # --uninstall at the end. Sections: M1 menu dump, M2 pause semantics (arrivals during a
 # pause stay untouched after Resume, M2b: an in-flight file finishes), M4 open-log (dry),
 # M3 menu quit, L1 single-instance lock, I1 --print, I2 test install via launchd (restart
-# after kill -9, quit stays quit, uninstall), the J02/J03 regressions, I3 + hygiene.
+# after kill -9, quit stays quit, uninstall), I4 uninstall safety under a fake HOME, the
+# J02/J03 regressions, I3 + hygiene.
 
 set -u
 
@@ -384,6 +385,52 @@ check I2-label-gone $I2_GONE "label $LABEL gone from launchctl list"
 check I2-prefix-removed $I2_PREFIX_GONE "prefix $PREFIX_DIR removed"
 I2_AFTER=$(agent_state)
 check I2-agent-unloaded $(( ${#I2_AFTER} == 0 )) "launchctl print knows the label no more (state='$I2_AFTER')"
+
+# ================================================================ I4 uninstall safety (fake HOME)
+# install.sh must refuse dangerous targets (a typo in --prefix must never cost the home
+# directory) and remove ONLY what it created. Everything runs with HOME=$S/fakehome, so
+# even a broken guard could only damage the fake home, never the real one.
+
+FAKEHOME=$S/fakehome
+rm -rf "$FAKEHOME"
+mkdir -p "$FAKEHOME/Library/LaunchAgents" "$FAKEHOME/Library/Application Support" "$FAKEHOME/Documents"
+: > "$FAKEHOME/marker.txt"
+
+# (a) --prefix == the (fake) HOME -> refused, home intact
+I4A_OUT=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --uninstall --prefix "$FAKEHOME" 2>&1)
+I4A_RC=$?
+I4A_INTACT=0
+[[ -f $FAKEHOME/marker.txt && -d $FAKEHOME/Library && -d $FAKEHOME/Documents ]] && I4A_INTACT=1
+check I4a-refuses-home $(( I4A_RC == 64 && I4A_INTACT )) \
+  "--prefix \$HOME -> exit $I4A_RC, fake home intact ($(head -1 <<< "$I4A_OUT"))"
+
+# (a2) --prefix / -> refused
+I4A2_OUT=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --uninstall --prefix / 2>&1)
+I4A2_RC=$?
+check I4a2-refuses-root $(( I4A2_RC == 64 )) "--prefix / -> exit $I4A2_RC ($(head -1 <<< "$I4A2_OUT"))"
+
+# (c) a foreign label -> refused
+I4C_OUT=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --uninstall --label org.other --prefix "$S/inst2" 2>&1)
+I4C_RC=$?
+check I4c-refuses-foreign-label $(( I4C_RC == 64 )) "--label org.other -> exit $I4C_RC ($(head -1 <<< "$I4C_OUT"))"
+
+# (b) a test install PLUS an unrelated file: uninstall removes only Cloppy's own bits
+I4B_INSTALL=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --label "$LABEL" --prefix "$S/inst2" --watch "$WATCH" -- \
+  --optimized-dir "$S/opt" --cache-dir "$S/cache" --log "$LOG" --pasteboard "$PBNAME" --rescan-interval 5 2>&1)
+I4B_INSTOK=$(( $? == 0 && $(grep -c 'Installed and started' <<< "$I4B_INSTALL") == 1 ))
+check I4b-installed $I4B_INSTOK "test install into inst2 under the fake HOME"
+: > "$S/inst2/keep.txt"   # the unrelated file that must survive the uninstall
+I4B_OUT=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --uninstall --label "$LABEL" --prefix "$S/inst2" 2>&1)
+I4B_RC=$?
+I4B_APP=0; [[ ! -e $S/inst2/Cloppy.app ]] && I4B_APP=1
+I4B_PLIST=0; [[ ! -e $S/inst2/$LABEL.plist ]] && I4B_PLIST=1
+I4B_LO=0; [[ ! -e $S/inst2/launchd.out ]] && I4B_LO=1
+I4B_KEPT=0; [[ -f $S/inst2/keep.txt && -d $S/inst2 ]] && I4B_KEPT=1
+I4B_LABEL=0; launchctl list 2>/dev/null | grep -q "$LABEL" || I4B_LABEL=1
+check I4b-removes-only-cloppy $(( I4B_RC == 0 && I4B_APP && I4B_PLIST && I4B_LO )) \
+  "uninstall: rc=$I4B_RC, Cloppy.app/plist/launchd.out removed"
+check I4b-keeps-unrelated $I4B_KEPT "keep.txt and inst2/ still there (now holds: $(ls -A "$S/inst2" | tr '\n' ' '))"
+check I4b-label-booted-out $I4B_LABEL "label gone from launchctl list"
 
 # ================================================================ regressions (their own scratch + cache dirs)
 

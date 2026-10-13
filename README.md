@@ -2,8 +2,8 @@
 
 Cloppy is a small menu-bar app that optimises PNG screenshots — today only files appearing
 in `~/Documents/ScreenShots`. [Clop](https://lowtechguys.com/clop/) stays installed for
-videos; Cloppy is to take over its image work (see "Cut-over from Clop" below — done by the
-supervisor with the user's OK, not yet run).
+videos; Cloppy takes over its ScreenShots automation (see "Cut-over from Clop" below — done
+by the supervisor with the user's OK, not yet run).
 
 ## What it does today
 
@@ -96,29 +96,32 @@ distributed notifications — `dump`, `action`, `click`, … and `menu`, `menu p
 
 ## Cut-over from Clop
 
-**Not run yet — this is done by the supervisor with the user's OK (job J08).** Clop keeps
-running for videos (Desktop automation + CLI); Cloppy takes over everything else. They must
-not both handle ScreenShots or the clipboard.
+**Not run yet — this is done by the supervisor with the user's OK (job J08).** This install
+is screenshots-first: Cloppy takes over the ScreenShots folder only. Clop keeps running for
+videos (Desktop automation + CLI) **and keeps its drop zone and clipboard optimiser as they
+are** — Cloppy has no drop zone yet, and the clipboard is deferred (PLAN §3 open question).
 
 1. Test Cloppy against a scratch folder (done: J02/J03/J07 pass).
-2. Turn off Clop's overlapping features (leave `videoDirs` untouched):
+2. Turn off Clop's ScreenShots automation — the ONLY change to Clop for now:
    ```sh
    C=/Applications/Clop.app/Contents/SharedSupport/ClopCLI
    $C pipeline detach --source ~/Documents/ScreenShots --type image --all
-   $C pipeline detach --source clipboard --type image --all
-   $C settings set enableClipboardOptimiser false   # only if the user says so (clipboard is deferred)
-   $C settings set enableDragAndDrop false
    ```
-   Verify with `$C pipeline list`, `defaults read com.lowtechguys.Clop imageDirs` (empty) and
-   `videoDirs` (still `~/Desktop`).
+   Verify with `$C pipeline list` (no ScreenShots image automation left) and
+   `defaults read com.lowtechguys.Clop videoDirs` (still `~/Desktop`).
 3. Install Cloppy for real (`./install.sh`) and approve the Documents prompt.
 4. Videos by hand afterwards: `$C optimise video <file>` (Clop must be running).
 
-**Rollback:** unload Cloppy (`launchctl bootout gui/$(id -u)/com.lez.cloppy`, or
-`./install.sh --uninstall`) and re-attach Clop:
+Later (not now):
+
+```sh
+$C settings set enableDragAndDrop false         # when Cloppy has a drop zone
+$C settings set enableClipboardOptimiser false   # only if the user decides (PLAN §3)
+```
+
+**Rollback for this step** — re-attach Clop's ScreenShots automation and remove Cloppy:
 
 ```sh
 $C pipeline attach 'optimise -> copyToClipboard(format: imageData)' --source '~/Documents/ScreenShots' --type image --skip-optimisation
-$C settings set enableClipboardOptimiser true
-$C settings set enableDragAndDrop true
+./install.sh --uninstall
 ```
