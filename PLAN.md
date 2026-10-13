@@ -159,7 +159,7 @@ card instead of failing silently.
   so the ring is an estimate by stage (waiting → pngquant → oxipng → writing), scaled by the image's pixel count
   (measured 2026-10-12: 3420×2224 ≈ 1 s pngquant + 1 s oxipng; 3138×662 ≈ 0.2 s + 0.3 s); it never goes
   backwards and reaches 100 % exactly when the result is ready, then the card shows the result. While running:
-  no action buttons; dragging right still closes the card (the optimisation still finishes, no new card).
+  no action buttons, only the ⓧ; closing the card doesn't stop the optimisation (no new card appears).
   A complete PNG (ends with IEND) is handed to the optimiser at once instead of after a second size check.
 - Auto-hide after 8 s **after the result is shown** (never while running); hovering pauses it.
 - Debug flag `--show-in-screenshots` (launch argument) turns off the screenshot hiding for cards and the

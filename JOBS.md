@@ -12,7 +12,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | merged | pass, 4 rounds — user hand check pending |
 | J03c share/QL placement, triple-click, Open button | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
 | J03d hand-off, tiny anchor, drag fix, immediate cards | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
-| J03e close button + share-target fix (+ click opens) | `job/03e-close-localsend` | 0159fe56 | 2026-10-13 | running (round 2) | user bug reports + requests |
+| J03e close button + share-target fix + click opens | `job/03e-close-localsend` | 0159fe56 | 2026-10-13 | merged | pass, 2 rounds — user hand check pending |
 | J09 cleanup: OptimizedPics + Cloppy caches | `job/09-optimizedpics` (screenshot-cleanup repo) | 6174a8a8 | 2026-10-13 | merged + installed | pass, 2 rounds (README claim) |
 
 <!-- Entry template, add below for each job:
@@ -229,4 +229,9 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   instance; C39 fails on the old code: `share LocalSend shared` / `share Blip failed: …cancelled`). Worker 134/134.
   Snapshots (`/tmp/cloppy-qc/J03e-hover.png`): ⓧ visible top-left on error, done and running cards. → round 2:
   click opens (default app), remove Open/⌘C/Space/selection/double-click/collapse; `--debug-dry-open`.
+- J03e round 2: click on a done card opens with the default app (`--debug-dry-open` for tests); removed Open button,
+  selection/key panel, ⌘C, Space/Quick Look (+ FocusReturn), double-click, click-to-collapse. Worker 116/116;
+  supervisor 116/116 (C40 click/real-click open, running/error click nothing; C38 ⓧ; C39 hand-off; C16 43.8 MB /
+  +2.5 MB; J02 54/54). Snapshot `/tmp/cloppy-qc/J03e-hover2.png`: ⓧ + 3 centred buttons. Side effects none.
+- Merged: `{merge}` on 2026-10-13.
 
