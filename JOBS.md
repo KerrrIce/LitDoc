@@ -13,7 +13,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03c share/QL placement, triple-click, Open button | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
 | J03d hand-off, tiny anchor, drag fix, immediate cards | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
 | J03e close button + share-target fix (+ click opens) | `job/03e-close-localsend` | 0159fe56 | 2026-10-13 | running | user bug reports + requests |
-| J09 cleanup: OptimizedPics + Cloppy caches | `job/09-optimizedpics` (screenshot-cleanup repo) | 6174a8a8 | 2026-10-13 | running | user OK 2026-10-13 |
+| J09 cleanup: OptimizedPics + Cloppy caches | `job/09-optimizedpics` (screenshot-cleanup repo) | 6174a8a8 | 2026-10-13 | merged + installed | pass, 2 rounds (README claim) |
 
 <!-- Entry template, add below for each job:
 
@@ -211,4 +211,16 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - User: extend screenshot-cleanup to OptimizedPics now (OK given after the exact effect was explained: 0 files
   trashed today, 32 Clop backups deleted as at every login, possible new Documents prompt, rollback) → J09
   dispatched in a worktree of the screenshot-cleanup repo; the supervisor installs after QC.
+
+## J09 — screenshot-cleanup: OptimizedPics + Cloppy caches (done early, user OK 2026-10-13)
+- Brief: cleanup.sh also trashes OptimizedPics files born > 30 days ago (same rule as ScreenShots) and empties
+  ~/Library/Caches/Cloppy/{backups,clipboard}; paths/trash command overridable for tests; README; no install by worker.
+- Worker: pi/zai/glm-5.3 (max), agent 6174a8a8, worktree of the screenshot-cleanup repo.
+- Rounds: 2 (README claimed the copies "can always be regenerated … loses nothing" — false, originals age out too).
+- QC: `tests/cleanup-test.sh` 17/17 (re-run by supervisor); real-path DRY_RUN: would delete 32 Clop backups, nothing
+  old enough to trash, Cloppy caches missing (skipped).
+- Merged `612f356` in ~/Customization/screenshot-cleanup (not pushed). **Installed by the supervisor** (`./install.sh`,
+  2026-10-13 05:07Z): RunAtLoad run exit 0; log `deleted 32 Clop backup(s)` + 2 `skipped … missing`; ScreenShots 53 → 53
+  entries, OptimizedPics 0 → 0, Clop backups 32 → 0; no Documents prompt needed (folders read fine). Rollback:
+  `git revert 612f356` + `./install.sh`, or `./install.sh --uninstall`.
 
