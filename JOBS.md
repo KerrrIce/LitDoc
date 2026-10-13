@@ -233,5 +233,5 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   selection/key panel, ⌘C, Space/Quick Look (+ FocusReturn), double-click, click-to-collapse. Worker 116/116;
   supervisor 116/116 (C40 click/real-click open, running/error click nothing; C38 ⓧ; C39 hand-off; C16 43.8 MB /
   +2.5 MB; J02 54/54). Snapshot `/tmp/cloppy-qc/J03e-hover2.png`: ⓧ + 3 centred buttons. Side effects none.
-- Merged: `{merge}` on 2026-10-13.
+- Merged: `e8fd397` on 2026-10-13.
 
