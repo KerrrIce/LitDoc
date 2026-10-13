@@ -17,8 +17,10 @@ Cloppy is a small macOS menu-bar app that replaces part of Clop (whose free plan
   copy next to the original (the only way PDFs are handled).
 - Clop stays installed for videos only; Cloppy takes over its image, clipboard and drop-zone work.
 
-**Status: planned, nothing built yet** (as of 2026-10-12). `PLAN.md` is the full specification (all
-questions settled). `AGENTS.md` holds the worker rules plus the shared machine facts, conventions and
+**Status (2026-10-14):** the screenshot part is built (J01–J03e, J07, J10) and **installed live** since
+2026-10-13 (J08: LaunchAgent `com.lez.cloppy`; Clop's ScreenShots automation detached, its clipboard optimiser
+off). The live app may lag behind `main` until the user OKs a reinstall. Next: J05 drop zone, J06 PDF;
+clipboard watching deferred. `PLAN.md` is the full specification. `AGENTS.md` holds the worker rules plus the shared machine facts, conventions and
 lessons — read it too. `notes/` holds the research. `JOBS.md` is the job log you maintain.
 
 ## How the user works
@@ -102,8 +104,9 @@ End with the Report section from AGENTS.md.
    Check it stays in scope and matches `PLAN.md`.
 2. Build it yourself from the worktree; run every acceptance test yourself — don't trust pasted output.
 3. Side effects: nothing changed outside the repo and `/tmp/cloppy-*` — e.g. `ClopCLI pipeline list`
-   unchanged, `launchctl list | grep -i cloppy` empty (until the install job), no new files in
-   `~/Documents/ScreenShots`, `~/Documents/OptimizedPics`, `~/Academía`, `~/Library/LaunchAgents`.
+   unchanged, `launchctl list | grep -i cloppy` shows only the live `com.lez.cloppy` with the same pid as
+   before the job, no new files in `~/Documents/ScreenShots`, `~/Documents/OptimizedPics`, `~/Academía`,
+   `~/Library/LaunchAgents` (apart from the user's own screenshots and what the live Cloppy writes for them).
 4. Visual parts (cards, drop zone): capture with `screencapture -x /tmp/cloppy-qc/<name>.png` and look at
    it; Cloppy's panels are hidden from screenshots by design, so check them with that turned off in a
    debug build, or ask the user to look. Show the user after Phase 2 and Phase 4 (`PLAN.md` §10).

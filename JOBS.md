@@ -337,3 +337,9 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   and runs before the single-instance lock (a 2nd instance or a concurrent one-shot can delete an in-flight temp);
   `--print` in test layout omits the appended args → round 2. J07 I1/I3 were stale after J08 (asserted nothing
   installed) → now assert the live install is left untouched (accepted).
+- J10 round 2 (`fa54771`, `0c11525`, `01d11b2`): temp sweep only for temps > 10 min old and, in app mode, only after
+  the single-instance lock; `--print` in test layout shows/checks the appended args. Failing-first: N7, N7b, N7c, N17
+  (`/tmp/cloppy-J10-r2-unfixed*.txt`). Supervisor: build zero warnings; own runs J10 84/0, J02 75/0, J03 120/0,
+  J07 61/0; real agent pid 62668 unchanged; only `com.lez.cloppy` loaded; OptimizedPics untouched.
+- Merged: `f1fab79` on 2026-10-14. The live app still runs the pre-J10 binary (reinstall = user's OK).
+  CLAUDE.md status/QC step 3 and AGENTS.md (live-install hard rule) updated.

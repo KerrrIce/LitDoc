@@ -23,6 +23,11 @@ into a copy. A supervisor gives you **one job at a time**; do that job and nothi
 - **Do not change the live system** unless the job explicitly says so: no Clop settings
   (`ClopCLI settings set`, `pipeline attach/detach`), no `launchctl`, nothing under
   `~/Library/LaunchAgents` or `~/Library/Application Support`, no `defaults write`, no login items.
+- **The real Cloppy is installed and running** (since 2026-10-13: LaunchAgent `com.lez.cloppy`, app in
+  `~/Library/Application Support/Cloppy`, cache `~/Library/Caches/Cloppy`, log `~/Library/Logs/cloppy.log`).
+  Never touch it: no `./install.sh` without BOTH `--label com.lez.cloppy.<test>` and `--prefix <scratch>`
+  (`--print` is fine), never `launchctl` the label `com.lez.cloppy`, never signal its process, never write to
+  its cache or log. Tests record its pid at the start and check it is unchanged at the end (see tests/J10.sh).
 - **Never act on the user's live session**: the user works on this Mac while you test. Do not move the
   pointer (`CGWarpMouseCursorPosition`, `cliclick`, …), post synthetic mouse/keyboard events to the system
   (`CGEventPost`, AppleScript/`osascript` UI scripting or keystrokes), activate or hide other apps, or change
