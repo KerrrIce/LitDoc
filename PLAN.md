@@ -32,7 +32,7 @@ optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboa
 | PNG metadata | Strip EXIF/text, **keep `pHYs`** (144 dpi Retina marker) — never `pngquant --strip`. |
 | PNG resolution | **Never changed** (same as Clop: no DPI target for PNGs, pixels kept). |
 | Folder watch | `~/Documents/ScreenShots`; **(2026-10-13) the original stays untouched there, the optimised copy goes to `~/Documents/OptimizedPics`** and onto the clipboard (was: replace in place). |
-| Clipboard | Copied PNGs are optimised and the clipboard is **replaced** with the optimised version. **Latest only** — no accumulation (Clop's `copyConsecutiveClipboardImages` is not carried over). |
+| Clipboard | Copied PNGs are optimised and the clipboard is **replaced** with the optimised version. **Latest only** — no accumulation (Clop's `copyConsecutiveClipboardImages` is not carried over). **(2026-10-13) The optimised image is also saved in OptimizedPics.** |
 | Result card | Floating card, **bottom-right**, auto-hides after **8 s**, stays while hovered. |
 | Card actions | (2026-10-13) **Clop-like** card: picture as background, buttons float on it on hover — red ⓧ close (top-left), Restore original, Show in Finder, Share (AirDrop, Mail, Blip, LocalSend); **click = open** in the default app; drag = file drag-out. Removed: ⌘C, Space/Quick Look, double-click, selection, Open button, drag-right-to-close. "Already optimal" keeps a greyed-out Restore; error cards keep the technical message. |
 | Full-screen screenshots | (2026-10-12) ⌘⇧3 saves one file per display (macOS behaviour; no setting limits it to the pointer's display). **Left as is**: Cloppy optimises every file macOS saves; for one display use ⌘⇧5 → Capture Entire Screen → click the display, or ⌘⇧4. |
@@ -95,12 +95,17 @@ card instead of failing silently.
   created if missing; the copy is tagged too) and that copy goes on the clipboard. Not smaller → the copy is
   written unchanged ("Already optimal"), so OptimizedPics always holds every screenshot. No backups are needed:
   the original itself is the backup. (Superseded: in-place overwrite with a backup in the cache.)
-- **Clipboard** — latest only: each new copy replaces the previous one; the optimised version replaces
-  the clipboard as soon as it is ready (typically under a second; pasting before that gives the
-  original). Finder-copied `.png`: optimise a copy in `~/Library/Caches/Cloppy/clipboard/` (original never
-  touched; pasting into Finder then creates the optimised file — same as Clop). Image data (⌘⌃⇧4 to
-  clipboard, "Copy Image"): saved as `…/clipboard/Clipboard <date>.png` first. The original clipboard data
-  is kept for "Restore". TIFF/JPEG-only clipboard content is ignored.
+- **Clipboard** (updated 2026-10-13: the user wants optimised clipboard images **also saved in OptimizedPics**) —
+  latest only: each new copy replaces the previous one. The optimised version is written to
+  `~/Documents/OptimizedPics` (image data, e.g. ⌘⌃⇧4 to clipboard or "Copy Image": `Clipboard <yyyy-MM-dd> at
+  <HH.mm.ss>.png`; a PNG copied in Finder: its own name; clash → `<name> 2.png`) and that file replaces the clipboard
+  as soon as it is ready (typically under a second; pasting before that gives the original). The result replaces the
+  clipboard **only if the clipboard still holds what Cloppy read** (changeCount unchanged) — a newer copy by the user
+  is never overwritten; the card and the OptimizedPics file still appear. Finder-copied `.png`: the original file is
+  never touched (a work copy is optimised). The original clipboard image is kept in
+  `~/Library/Caches/Cloppy/clipboard/` for "Restore original" (puts it back on the clipboard; emptied at login).
+  TIFF/JPEG-only clipboard content is ignored. Filters as Clop (exactly one item; concealed/transient/auto-generated,
+  remote, design-app types skipped; Cloppy's own marker type skipped); no minimum size, maximum 50 MB.
 - **Dropped on the drop zone** — write `~/Documents/OptimizedPics/<name>.png` (folder created if missing;
   clash → `<name> 2.png`, `<name> 3.png`, …); original untouched; tag the new file. If the result is not
   smaller, the copy is still written (unchanged) so the folder always holds what was dropped.
