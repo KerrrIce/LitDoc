@@ -8,7 +8,8 @@ setup (§10). Nothing is built yet. All questions are settled; start only after 
 Replace Clop's image/PDF work for the user's own needs, without Clop's 5-files-per-session limit:
 
 1. **PNG, automatic** — same behaviour as the current Clop setup (`notes/clop-current-config.md`):
-   - new PNGs in `~/Documents/ScreenShots` → optimised **in place** → put on the clipboard → result card;
+   - new PNGs in `~/Documents/ScreenShots` → an optimised **copy** in `~/Documents/OptimizedPics` (the original
+     stays in ScreenShots, unchanged — user, 2026-10-13) → the copy is put on the clipboard → result card;
    - PNGs copied to the clipboard (image data, or PNG files copied in Finder) → optimised → the clipboard
      is **replaced** with the optimised image → result card. Finder originals are never modified.
 2. **Drop zone** — while the user drags a PNG or PDF file anywhere on screen, a **"Drag to optimize"**
@@ -30,10 +31,10 @@ optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboa
 | PNG quality | **Clop's setting**: `pngquant --speed 4 --quality 0-100` (256 colours), then `oxipng -o 2 --strip safe`. ≈ −73 % on a real screenshot with no visible loss (`notes/png-research.md`). Lower ceilings were rejected: they drop rare colours. |
 | PNG metadata | Strip EXIF/text, **keep `pHYs`** (144 dpi Retina marker) — never `pngquant --strip`. |
 | PNG resolution | **Never changed** (same as Clop: no DPI target for PNGs, pixels kept). |
-| Folder watch | `~/Documents/ScreenShots`, replace original in place, put the result on the clipboard. |
+| Folder watch | `~/Documents/ScreenShots`; **(2026-10-13) the original stays untouched there, the optimised copy goes to `~/Documents/OptimizedPics`** and onto the clipboard (was: replace in place). |
 | Clipboard | Copied PNGs are optimised and the clipboard is **replaced** with the optimised version. **Latest only** — no accumulation (Clop's `copyConsecutiveClipboardImages` is not carried over). |
 | Result card | Floating card, **bottom-right**, auto-hides after **8 s**, stays while hovered. |
-| Card actions | (2026-10-12) **Clop-like** card: picture as background, buttons float on it on hover; click = show the clean picture + select; Space = Quick Look; ⌘C = copy (no Copy button); double-click = open in Preview; **Open** button = default app; **red ⓧ top-left = close** (drag right removed 2026-10-13); **Share** menu with AirDrop, Mail, Blip, LocalSend; "Already optimal" keeps a greyed-out Restore; error cards keep the technical message. |
+| Card actions | (2026-10-13) **Clop-like** card: picture as background, buttons float on it on hover — red ⓧ close (top-left), Restore original, Show in Finder, Share (AirDrop, Mail, Blip, LocalSend); **click = open** in the default app; drag = file drag-out. Removed: ⌘C, Space/Quick Look, double-click, selection, Open button, drag-right-to-close. "Already optimal" keeps a greyed-out Restore; error cards keep the technical message. |
 | Full-screen screenshots | (2026-10-12) ⌘⇧3 saves one file per display (macOS behaviour; no setting limits it to the pointer's display). **Left as is**: Cloppy optimises every file macOS saves; for one display use ⌘⇧5 → Capture Entire Screen → click the display, or ⌘⇧4. |
 | Drop zone | Appears while a **PNG or PDF** file is being dragged, showing "Drag to optimize". |
 | Dropped PNG | Optimised **copy** in **`/Users/lez/Documents/OptimizedPics`**; original untouched; result on the clipboard; name clash → `<name> 2.png`. |
@@ -60,7 +61,7 @@ menu-bar icon, started at login by a LaunchAgent. Same build/install pattern as
 | `FolderWatcher` | FSEvents on the watched folder (pattern from `dmg-watch.swift`): `.png` created/renamed directly in the folder, not hidden, 50 KB–50 MB (Clop's filters), not tagged; waits until the size is stable. Plus a **safety rescan every 60 s** for untagged PNGs added in the last 10 min (Clop's watcher once died silently) and a stream restart on FSEvents error flags. |
 | `ClipboardWatcher` | Polls `NSPasteboard.general.changeCount` every 0.5 s (macOS has no clipboard notification). Applies Clop's filters (one item; skip concealed/transient/remote/design-app types; skip our own marker). Takes `public.png` data, or a file URL to an existing `.png`. |
 | `DragMonitor` + `DropZone` | Global `.leftMouseDragged` monitor → reads `NSPasteboard(name: .drag)` off the main thread when its `changeCount` changes (Clop's approach, §5.5) → shows/hides the drop zone. |
-| `PNGOptimizer` | Serial queue. `pngquant` (Clop's setting) → `oxipng`, keep only when smaller, backups, xattr tag. Three output modes: in place (folder), clipboard cache, OptimizedPics copy. |
+| `PNGOptimizer` | Serial queue. `pngquant` (Clop's setting) → `oxipng`, keep only when smaller, xattr tag. Output modes (in place is no longer used since 2026-10-13): in place (folder), clipboard cache, OptimizedPics copy. |
 | `PDFCompressor` | Clop's adaptive DPI (`notes/clop-adaptive-dpi.swift`) + Clop's Ghostscript recipe, render check, writes the `-optimised` copy. |
 | `RenderCheck` | Port of `notes/pdf-render-check.swift` (validated; warn above 10 % ink lost per page). |
 | `ResultCards` | Floating cards (§5.4). |
@@ -87,10 +88,13 @@ card instead of failing silently.
 
 ### 5.2 Where the result goes, per source
 
-- **Watched folder** — back up the original to `~/Library/Caches/Cloppy/backups/<id>-<name>.png`, set
-  xattr `com.lez.cloppy.optimised` **first**, then overwrite the original's bytes in place (truncate +
-  write): keeps the creation date (used by screenshot-cleanup) and Finder xattrs such as
-  `kMDItemIsScreenCapture`. If not smaller: tag only.
+- **Watched folder** (changed 2026-10-13, user: "the optimized pictures should appear in OptimizedPics") —
+  the original in ScreenShots is **not modified** (bytes, dates and its xattrs stay); Cloppy only adds its
+  marker xattr `com.lez.cloppy.optimised` to it, so it is never processed twice. The optimised result is
+  written as a copy to `~/Documents/OptimizedPics/<name>.png` (same naming/clash rule as dropped PNGs; folder
+  created if missing; the copy is tagged too) and that copy goes on the clipboard. Not smaller → the copy is
+  written unchanged ("Already optimal"), so OptimizedPics always holds every screenshot. No backups are needed:
+  the original itself is the backup. (Superseded: in-place overwrite with a backup in the cache.)
 - **Clipboard** — latest only: each new copy replaces the previous one; the optimised version replaces
   the clipboard as soon as it is ready (typically under a second; pasting before that gives the
   original). Finder-copied `.png`: optimise a copy in `~/Library/Caches/Cloppy/clipboard/` (original never
@@ -123,33 +127,28 @@ card instead of failing silently.
   light border, shadow). At rest: a dark gradient at the bottom with the size line ("1.22 MB → 410 KB (−66 %)").
   On hover: the picture dims/blurs and the **buttons float on it** (icon buttons with tooltips) plus the file
   name; geometry never changes. PDF cards use the first page as the picture.
-- **Mouse and keyboard**:
-  - **click** on a non-button area → hides the floating buttons/dimming so the whole picture is visible (until the
-    pointer leaves and comes back) **and selects** the card (highlight border; keyboard focus without
-    activating Cloppy);
-  - selected card + **Space** → Quick Look of the file (Space or Esc closes it);
-  - selected card + **⌘C** → copies the card's file (PNG: the same pasteboard item as automatic copies; PDF: file
-    URL + PDF data); the card briefly says "Copied". There is no Copy button;
-  - **double-click** → opens the file in **Preview**;
-  - **Close button** (user, 2026-10-13; replaces drag-right-to-close, which the screen edge made unusable — the
-    pointer can't travel past the right edge): a red ⓧ (white x in a red circle) at the card's **top-left
-    corner**, shown on hover, on every card (also running and error cards). Dragging the card in any direction
-    drags the file out to other apps (Finder, Mail, …).
+- **Mouse** (changed 2026-10-13 — Markup isn't offered in Cloppy's Quick Look, so the user chose: click opens):
+  - **click** on the card (not on a button) → opens the card's file with its **default app** (Preview today);
+  - no selection, no ⌘C, no Space/Quick Look, no double-click action, no "click to see the clean picture"
+    (all removed 2026-10-13; results are put on the clipboard automatically anyway);
+  - **Close button**: a red ⓧ (white x in a red circle) at the card's **top-left corner**, shown on hover, on every
+    card (also running and error cards) — replaces drag-right-to-close, which the screen edge made unusable;
+  - dragging the card (any direction) drags the file out to other apps (Finder, Mail, …).
 - Buttons (changed 2026-10-12 after the user tried the Phase 2 cards):
-  - folder PNG: **Restore original** (writes the backup back in place and copies it; greyed out when there is
-    nothing to restore, e.g. "Already optimal"), **Open**, Show in Finder, Share;
-  - clipboard PNG: **Restore original** (puts the original back on the clipboard), Open, Show in Finder, Share;
-  - dropped PNG: Open, Show in Finder, Share (the original was never changed);
-  - PDF: Open, Show in Finder, Share; warning/error text when relevant;
-  - **Open** (user, 2026-10-12) opens the file with its **default app** (Preview for PNG/PDF on this Mac today);
-    double-click still opens it in Preview explicitly;
+  - folder PNG (card file = the copy in OptimizedPics): **Restore original** (puts the untouched original from
+    ScreenShots on the clipboard; greyed out when there is nothing to restore, e.g. "Already optimal"),
+    Show in Finder (the copy), Share (the copy);
+  - clipboard PNG: **Restore original** (puts the original back on the clipboard), Show in Finder, Share;
+  - dropped PNG: Show in Finder, Share (the original was never changed);
+  - PDF: Show in Finder, Share; warning/error text when relevant (click opens it);
+  - no Open button any more (2026-10-13: click opens);
   - error: no action buttons (only the ⓧ); the card shows the technical error message (kept as is).
 - **Share** opens a menu with exactly **AirDrop, Mail, Blip, LocalSend**, in that order (the system share
   services / share extensions; one that isn't available is left out). It shares the card's file. The card
-  doesn't auto-hide while the menu is open, a share is in progress, or Quick Look shows its file. Every share
+  doesn't auto-hide while the menu is open or a share is in progress. Every share
   UI appears **centred on the screen the card stack is on**, fully visible (never anchored on the corner card,
-  never on another display). The same holds for the Quick Look panel: every window Cloppy itself shows opens on
-  the display of the card the user clicked (Preview's and Finder's windows are placed by those apps).
+  never on another display). Every window Cloppy itself shows opens on the display of the card the user clicked
+  (Preview's and Finder's windows are placed by those apps).
   Blip's and LocalSend's share extensions only hand the file to their own app, whose window **that app places
   (user: let the app decide, 2026-10-12)**; Cloppy must let that app come to the front (cooperative activation)
   and must not pull focus back afterwards. The share anchor is a tiny point at the screen's centre: macOS dims the
@@ -217,7 +216,8 @@ must not both handle the ScreenShots folder or the clipboard, or both pop up a d
 ## 8. Changes to `~/Customization/screenshot-cleanup`
 
 - Clear `~/Library/Caches/Cloppy/backups` and `~/Library/Caches/Cloppy/clipboard` at login (keep clearing
-  Clop's backups too — Clop still makes them for videos).
+  Clop's backups too — Clop still makes them for videos). A missing folder is not an error. **Done early, on the
+  user's request (2026-10-13), as job J09.**
 - Trash files in `~/Documents/OptimizedPics` created more than 30 days ago, with the same rule as
   ScreenShots (top level only, hidden files skipped, `/usr/bin/trash`). A missing folder is not an error.
 - Its "Screenshot Cleanup.app" already has Documents access; check the run log after the change.
