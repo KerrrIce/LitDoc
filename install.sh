@@ -22,7 +22,8 @@
 #                     given is appended under <dir>, and one that resolves to the real
 #                     ~/Library/Caches/Cloppy, ~/Library/Logs/cloppy.log or
 #                     ~/Documents/OptimizedPics is refused — a test never shares anything
-#                     with the live install.
+#                     with the live install. --print shows (and checks) exactly the same
+#                     plan, appended arguments included.
 #   --watch <dir>     watched folder (default ~/Documents/ScreenShots); must exist
 #   -- <args…>        extra app arguments appended after --watch (e.g. --debug-commands)
 #
@@ -175,9 +176,10 @@ extra_arg_value() {
   return 0
 }
 
-# (install mode only: an uninstall takes no --watch and removes exactly what a previous
-# install created, whatever it was)
-if (( TEST_LAYOUT )) && [[ $MODE == install ]]; then
+# (install and print mode — an uninstall takes no --watch and removes exactly what a previous
+# install created, whatever it was; --print shows and checks exactly the plan an install
+# would run, appended arguments included)
+if (( TEST_LAYOUT )) && [[ $MODE == install || $MODE == print ]]; then
   if (( ! GAVE_WATCH )); then
     echo "install.sh: refusing: a test layout (--prefix) needs its own --watch folder (never the default)" >&2
     exit 64
