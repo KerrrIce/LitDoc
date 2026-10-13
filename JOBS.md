@@ -14,6 +14,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03d hand-off, tiny anchor, drag fix, immediate cards | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
 | J03e close button + share-target fix + click opens | `job/03e-close-localsend` | 0159fe56 | 2026-10-13 | merged | pass, 2 rounds — user hand check pending |
 | J02b screenshots → copy in OptimizedPics (+ LocalSend Open With) | `job/02b-copy-mode` | a6cc0015 | 2026-10-13 | merged | pass, 2 rounds — user hand check pending |
+| J04 clipboard watcher | `job/04-clipboard` | 8823c9fd | 2026-10-13 | running | user go 2026-10-13 |
 | J09 cleanup: OptimizedPics + Cloppy caches | `job/09-optimizedpics` (screenshot-cleanup repo) | 6174a8a8 | 2026-10-13 | merged + installed | pass, 2 rounds (README claim) |
 
 <!-- Entry template, add below for each job:
@@ -258,4 +259,10 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   original on the pasteboard, C15 nothing in opt/, C41, C16 45.4 MB / +5.3 MB). Side effects none (Blip/LocalSend
   download folders = the user's own transfers; real OptimizedPics still empty).
 - Merged: `97ae808` on 2026-10-13.
+
+## J04 — clipboard watcher (started 2026-10-13)
+- User (AskUserQuestion): optimised clipboard images are **also saved in OptimizedPics**; start J04 now (tests use a
+  named test pasteboard only; the real clipboard is read only when the user runs the demo — warn first).
+- PLAN.md §5.2 Clipboard rewritten (`c154a6d`): result → OptimizedPics file + clipboard, only if the clipboard still
+  holds what Cloppy read (changeCount unchanged); original kept in the cache for Restore.
 
