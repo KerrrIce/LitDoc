@@ -12,6 +12,8 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | merged | pass, 4 rounds — user hand check pending |
 | J03c share/QL placement, triple-click, Open button | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
 | J03d hand-off, tiny anchor, drag fix, immediate cards | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
+| J03e close button + share-target fix (+ click opens) | `job/03e-close-localsend` | 0159fe56 | 2026-10-13 | running | user bug reports + requests |
+| J09 cleanup: OptimizedPics + Cloppy caches | `job/09-optimizedpics` (screenshot-cleanup repo) | 6174a8a8 | 2026-10-13 | running | user OK 2026-10-13 |
 
 <!-- Entry template, add below for each job:
 
@@ -193,4 +195,20 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Running-card snapshots OK (`/tmp/cloppy-qc/J03d-running.png`). Tests contain no pkill/killall any more.
   Side effects: none from Cloppy (new screenshots untagged; Finder .DS_Store files). Baselines refreshed.
 - Merged: `89ff92d` on 2026-10-12.
+
+## User hand check of J03d + decisions (2026-10-13)
+- LocalSend still doesn't respond. Demo log: `share LocalSend shared`, never `handed off to …` → finishShare's
+  objc_getAssociatedObject on the delegate's NSSharingService returns nil (macOS hands back another object), so the
+  hand-off branch never runs (C32 tested only the decision, not the delegate path). → J03e item 2.
+- Drag right to close still "stuck at the edge": the pointer itself stops at the screen's right edge (no display to
+  the right of the built-in; card 16 pt from the edge). User: replace it with a red ⓧ close button top-left. → J03e.
+- Markup: Cloppy's Quick Look shows no Markup button (user). The Markup editor is the action extension
+  `com.apple.MarkupUI.Markup` (ui-services, editor role) — only reachable through private NSExtension API. User chose:
+  **click opens** (default app), remove the Open button; via AskUserQuestion: **drop ⌘C and Space** (and selection,
+  double-click, click-to-collapse).
+- User: **screenshots → optimised copy in ~/Documents/OptimizedPics, original in ScreenShots untouched** (Restore =
+  copy the original). PLAN.md §1/§2/§5.2/§5.4 rewritten (`642c766`).
+- User: extend screenshot-cleanup to OptimizedPics now (OK given after the exact effect was explained: 0 files
+  trashed today, 32 Clop backups deleted as at every login, possible new Documents prompt, rollback) → J09
+  dispatched in a worktree of the screenshot-cleanup repo; the supervisor installs after QC.
 
