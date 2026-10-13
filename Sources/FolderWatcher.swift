@@ -81,18 +81,25 @@ final class FolderWatcher {
 
     func start() {
         FolderWatcher.current = self
-        if config.debugNoFSEvents {
-            Log.write("fsevents disabled (--debug-no-fsevents); rescans every \(config.rescanInterval) s only")
-        } else {
-            startStream()
+        // (audit A05) Everything below touches state owned by eventQueue (the stream, the
+        // rescan/timer bookkeeping, pending): the stream is started, the FIRST rescan runs
+        // and the timer is created ON that queue — never on the calling thread, where an
+        // FSEvents delivery could already be racing the startup rescan.
+        eventQueue.async { [weak self] in
+            guard let self else { return }
+            if self.config.debugNoFSEvents {
+                Log.write("fsevents disabled (--debug-no-fsevents); rescans every \(self.config.rescanInterval) s only")
+            } else {
+                self.startStream()
+            }
+            self.rescan()
+            let timer = DispatchSource.makeTimerSource(queue: self.eventQueue)
+            timer.schedule(deadline: .now() + self.config.rescanInterval, repeating: self.config.rescanInterval)
+            timer.setEventHandler { [weak self] in self?.rescan() }
+            timer.resume()
+            self.rescanTimer = timer
+            Log.write("watching \(self.folder)")
         }
-        rescan()
-        let timer = DispatchSource.makeTimerSource(queue: eventQueue)
-        timer.schedule(deadline: .now() + config.rescanInterval, repeating: config.rescanInterval)
-        timer.setEventHandler { [weak self] in self?.rescan() }
-        timer.resume()
-        rescanTimer = timer
-        Log.write("watching \(folder)")
     }
 
     // MARK: - FSEvents (dmg-watch.swift pattern)
@@ -109,7 +116,11 @@ final class FolderWatcher {
     }
 
     // One event from the stream; true = trouble flag seen (stream should be restarted).
+    // Runs on eventQueue (the stream's own queue). Every method that reads or writes
+    // pending/failures/stream/restart state asserts its queue (audit A05) — a violation
+    // crashes the tests instead of racing silently.
     private func processEvent(path: String, flags: Int) -> Bool {
+        dispatchPrecondition(condition: .onQueue(eventQueue))
         if flags & FolderWatcher.troubleFlags != 0 { return true }
         guard flags & FolderWatcher.appearedFlags != 0,
               flags & Int(kFSEventStreamEventFlagItemIsFile) != 0,
@@ -134,6 +145,7 @@ final class FolderWatcher {
     // ends with its IEND chunk at this first check (screenshots appearing at once instead of
     // after another 0.5 s size poll), otherwise into the stability wait.
     private func acceptPending(_ path: String) {
+        dispatchPrecondition(condition: .onQueue(eventQueue))
         pending.insert(path)
         notify(onAccepted, path)
         if let size = regularFileSize(path), size > 0, hasPNGEnding(path, size: size) {
@@ -147,6 +159,7 @@ final class FolderWatcher {
     // the branch out from under FSEvents' iteration. Instead: finish the callback, then restart
     // once (per batch, even with several trouble flags) on the serial queue.
     private func scheduleStreamRestart() {
+        dispatchPrecondition(condition: .onQueue(eventQueue))
         guard !restartScheduled else { return }
         restartScheduled = true
         eventQueue.async { [weak self] in
@@ -160,6 +173,7 @@ final class FolderWatcher {
     }
 
     private func startStream() {
+        dispatchPrecondition(condition: .onQueue(eventQueue))
         var context = FSEventStreamContext()
         let flags = kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes
             | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot   // RootChanged delivery
@@ -181,6 +195,7 @@ final class FolderWatcher {
     }
 
     private func stopStream() {
+        dispatchPrecondition(condition: .onQueue(eventQueue))
         guard let old = stream else { return }
         FSEventStreamStop(old)
         FSEventStreamInvalidate(old)
@@ -230,6 +245,7 @@ final class FolderWatcher {
     // over anyway and let pngquant decide; 60 s overall → give up.
     private func waitUntilStable(_ path: String, lastSize: Int? = nil, stableSince: Date? = nil,
                                  startedAt: Date = Date()) {
+        dispatchPrecondition(condition: .onQueue(eventQueue))
         eventQueue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self, self.pending.contains(path) else { return }
             guard let size = self.regularFileSize(path) else {
@@ -256,6 +272,7 @@ final class FolderWatcher {
     }
 
     private func handOff(_ path: String) {
+        dispatchPrecondition(condition: .onQueue(eventQueue))
         // J02b: folder mode writes an optimised COPY into --optimized-dir; the original stays
         // untouched in the watched folder (only the marker xattr is added, inside the optimiser).
         optimizer.optimise(path: path, mode: .folderCopy(to: config.optimizedDir)) { [weak self] outcome in
@@ -266,6 +283,7 @@ final class FolderWatcher {
 
     // Optimiser done (any outcome); runs on eventQueue. Only now may the path be queued again.
     private func finished(_ path: String, outcome: PNGOptimizer.Outcome) {
+        dispatchPrecondition(condition: .onQueue(eventQueue))
         pending.remove(path)
         switch outcome {
         case .optimised, .alreadyOptimal:
@@ -287,6 +305,7 @@ final class FolderWatcher {
 
     // True when the file failed before and has not changed since (same size + mtime).
     private func failedUnchanged(_ path: String) -> Bool {
+        dispatchPrecondition(condition: .onQueue(eventQueue))
         guard let record = failures[path] else { return false }
         guard let now = FailureRecord(path: path) else {
             failures.removeValue(forKey: path)   // gone: forget the failure
@@ -303,6 +322,7 @@ final class FolderWatcher {
     // window are skipped, silently: they arrived while Cloppy was paused and stay untouched
     // after Resume too (J07) — logging would echo them on every rescan for 10 minutes.
     private func rescan() {
+        dispatchPrecondition(condition: .onQueue(eventQueue))
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder) else { return }
         for name in names.sorted() {
             guard name.lowercased().hasSuffix(".png"), !name.hasPrefix(".") else { continue }
