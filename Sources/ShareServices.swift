@@ -86,17 +86,36 @@ enum ShareTarget: CaseIterable {
             return NSSharingService(named: .sendViaAirDrop)
         case .mail:
             return NSSharingService(named: .composeEmail)
-        case .blip:
-            return offered.first { serviceIdentifier($0) == ShareTarget.blipIdentifier }
-                ?? offered.first { $0.title == canonicalName }
-        case .localSend:
-            return offered.first { serviceIdentifier($0) == ShareTarget.localSendIdentifier }
+        case .blip, .localSend:
+            return offered.first { sharingServiceIdentifier($0) == serviceIdentifier }
                 ?? offered.first { $0.title == canonicalName }
         }
     }
 
-    private static let blipIdentifier = "net.blip.macos.share"
-    private static let localSendIdentifier = "org.localsend.localsendApp.ShareExtension"
+    // The service's ObjC "name" — the extension identifier for the two third-party services,
+    // the system's service names for AirDrop/Mail. Also the key init?(matching:) resolves a
+    // delegate's service object by (J03e).
+    var serviceIdentifier: String {
+        switch self {
+        case .airDrop: return "com.apple.share.AirDrop.send"
+        case .mail: return "com.apple.share.Mail.compose"
+        case .blip: return "net.blip.macos.share"
+        case .localSend: return "org.localsend.localsendApp.ShareExtension"
+        }
+    }
+
+    // The target a delegate's NSSharingService belongs to, matched by its identifier, then
+    // by localized title (J03e). Only the FALLBACK in Card.finishShare, for a callback that
+    // arrives without an active share remembered on the card — the normal path reads what
+    // share(with:) remembered, because the delegate's service object is not always the
+    // instance the share was resolved for.
+    init?(matching service: NSSharingService) {
+        let identifier = sharingServiceIdentifier(service)
+        let match = ShareTarget.allCases.first { $0.serviceIdentifier == identifier }
+            ?? ShareTarget.allCases.first { $0.canonicalName == service.title }
+        guard let match else { return nil }
+        self = match
+    }
 
     // "share: <name> not available" — once per app run, not on every menu (J03b).
     private static var loggedMissing = Set<String>()
@@ -204,7 +223,7 @@ final class ShareAnchor {
 
 // NSSharingService's ObjC "name" property — "com.apple.share.AirDrop.send",
 // "net.blip.macos.share", … — is not exposed to Swift on this SDK; KVC still reads it.
-private func serviceIdentifier(_ service: NSSharingService) -> String? {
+private func sharingServiceIdentifier(_ service: NSSharingService) -> String? {
     guard service.responds(to: NSSelectorFromString("name")) else { return nil }
     return service.value(forKey: "name") as? String
 }

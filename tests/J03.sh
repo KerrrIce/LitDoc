@@ -5,8 +5,8 @@
 # J03b additions: button rows with Share (C17), the share-menu contents (C18), click-select
 # + ⌘C instead of the Copy button (C19–C21). J03b round 2: Clop-like 196×148 cards with a
 # picture background and hover buttons (C1/C2/C17 geometry, overlay states in C22), Space →
-# Quick Look (C23, dry), double-click → Preview (C24, dry), drag-right-to-close (C25) and
-# swipe-closable error cards with no buttons (C26); the hover veil's darkening is measured
+# Quick Look (C23, dry), double-click → Preview (C24, dry), the ⓧ-closable error card with
+# only the ⓧ for buttons (C26); the hover veil's darkening is measured
 # from snapshots (C27). Snapshots: /tmp/cloppy-J03b/snap-final/{rest,hover,collapsed,copied};
 # NOTE: the cards really appear on the user's screen while this runs; `action … show` is never
 # triggered here (it would open Finder windows — the supervisor checks it by hand), and no
@@ -24,12 +24,22 @@
 # anything: Blip and LocalSend yield activation to their own app and never return focus;
 # AirDrop and Mail yield nothing and keep today's focus return.
 # J03d round 2: the tiny 2×2 pt share anchor (C28: no more grey rectangle behind AirDrop),
-# `drag <i> <dx> <steps>` synthetic drags through the REAL event path (C37: drag-right-to
-# close was broken — in-window deltas never accumulated), cards that appear the moment the
-# watcher accepts a file with a progress ring (C33 running state via --debug-slow-tools,
-# C34 appearance latency, C35 no auto-hide while running, C36 close-while-running, running
-# snapshots in /tmp/cloppy-J03d/snap-final/running), and no pattern-based kills: tests stop
-# only the instances they started (C14) and leave any other Cloppy alone.
+# `drag <i> <dx> <steps>` synthetic drags through the REAL event path, cards that appear the
+# moment the watcher accepts a file with a progress ring (C33 running state via
+# --debug-slow-tools, C34 appearance latency, C35 no auto-hide while running, C36→C38
+# close-while-running, running snapshots in /tmp/cloppy-J03d/snap-final/running), and no
+# pattern-based kills: tests stop only the instances they started (C14) and leave any other
+# Cloppy alone.
+# J03e: the drag-to-close gesture is GONE — a red ⓧ at every card's top-left corner closes
+# it (C7/C26/C38: done, running and error cards; `action <i> close` is the button's path,
+# `close-click <i>` clicks it through the REAL event path at its frame), and a drag in ANY
+# direction is the file drag-out (C25: `drag <i> 120 12` and `drag <i> -60 6` both record
+# mode=fileDrag and never move or close the card). C39 drives the REAL share delegate path
+# with `share-finish <i> <service> [ok|cancel]` — bookkeeping without performing, then the
+# card's own delegate callback with a FRESH service instance; LocalSend ok and Blip cancel
+# must end "handed off to <bundle id>", AirDrop/Mail ok "shared" (the J03e hand-off fix).
+# Snapshots: /tmp/cloppy-J03e/snap-final/hover (hovered done + running + error cards, the ⓧ
+# on light and dark faces).
 # Re-runnable: wipes the scratch folders (incl. snap-final) at the start.
 
 set -u
@@ -41,6 +51,7 @@ FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J03
 SNAPFINAL2=/tmp/cloppy-J03b/snap-final   # the J03b round-2 snapshot sets (rest/hover/collapsed/copied)
 SNAPFINAL3=/tmp/cloppy-J03c/snap-final   # J03c round-2 sets (rest/hover): the 4-button row
+SNAPFINALE=/tmp/cloppy-J03e/snap-final   # J03e: hovered done/running/error cards — the ⓧ
 PBNAME=com.lez.cloppy.test-J03
 LOG=$S/cloppy.log
 SNAPFINAL=$S/snap-final
@@ -166,10 +177,10 @@ hover_on() {  # hover_on <name> — pause that card's auto-hide, verified via du
   [[ $(card_field $INDEX hovered) == true && $(card_field $INDEX hidesIn) == paused ]]
 }
 
-close_file() {  # close_file <name> — swipe that card away now (no Close button since J03b r2)
+close_file() {  # close_file <name> — close that card now via the ⓧ's path (J03e)
   dump_now
   index_of_file "$1"
-  [[ -n $INDEX ]] && "$S/postdebug" "swipe $INDEX 120"
+  [[ -n $INDEX ]] && "$S/postdebug" "action $INDEX close"
 }
 
 hover_all() {  # debug-hover every listed card — overrides any real mouse exit caused by the
@@ -184,10 +195,10 @@ hover_all() {  # debug-hover every listed card — overrides any real mouse exit
 # No pattern-based kill at setup (J03d r2): round 1's blanket kill once took down the
 # user's own live Cloppy demo. Tests stop only the instances they started (APP_PIDS);
 # anything else running is left alone and reported by C14.
-rm -rf "$S" "$SNAPFINAL2" "$SNAPFINAL3" /tmp/cloppy-J03d/snap-final
+rm -rf "$S" "$SNAPFINAL2" "$SNAPFINAL3" /tmp/cloppy-J03d/snap-final "$SNAPFINALE"
 mkdir -p "$S/watch" "$S/cache" "$S/opt" "$S/empty" "$S/snap" "$SNAPFINAL" \
   "$SNAPFINAL2/rest" "$SNAPFINAL2/hover" "$SNAPFINAL2/collapsed" "$SNAPFINAL2/copied" \
-  "$SNAPFINAL3/rest" "$SNAPFINAL3/hover" /tmp/cloppy-J03d/snap-final/running
+  "$SNAPFINAL3/rest" "$SNAPFINAL3/hover" /tmp/cloppy-J03d/snap-final/running "$SNAPFINALE/hover"
 : > "$LOG"
 : > "$S/app-stdout.log"
 : > "$S/app-stderr.log"
@@ -395,19 +406,19 @@ CC1=$(pbfield "$PBOUT" changecount)
 [[ $CC1 -gt $CC0 && $(pbfield "$PBOUT" item0-png-sha256) == $(sha "$WATCH/$NAME5") ]]; check C6-copy $(( $? == 0 )) \
   "copy: changeCount $CC0 -> $CC1, pasteboard png sha == file sha ($(sha "$WATCH/$NAME5" | cut -c1-12)...)"
 
-# ---------------------------------------------------------------- C7 drag-right close + gap closing
-# (no Close button since round 2 — the swipe feeds the same drag-to-close handler a real
-# rightward drag uses)
+# ---------------------------------------------------------------- C7 ⓧ close button + gap closing
+# (J03e: the ⓧ replaces drag-right-to-close — `action <i> close` runs the button's path)
 
 dump_now
 N_BEFORE=$(dump_count)
 index_of_file "$NAME5"
-"$S/postdebug" "swipe $INDEX 120"
-sleep 0.8
+"$S/postdebug" "action $INDEX close"
+wait_for "closed $NAME5" 5
+sleep 0.3
 dump_now
 N_AFTER=$(dump_count)
 index_of_file "$NAME5"
-check C7-gone $(( N_AFTER == N_BEFORE - 1 && ${#INDEX} == 0 )) "cards $N_BEFORE -> $N_AFTER, $NAME5 absent (index=${INDEX:-none})"
+check C7-gone $(( N_AFTER == N_BEFORE - 1 && ${#INDEX} == 0 )) "cards $N_BEFORE -> $N_AFTER, $NAME5 absent (index=${INDEX:-none}); closed at once"
 CLOSE_GAP=1
 typeset -a CY CH
 for i in 0 1 2 3 4; do
@@ -562,15 +573,16 @@ hover_on "already.png" || true # keep the already-optimal card alive through C17
 
 # ---------------------------------------------------------------- C17–C21 (J03b): buttons, share, select, ⌘C
 
-# C17: the new button rows — optimised folder card, error card; "Already optimal" keeps
-# Restore disabled (a restore attempt must do nothing at all)
+# C17: the button rows — optimised folder card, error card; "Already optimal" keeps
+# Restore disabled (a restore attempt must do nothing at all). J03e: every card's row
+# starts with Close — the ⓧ, on done, running and error cards alike.
 dump_now
 index_of_file "$NAME9"
-[[ $(card_buttons $INDEX) == "Restore original|Open|Show in Finder|Share" ]]; check C17-buttons-optimised $(( $? == 0 )) \
+[[ $(card_buttons $INDEX) == "Close|Restore original|Open|Show in Finder|Share" ]]; check C17-buttons-optimised $(( $? == 0 )) \
   "optimised card buttons=$(card_buttons ${INDEX:-none})"
 index_of_file "$NAME15"
-[[ $(card_buttons $INDEX) == "" ]]; check C17-buttons-error $(( $? == 0 )) \
-  "error card buttons='$(card_buttons ${INDEX:-none})' (none)"
+[[ $(card_buttons $INDEX) == "Close" ]]; check C17-buttons-error $(( $? == 0 )) \
+  "error card buttons='$(card_buttons ${INDEX:-none})' (the ⓧ only)"
 dump_now
 index_of_file "already.png"
 IDX_ALR=$INDEX
@@ -792,6 +804,38 @@ check C32-unknown-service $(( $(count_log "share-plan: unknown service: Nonsense
 C32_PERFORMED=$(grep -cE 'Z share (AirDrop|Mail|Blip|LocalSend) ' "$LOG")
 check C32-nothing-shared $(( C32_PERFORMED == 0 )) "$C32_PERFORMED share perform line(s) in the log (need 0)"
 
+# C39 (J03e): `share-finish <i> <service> [ok|cancel]` — the REAL delegate path with a FRESH
+# service instance: share(with:)'s bookkeeping runs for that service WITHOUT performing
+# anything (no UI, no activation), then the card's own sharingService(_:didShareItems:) or
+# (_:didFailToShareItems:error:) fires with a newly created NSSharingService — the way macOS
+# may hand the delegate a different object than perform() was called on, which is what lost
+# the associated ShareTarget and broke the Blip/LocalSend hand-off. LocalSend ok and Blip
+# cancel must end in the hand-off branch; AirDrop/Mail ok in the system branch. The ~1 s
+# explicit-activation check skips itself in this debug path, so no other app is ever
+# activated by an automated test.
+dump_now
+index_of_file "$NAME9"
+"$S/postdebug" "share-finish $INDEX LocalSend ok"
+"$S/postdebug" "share-finish $INDEX Blip cancel"
+"$S/postdebug" "share-finish $INDEX AirDrop ok"
+"$S/postdebug" "share-finish $INDEX Mail ok"
+sleep 0.6
+C39_LS=$(count_log "share LocalSend: handed off to org.localsend.localsendApp")
+C39_BLIP=$(count_log "share Blip: handed off to net.blip.macos")
+C39_AIR=$(count_log "share AirDrop shared")
+C39_MAIL=$(count_log "share Mail shared")
+check C39-localsend-ok $(( C39_LS >= 1 )) \
+  "share-finish LocalSend ok -> $(grep -F 'share LocalSend: handed off' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+check C39-blip-cancel $(( C39_BLIP >= 1 )) \
+  "share-finish Blip cancel -> $(grep -F 'share Blip: handed off' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+check C39-system-services $(( C39_AIR >= 1 && C39_MAIL >= 1 )) \
+  "AirDrop: $(grep -F 'share AirDrop shared' "$LOG" | tail -1 | sed 's/^[^ ]* //') | Mail: $(grep -F 'share Mail shared' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+C39_SKIP=$(count_log "activation check skipped (debug)")
+check C39-activation-check-skipped $(( C39_SKIP >= 2 )) \
+  "$C39_SKIP 'activation check skipped (debug)' line(s) for the hand-off services (need >= 2)"
+C39_ACT=$(grep -cE 'Z share [A-Za-z]+: activated ' "$LOG")
+check C39-nothing-activated $(( C39_ACT == 0 )) "$C39_ACT explicit-activation line(s) in the log (need 0)"
+
 # C29 (J03c bug 2): a triple click opens Preview exactly once — `clicks <i> <n> dry`
 # delivers n down/up pairs with clickCount 1…n through the real mouseUp path
 dump_now
@@ -807,96 +851,51 @@ for N29 in 2 3; do
 done
 check C29-clicks-once $C29_OK "clicks 2 dry and clicks 3 dry: exactly one Preview line each${C29_DET}"
 
-# C25: drag right — 30 pt springs back to the same frame, 120 pt slides off and closes
+# C25 (J03e): a drag in ANY direction is the file drag-out — the drag-to-close gesture is
+# gone (the ⓧ replaces it), so even a long rightward drag never moves the panel and never
+# closes the card; `drag <i> <dx> <steps>` sends real down/dragged/up events through the
+# panel's sendEvent and records mode=fileDrag both ways.
 dump_now
 index_of_file "$NAME9"
 read -r B25X B25Y B25W B25H _V _V _V _V <<< "$(card_nums $INDEX)"
-"$S/postdebug" "swipe $INDEX 30"
-sleep 1.2   # spring-back animation
-GONE25=0
-dump_now
-index_of_file "$NAME9"
-read -r A25X A25Y A25W A25H _V _V _V _V <<< "$(card_nums ${INDEX:-0})"
-[[ -n $INDEX ]] || GONE25=1
-[[ $A25X == $B25X && $A25Y == $B25Y ]] || GONE25=1
-check C25-springs-back $(( GONE25 == 0 )) \
-  "swipe 30: card still listed at $B25X,$B25Y -> now ${A25X:-gone},${A25Y:-gone} (same frame)"
 N25_BEFORE=$(dump_count)
-"$S/postdebug" "swipe $INDEX 120"
-sleep 1.2   # slide-off + removal
-GONE26=0
+"$S/postdebug" "drag $INDEX 120 12"
+sleep 0.6
 dump_now
 index_of_file "$NAME9"
-[[ -z $INDEX ]] || GONE26=1
-check C25-slides-off $(( GONE26 == 0 && $(dump_count) == N25_BEFORE - 1 )) \
-  "swipe 120: gone within 1 s, cards $N25_BEFORE -> $(dump_count)"
-CLOSE_GAP=1
-typeset -a CY25 CH25
-for i in 0 1 2 3 4; do
-  [[ $(card_line $i) == "" ]] && continue
-  read -r _X _Y _W _H _VX _VY _VW _VH <<< "$(card_nums $i)"
-  CY25+=("$_Y"); CH25+=("$_H")
-done
-for i in 1 2 3 4; do
-  (( i < ${#CY25[@]} )) || break
-  (( CY25[$i] - (CY25[$(( i + 1 ))] + CH25[$(( i + 1 ))]) == 8 )) || CLOSE_GAP=0
-done
-check C25-gap-closed $CLOSE_GAP "remaining $(dump_count) card(s) re-stacked with 8 pt gaps (y: ${(j:, :)CY25})"
+read -r R25X R25Y _W _H _V _V _V _V <<< "$(card_nums ${INDEX:-0})"
+MODE25A=$(grep -E 'Z drag-debug mode=' "$LOG" | tail -1 | sed -nE 's/.*mode=([a-zA-Z]+).*/\1/p')
+[[ $MODE25A == "fileDrag" ]]; MODE25A_OK=$?
+check C25-drag-right-out $(( MODE25A_OK == 0 && ${#INDEX} > 0 && R25X == $B25X && R25Y == $B25Y )) \
+  "drag 120 12 (mode=$MODE25A): frame $B25X,$B25Y -> ${R25X:-gone},${R25Y:-gone} (no move, still listed)"
+"$S/postdebug" "drag $INDEX -60 6"
+sleep 0.6
+dump_now
+index_of_file "$NAME9"
+read -r L25X L25Y _W _H _V _V _V _V <<< "$(card_nums ${INDEX:-0})"
+MODE25B=$(grep -E 'Z drag-debug mode=' "$LOG" | tail -1 | sed -nE 's/.*mode=([a-zA-Z]+).*/\1/p')
+[[ $MODE25B == "fileDrag" ]]; MODE25B_OK=$?
+check C25-drag-left-out $(( MODE25B_OK == 0 && ${#INDEX} > 0 && L25X == $B25X && L25Y == $B25Y )) \
+  "drag -60 6 (mode=$MODE25B): frame $B25X,$B25Y -> ${L25X:-gone},${L25Y:-gone} (no move, still listed)"
+check C25-drag-never-closes $(( $(dump_count) == N25_BEFORE )) \
+  "cards $N25_BEFORE -> $(dump_count) after both drags (a drag never closes)"
 
-# C26: error card — no buttons, kind=error, closes by swiping right
+# C26: error card — only the ⓧ, kind=error, closes through the button's path
 dump_now
 index_of_file "$NAME15"
 C26_KIND=$(card_field $INDEX kind)
 C26_BTNS=$(card_buttons $INDEX)
-"$S/postdebug" "swipe $INDEX 120"
-sleep 1.2
+"$S/postdebug" "action $INDEX close"
+wait_for "closed $NAME15" 5
+sleep 0.3
 dump_now
 index_of_file "$NAME15"
 C26_GONE=1
 [[ -z $INDEX ]] && C26_GONE=0
-[[ $C26_KIND == error && -z $C26_BTNS ]]; C26_OK=$?
+[[ $C26_KIND == error && $C26_BTNS == "Close" ]]; C26_OK=$?
 check C26-error-card $(( C26_OK == 0 )) \
-  "error card: kind=$C26_KIND buttons='$C26_BTNS' (none)"
-check C26-error-swipe $(( C26_GONE == 0 )) "after swipe 120: index=${INDEX:-none} (gone)"
-
-# C37 (J03d r2 bug): drag-right-to-close through the REAL event path — `drag <i> <dx> <steps>`
-# builds synthetic down/dragged×steps/up events and sends them through the panel's sendEvent,
-# with locations computed against the panel's moving frame exactly as AppKit delivers them.
-# The old in-window delta never accumulated while the panel followed the pointer — the card
-# crept a few points and sprang back ("just gets stuck at the edge"); deltas are screen
-# coordinates now. 30 pt springs back, -60 pt is the file drag-out (no move), 120 pt closes.
-fresh_copy "${OTHERS[4]}"; NAME37=$REPLY
-wait_for "optimised $WATCH/$NAME37 " 25
-sleep 0.4
-hover_on "$NAME37" || true
-dump_now
-index_of_file "$NAME37"
-read -r B37X B37Y _W _H _V _V _V _V <<< "$(card_nums $INDEX)"
-"$S/postdebug" "drag $INDEX 30 6"
-sleep 1.2   # spring-back animation
-dump_now
-index_of_file "$NAME37"
-read -r A37X A37Y _W _H _V _V _V _V <<< "$(card_nums ${INDEX:-0})"
-MODE37A=$(grep -E 'Z drag-debug mode=' "$LOG" | tail -1 | sed -nE 's/.*mode=([a-zA-Z]+).*/\1/p')
-[[ $MODE37A == "cardMove" ]]; MODE37A_OK=$?
-check C37-springs-back $(( ${#INDEX} > 0 && A37X == B37X && A37Y == B37Y && MODE37A_OK == 0 )) \
-  "drag 30 6 (mode=$MODE37A): still at $B37X,$B37Y -> ${A37X:-gone},${A37Y:-gone} (springs back)"
-"$S/postdebug" "drag $INDEX -60 6"
-sleep 0.6
-dump_now
-index_of_file "$NAME37"
-read -r L37X _Y37 _W _H _V _V _V _V <<< "$(card_nums ${INDEX:-0})"
-MODE37B=$(grep -E 'Z drag-debug mode=' "$LOG" | tail -1 | sed -nE 's/.*mode=([a-zA-Z]+).*/\1/p')
-[[ $MODE37B == "fileDrag" ]]; MODE37B_OK=$?
-check C37-file-drag $(( MODE37B_OK == 0 && ${#INDEX} > 0 && L37X == B37X )) \
-  "drag -60 6 (mode=$MODE37B): frame $B37X -> $L37X (no move, still listed)"
-N37_BEFORE=$(dump_count)
-"$S/postdebug" "drag $INDEX 120 12"
-sleep 1.4   # slide-off + removal
-dump_now
-index_of_file "$NAME37"
-check C37-closes $(( ${#INDEX} == 0 && $(dump_count) == N37_BEFORE - 1 )) \
-  "drag 120 12: card gone, cards $N37_BEFORE -> $(dump_count)"
+  "error card: kind=$C26_KIND buttons='$C26_BTNS' (the ⓧ only)"
+check C26-error-close $(( C26_GONE == 0 )) "after action close: index=${INDEX:-none} (gone)"
 
 # close run-3 leftovers so the final four cards are alone on screen
 close_file "$NAME9"; close_file "already.png"; close_file "$NAME15"
@@ -1010,15 +1009,16 @@ stop_app_checked C-stop
 # running-card checks and the memory run below.
 rm -f "$WATCH/readonly.png" "$WATCH/readonly2.png"
 
-# ================================================================ run 4 (J03d r2): the running card
+# ================================================================ run 4 (J03d r2 + J03e): the running card, the ⓧ
 # --debug-slow-tools 2 stretches each tool run so the running state is observable.
 
 start_app --debug-slow-tools 2
 wait_started 10
 
-# C33: a card exists within 1 s of the cp, is running with no buttons and the ring between
-# 0 and 0.95; sampled again 1 s later the ring is larger; when the optimised line appears
-# the SAME card is done at 1.00 with the result status — exactly one card for the file.
+# C33: a card exists within 1 s of the cp, is running with only the ⓧ for buttons and the
+# ring between 0 and 0.95; sampled again 1 s later the ring is larger; when the optimised
+# line appears the SAME card is done at 1.00 with the result status — exactly one card for
+# the file.
 fresh_copy "$REF"; NAME33=$REPLY
 T33A=$EPOCHREALTIME
 C33_FOUND=0
@@ -1031,12 +1031,13 @@ T33B=$EPOCHREALTIME
 L33A=$(card_log_line $NAME33)
 P33A=$(print -r -- "$L33A" | sed -nE 's/.* progress=([0-9.]+)$/\1/p')
 B33A=$(print -r -- "$L33A" | sed -nE 's/.* buttons=(.*) selected=.*/\1/p')
+[[ $B33A == "Close" ]]; B33OK=$?
 C33_T=$(awk -v a="$T33A" -v b="$T33B" 'BEGIN { printf "%.2f", b - a }')
 C33_RING=$(awk -v p="${P33A:-1}" 'BEGIN { print (p >= 0 && p <= 0.95) ? 1 : 0 }')
 check C33-card-quick $(( C33_FOUND && $(awk -v t="$C33_T" 'BEGIN { print (t <= 1.0) ? 1 : 0 }') )) \
   "running card ${C33_T}s after the cp (need <= 1.00, found=$C33_FOUND)"
-check C33-running $(( C33_RING && ${#B33A} == 0 )) \
-  "state=running buttons='$B33A' progress=$P33A (need empty buttons, 0 <= progress <= 0.95)"
+check C33-running $(( C33_RING && B33OK == 0 )) \
+  "state=running buttons='$B33A' progress=$P33A (need only Close, 0 <= progress <= 0.95)"
 sleep 1
 "$S/postdebug" dump
 sleep 0.15
@@ -1103,36 +1104,136 @@ check SNAP-running-pngs $RUNSNAP_OK \
 wait_for "optimised $WATCH/$NAMER1 " 40
 wait_for "optimised $WATCH/$NAMER2 " 40
 
-# C36: closing a RUNNING card — drag 120 while it optimises; the run still finishes, the
-# pasteboard still gets the result, and no new card appears for it.
-fresh_copy "${OTHERS[3]}"; NAME36=$REPLY
-RUN36=0
+# the error card for C38 and the J03e snapshot set: a read-only file fails at the tagging
+# step (its own card: running first, then the error face) — hovered at once so it never
+# auto-hides while the checks below run
+NAMEE_ERR=readonly-j03e.png
+cp "$REF" "$WATCH/$NAMEE_ERR"
+chmod 444 "$WATCH/$NAMEE_ERR"
+wait_for "error $WATCH/$NAMEE_ERR" 40
+sleep 0.4
+hover_on "$NAMEE_ERR" || true
+
+# ---------------------------------------------------------------- C38 (J03e): the ⓧ close button
+
+# a hovered RUNNING card shows exactly Close, and the ⓧ is really hit-testable at the
+# corner: `close-click <i>` sends a real mouse down/up through the panel's sendEvent at the
+# button's actual frame (hidden views are not hit-testable, so passing also proves the ⓧ is
+# shown on the running face). Closing it does not stop the optimisation, the clipboard still
+# gets the result, and no new card appears for it.
+fresh_copy "${OTHERS[3]}"; NAME38=$REPLY
+RUN38=0
 for i in {1..12}; do
   "$S/postdebug" dump
   sleep 0.08
-  [[ $(card_log_line $NAME36) == *"state=running"* ]] && { RUN36=1; break; }
+  [[ $(card_log_line $NAME38) == *"state=running"* ]] && { RUN38=1; break; }
 done
 dump_now
-index_of_file "$NAME36"
-"$S/postdebug" "drag $INDEX 120 12"
-sleep 1.0
+index_of_file "$NAME38"
+"$S/postdebug" "hover $INDEX on"
 dump_now
-index_of_file "$NAME36"
-C36_GONE=0
-[[ -z $INDEX ]] && C36_GONE=1
-wait_for "optimised $WATCH/$NAME36 " 60
+index_of_file "$NAME38"
+B38=$(card_buttons $INDEX)
+[[ $RUN38 == 1 && $B38 == "Close" ]]; B38OK=$?
+check C38-running-button $(( B38OK == 0 )) \
+  "hovered running card buttons='$B38' (need Close only)"
+"$S/postdebug" "close-click $INDEX"
+wait_for "close-click frame=" 5
+FRAME38=$(grep -E 'Z close-click frame=' "$LOG" | tail -1 \
+  | sed -nE 's/.*close-click frame=([-0-9]+),([-0-9]+),([-0-9]+),([-0-9]+).*/\1,\2,\3,\4/p')
+[[ $FRAME38 == "8,122,18,18" ]]; F38OK=$?
+check C38-button-frame $(( F38OK == 0 )) \
+  "ⓧ frame in the card: $FRAME38 (top-left corner, 8 pt inset, ~18 pt)"
+wait_for "closed $NAME38" 5
+sleep 0.3
+dump_now
+index_of_file "$NAME38"
+check C38-close-click $(( ${#INDEX} == 0 )) \
+  "a real click at the ⓧ's frame closed the running card (index=${INDEX:-none})"
+wait_for "optimised $WATCH/$NAME38 " 60
 sleep 0.8
-PB36=$(pbfield "$("$PB" "$PBNAME")" item0-png-sha256)
-[[ $PB36 == $(sha "$WATCH/$NAME36") ]]; PB36_OK=$?
+PB38=$(pbfield "$("$PB" "$PBNAME")" item0-png-sha256)
+[[ $PB38 == $(sha "$WATCH/$NAME38") ]]; PB38_OK=$?
 dump_now
-index_of_file "$NAME36"
-check C36-closed-while-running $(( RUN36 && C36_GONE )) \
-  "running card dragged away (appeared running=$RUN36, gone after drag=$C36_GONE)"
-check C36-optimisation-finished $(( $(count_log "optimised $WATCH/$NAME36 ") == 1 )) \
-  "the optimisation still finished: $(count_log "optimised $WATCH/$NAME36 ") optimised line(s) (need 1)"
-check C36-pasteboard $(( PB36_OK == 0 )) "test pasteboard holds the result (sha ${PB36:0:12}... == file sha)"
-check C36-no-new-card $(( ${#INDEX} == 0 )) "no card for $NAME36 after the result (index=${INDEX:-none})"
+index_of_file "$NAME38"
+check C38-optimisation-finished $(( $(count_log "optimised $WATCH/$NAME38 ") == 1 )) \
+  "the optimisation still finished: $(count_log "optimised $WATCH/$NAME38 ") optimised line(s) (need 1)"
+check C38-pasteboard $(( PB38_OK == 0 )) "test pasteboard holds the result (sha ${PB38:0:12}... == file sha)"
+check C38-no-new-card $(( ${#INDEX} == 0 )) "no card for $NAME38 after the result (index=${INDEX:-none})"
+
+# a hovered DONE card: the full row with Close first, `action <i> close` removes it at once
+fresh_copy "$REF"; NAME38B=$REPLY
+wait_for "optimised $WATCH/$NAME38B " 30
+sleep 0.5
+hover_on "$NAME38B" || true
+dump_now
+index_of_file "$NAME38B"
+B38B=$(card_buttons $INDEX)
+[[ $B38B == "Close|Restore original|Open|Show in Finder|Share" ]]; B38BOK=$?
+check C38-done-button $(( B38BOK == 0 )) \
+  "hovered done card buttons='$B38B' (Close first)"
+N38B=$(dump_count)
+"$S/postdebug" "action $INDEX close"
+wait_for "closed $NAME38B" 5
+sleep 0.3
+dump_now
+index_of_file "$NAME38B"
+check C38-action-close $(( ${#INDEX} == 0 && $(dump_count) == N38B - 1 )) \
+  "action close: cards $N38B -> $(dump_count), $NAME38B gone at once (index=${INDEX:-none})"
+
+# the error card: Close only — the same removal path closes it
+dump_now
+index_of_file "$NAMEE_ERR"
+B38E=$(card_buttons $INDEX)
+[[ $B38E == "Close" ]]; B38EOK=$?
+check C38-error-button $(( B38EOK == 0 )) \
+  "hovered error card buttons='$B38E' (the ⓧ only)"
+
+# ---------------------------------------------------------------- snap-final (J03e): the ⓧ
+# a hovered done card, a hovered running card and a hovered error card together, so the
+# supervisor can check the ⓧ on light and dark faces (the error card is dark, the running
+# card dimmed, the done card shows it over the hover veil).
+fresh_copy "${OTHERS[4]}"; NAMEE1=$REPLY
+E1_FOUND=0
+for i in {1..12}; do
+  "$S/postdebug" dump
+  sleep 0.08
+  [[ $(card_log_line $NAMEE1) == *"state=running"* ]] && { E1_FOUND=1; break; }
+done
+fresh_copy "${OTHERS[5]}"; NAMEE2=$REPLY
+E2_FOUND=0
+for i in {1..12}; do
+  "$S/postdebug" dump
+  sleep 0.08
+  [[ $(card_log_line $NAMEE2) == *"state=running"* ]] && { E2_FOUND=1; break; }
+done
+wait_for "optimised $WATCH/$NAMEE1 " 40   # E1 done while E2 still optimises
+hover_on "$NAMEE1" || true
+dump_now
+index_of_file "$NAMEE2"
+"$S/postdebug" "hover $INDEX on"
+dump_now
+index_of_file "$NAMEE1"; IDX_E1=$INDEX
+index_of_file "$NAMEE2"; IDX_E2=$INDEX
+index_of_file "$NAMEE_ERR"; IDX_EE=$INDEX
+ST_E1=$(card_field $IDX_E1 state); ST_E2=$(card_field $IDX_E2 state); KINDEE=$(card_field $IDX_EE kind)
+[[ $E1_FOUND == 1 && $E2_FOUND == 1 && $ST_E1 == done && $ST_E2 == running && $KINDEE == error ]]; STATES_OK=$?
+check SNAPJ3e-states $(( STATES_OK == 0 )) \
+  "hovered set: $NAMEE1 $ST_E1, $NAMEE2 $ST_E2, $NAMEE_ERR kind=$KINDEE"
+"$S/postdebug" "snapshot $SNAPFINALE/hover"
+sleep 0.6
+typeset -a EPNGS
+EPNGS=("$SNAPFINALE"/hover/card-*.png(N))
+ESNAP_OK=0
+if (( ${#EPNGS[@]} == 3 )); then
+  ESNAP_OK=1
+  for f in "${EPNGS[@]}"; do (( $(stat -f %z "$f") > 1000 )) || ESNAP_OK=0; done
+fi
+check SNAPJ3e-pngs $ESNAP_OK \
+  "${#EPNGS[@]} snapshot PNG(s) in $SNAPFINALE/hover ($(ls -l "$SNAPFINALE/hover" | tail -n +2 | awk '{print $9, $5}' | tr '\n' ' '))"
+wait_for "optimised $WATCH/$NAMEE2 " 40
 stop_app_checked E-stop
+rm -f "$WATCH/$NAMEE_ERR"   # untagged failure — keep later runs' rescans clean
 
 # ================================================================ run 5 (J03d r2): no auto-hide while running
 
