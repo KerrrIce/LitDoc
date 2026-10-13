@@ -12,7 +12,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03b card Share + ⌘C + Clop-like layout | `job/03b-card-actions` | c4dd0eb2 | 2026-10-12 | merged | pass, 4 rounds — user hand check pending |
 | J03c share/QL placement, triple-click, Open button | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
 | J03d hand-off, tiny anchor, drag fix, immediate cards | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
-| J03e close button + share-target fix (+ click opens) | `job/03e-close-localsend` | 0159fe56 | 2026-10-13 | running | user bug reports + requests |
+| J03e close button + share-target fix (+ click opens) | `job/03e-close-localsend` | 0159fe56 | 2026-10-13 | running (round 2) | user bug reports + requests |
 | J09 cleanup: OptimizedPics + Cloppy caches | `job/09-optimizedpics` (screenshot-cleanup repo) | 6174a8a8 | 2026-10-13 | merged + installed | pass, 2 rounds (README claim) |
 
 <!-- Entry template, add below for each job:
@@ -223,4 +223,10 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   2026-10-13 05:07Z): RunAtLoad run exit 0; log `deleted 32 Clop backup(s)` + 2 `skipped … missing`; ScreenShots 53 → 53
   entries, OptimizedPics 0 → 0, Clop backups 32 → 0; no Documents prompt needed (folders read fine). Rollback:
   `git revert 612f356` + `./install.sh`, or `./install.sh --uninstall`.
+- J03e round 1: ⓧ close button (AppKit sibling view over the hosting view — inside NSHostingView it didn't draw),
+  drag-to-close removed (drag = file drag-out in any direction), share target remembered on the card (fallback match
+  by extension id/title), `yielded to` log, debug `close-click` (real event path) and `share-finish` (fresh service
+  instance; C39 fails on the old code: `share LocalSend shared` / `share Blip failed: …cancelled`). Worker 134/134.
+  Snapshots (`/tmp/cloppy-qc/J03e-hover.png`): ⓧ visible top-left on error, done and running cards. → round 2:
+  click opens (default app), remove Open/⌘C/Space/selection/double-click/collapse; `--debug-dry-open`.
 
