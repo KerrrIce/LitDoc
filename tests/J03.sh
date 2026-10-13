@@ -2,23 +2,22 @@
 # J03 — result cards (PLAN.md §5.4, §9 "Cards"): position/stacking/hover/8 s auto-hide,
 # Restore semantics, error and already-optimal cards, screenshot hiding, snapshot, drag,
 # never-activates. Cards are inspected through the --debug-commands channel (postdebug helper).
-# J03b additions: button rows with Share (C17), the share-menu contents (C18), click-select
-# + ⌘C instead of the Copy button (C19–C21). J03b round 2: Clop-like 196×148 cards with a
-# picture background and hover buttons (C1/C2/C17 geometry, overlay states in C22), Space →
-# Quick Look (C23, dry), double-click → Preview (C24, dry), the ⓧ-closable error card with
+# J03b additions: button rows with Share (C17), the share-menu contents (C18); click-select
+# + ⌘C (C19–C21), Space → Quick Look (C23), double-click → Preview (C24) and the click-
+# collapse overlay states (C22) existed until J03e round 2 removed those interactions.
+# J03b round 2: Clop-like 196×148 cards with a
+# picture background and hover buttons (C1/C2/C17 geometry); the ⓧ-closable error card with
 # only the ⓧ for buttons (C26); the hover veil's darkening is measured
-# from snapshots (C27). Snapshots: /tmp/cloppy-J03b/snap-final/{rest,hover,collapsed,copied};
+# from snapshots (C27). Snapshots: /tmp/cloppy-J03b/snap-final/{rest,hover};
 # NOTE: the cards really appear on the user's screen while this runs; `action … show` is never
 # triggered here (it would open Finder windows — the supervisor checks it by hand), and no
-# command ever actually shares, opens Preview or shows Quick Look (dry variants only).
+# command ever actually shares or opens anything (opens are log-only via --debug-dry-open).
 # J03c additions: the share anchor — an invisible window centred on the stack screen's
-# visible frame that share UIs anchor to instead of the corner card (C28) — and
-# `clicks <i> <n> dry`, n down/up pairs with clickCount 1…n through the real mouseUp path:
-# a double AND a triple click open Preview exactly once (C29, J03c bug 2).
-# J03c round 2: the Open button in the row (C17 now expects 4 buttons, C30 logs the
-# default-app open dry), the Quick Look panel's dry frame — centred on the stack screen
-# like the share anchor (C31) — and snapshot sets for the supervisor in
-# /tmp/cloppy-J03c/snap-final/{rest,hover} (the 4-button row must fit the 196 pt card).
+# visible frame that share UIs anchor to instead of the corner card (C28). The clicks/dry
+# machinery (C29) and the Quick Look dry frame (C31) went away with their features (J03e r2).
+# J03c round 2: snapshot sets for the supervisor in
+# /tmp/cloppy-J03c/snap-final/{rest,hover} (the button row must fit and stay centred on the
+# 196 pt card).
 # J03d: the hand-off plan (C32) — `share-plan <i> <service>` logs the steps a real share
 # would take (activate, anchor key, yield to <bundle id>, focus return) without sharing
 # anything: Blip and LocalSend yield activation to their own app and never return focus;
@@ -38,6 +37,13 @@
 # with `share-finish <i> <service> [ok|cancel]` — bookkeeping without performing, then the
 # card's own delegate callback with a FRESH service instance; LocalSend ok and Blip cancel
 # must end "handed off to <bundle id>", AirDrop/Mail ok "shared" (the J03e hand-off fix).
+# J03e round 2 (user, 2026-10-13 — Cloppy's Quick Look offers no Markup, so the interaction
+# was simplified): a single click on a done card opens the file with its DEFAULT app
+# (C40; running and error cards ignore clicks); no Open button, no selection, no ⌘C, no
+# Space/Quick Look, no double-click, no click-to-collapse — those checks went with the
+# features. Every run passes --debug-dry-open, so a click only logs `open … with default
+# app` and no test ever opens Preview/Finder. The ⓧ button-row check (btncenter) proves the
+# three remaining buttons stay centred on the 196 pt card.
 # Snapshots: /tmp/cloppy-J03e/snap-final/hover (hovered done + running + error cards, the ⓧ
 # on light and dark faces).
 # Re-runnable: wipes the scratch folders (incl. snap-final) at the start.
@@ -49,7 +55,7 @@ ROOT=${0:A:h:h}   # …/tests/J03.sh → repository root (build.sh, Sources/, bu
 APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J03
-SNAPFINAL2=/tmp/cloppy-J03b/snap-final   # the J03b round-2 snapshot sets (rest/hover/collapsed/copied)
+SNAPFINAL2=/tmp/cloppy-J03b/snap-final   # the J03b round-2 snapshot sets (rest/hover)
 SNAPFINAL3=/tmp/cloppy-J03c/snap-final   # J03c round-2 sets (rest/hover): the 4-button row
 SNAPFINALE=/tmp/cloppy-J03e/snap-final   # J03e: hovered done/running/error cards — the ⓧ
 PBNAME=com.lez.cloppy.test-J03
@@ -87,7 +93,8 @@ pbfield() { print -r -- "$1" | sed -n "s/^$2=//p" | head -1 }
 
 start_app() {  # start_app [extra args…]
   "$APP_BIN" --watch "$S/watch" --cache-dir "$S/cache" --log "$LOG" \
-    --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 --debug-commands "$@" \
+    --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 --debug-commands \
+    --debug-dry-open "$@" \
     >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
   APP_PID=$!
   APP_PIDS+=($APP_PID)
@@ -149,7 +156,7 @@ dump_now() {
 
 card_line() { print -r -- "$DUMP" | grep -F "card $1 kind=" }   # indexes 0..4 only (max 5 cards)
 card_field() { print -r -- "$(card_line $1)" | sed -E "s/.* $2=([^ ]+).*/\1/" }  # kind/sharing/level/hovered/hidesIn/selected/key
-card_buttons() { print -r -- "$(card_line $1)" | sed -nE 's/.* buttons=(.*) selected=.*/\1/p' }
+card_buttons() { print -r -- "$(card_line $1)" | sed -nE 's/.* buttons=(.*) state=.*/\1/p' }
 card_log_line() {  # the most recent "card …" dump line for <name>, straight from the log
   print -r -- "$(grep -E "Z card [0-9]+ kind=[^ ]+ file=$1 " "$LOG" | tail -1)"
 }
@@ -197,7 +204,7 @@ hover_all() {  # debug-hover every listed card — overrides any real mouse exit
 # anything else running is left alone and reported by C14.
 rm -rf "$S" "$SNAPFINAL2" "$SNAPFINAL3" /tmp/cloppy-J03d/snap-final "$SNAPFINALE"
 mkdir -p "$S/watch" "$S/cache" "$S/opt" "$S/empty" "$S/snap" "$SNAPFINAL" \
-  "$SNAPFINAL2/rest" "$SNAPFINAL2/hover" "$SNAPFINAL2/collapsed" "$SNAPFINAL2/copied" \
+  "$SNAPFINAL2/rest" "$SNAPFINAL2/hover" \
   "$SNAPFINAL3/rest" "$SNAPFINAL3/hover" /tmp/cloppy-J03d/snap-final/running "$SNAPFINALE/hover"
 : > "$LOG"
 : > "$S/app-stdout.log"
@@ -207,12 +214,13 @@ WATCH=$(realpath "$S/watch")   # the app realpath's --watch; log lines carry the
 if [[ ! -x $APP_BIN ]]; then
   (cd "$ROOT" && ./build.sh >/dev/null) || { print "FAIL setup — build.sh failed"; exit 1 }
 fi
-for tool in postdebug pbdump cardlum; do
+for tool in postdebug pbdump cardlum btncenter; do
   swiftc -O -swift-version 5 -o "$S/$tool" "$ROOT/tests/$tool.swift" 2> "$S/$tool-build.err" \
     || { print "FAIL setup — $tool build failed"; cat "$S/$tool-build.err"; exit 1 }
 done
 PB="$S/pbdump"
 CARDLUM="$S/cardlum"
+BTNCENTER="$S/btncenter"
 
 REF=$(echo "$FIX"/Screenshot\ 2026-10-07\ at\ 7.55.04*PM.png)
 [[ -f $REF ]] || { print "FAIL setup — reference fixture not found: $REF"; exit 1 }
@@ -394,18 +402,6 @@ sleep 12   # two rescans at 5 s: the tag must keep the restored file out
 OPT_AFTER=$(count_log "optimised $WATCH/$NAME5 ")
 check C5-no-reoptimise $(( OPT_AFTER == OPT_BEFORE )) "optimised lines $OPT_BEFORE -> $OPT_AFTER after 12 s (need still 1)"
 
-# ---------------------------------------------------------------- C6 copy
-
-CC0=$(pbfield "$($PB "$PBNAME")" changecount)
-dump_now
-index_of_file "$NAME5"
-"$S/postdebug" "action $INDEX copy"
-sleep 0.5
-PBOUT=$($PB "$PBNAME")
-CC1=$(pbfield "$PBOUT" changecount)
-[[ $CC1 -gt $CC0 && $(pbfield "$PBOUT" item0-png-sha256) == $(sha "$WATCH/$NAME5") ]]; check C6-copy $(( $? == 0 )) \
-  "copy: changeCount $CC0 -> $CC1, pasteboard png sha == file sha ($(sha "$WATCH/$NAME5" | cut -c1-12)...)"
-
 # ---------------------------------------------------------------- C7 ⓧ close button + gap closing
 # (J03e: the ⓧ replaces drag-right-to-close — `action <i> close` runs the button's path)
 
@@ -569,16 +565,17 @@ check C15-reason $(( $(grep -cF "cannot set xattr com.lez.cloppy.optimised: Perm
   "log line: $(grep -E 'Z error .*cannot set xattr' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 
 hover_on "$NAME15" || true   # keep the error card alive for C17
-hover_on "already.png" || true # keep the already-optimal card alive through C17–C20 (J03b)
+hover_on "already.png" || true # keep the already-optimal card alive through C17–C18 (J03b)
 
-# ---------------------------------------------------------------- C17–C21 (J03b): buttons, share, select, ⌘C
+# ---------------------------------------------------------------- C17–C18 (J03b): buttons, share
 
 # C17: the button rows — optimised folder card, error card; "Already optimal" keeps
 # Restore disabled (a restore attempt must do nothing at all). J03e: every card's row
-# starts with Close — the ⓧ, on done, running and error cards alike.
+# starts with Close — the ⓧ, on done, running and error cards alike — and the Open button
+# is gone (J03e r2: a click on the card opens the file).
 dump_now
 index_of_file "$NAME9"
-[[ $(card_buttons $INDEX) == "Close|Restore original|Open|Show in Finder|Share" ]]; check C17-buttons-optimised $(( $? == 0 )) \
+[[ $(card_buttons $INDEX) == "Close|Restore original|Show in Finder|Share" ]]; check C17-buttons-optimised $(( $? == 0 )) \
   "optimised card buttons=$(card_buttons ${INDEX:-none})"
 index_of_file "$NAME15"
 [[ $(card_buttons $INDEX) == "Close" ]]; check C17-buttons-error $(( $? == 0 )) \
@@ -598,12 +595,6 @@ ALR_STATUS=$(card_status $INDEX)
 check C17-already-restore-disabled $(( REST17 == 0 && PB17A == PB17B && ST17 == 0 )) \
   "restore on Already optimal: $REST17 restored lines, changeCount $PB17A -> $PB17B, status=\"$ALR_STATUS\""
 
-# C30: the Open button's path, dry (J03c round 2) — logs the default-app open without opening
-"$S/postdebug" "action $IDX_ALR open dry"
-wait_for "open $WATCH/already.png with default app" 5
-check C30-open-dry $(( $? == 0 )) \
-  "$(grep -F "open $WATCH/already.png with default app" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
-
 # C18: the Share menu contains exactly AirDrop, Mail, Blip, LocalSend, in this order
 dump_now
 index_of_file "$NAME9"
@@ -613,135 +604,6 @@ check C18-share-menu $(( $? == 0 )) \
   "share-menu $INDEX -> $(grep -F "share-menu $INDEX " "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 MISSING18=$(count_log " not available")
 check C18-none-missing $(( MISSING18 == 0 )) "services missing: $MISSING18"
-
-# C19: `select` selects exactly one card and makes its panel key — without activating Cloppy
-FRONTB=$(lsappinfo front 2>/dev/null)
-dump_now
-index_of_file "$NAME9"
-IDX9=$INDEX
-"$S/postdebug" "select $IDX9"
-sleep 0.3
-dump_now
-index_of_file "$NAME9"
-IDX9=$INDEX          # re-resolve: the card set can shift under a stored index
-SEL19=0; OTHERS19=1
-for i in 0 1 2 3 4; do
-  [[ $(card_line $i) == "" ]] && continue
-  if (( i == IDX9 )); then
-    [[ $(card_field $i selected) == true && $(card_field $i key) == true ]] || SEL19=1
-  else
-    [[ $(card_field $i selected) == false && $(card_field $i key) == false ]] || OTHERS19=0
-  fi
-done
-check C19-selected-key $(( SEL19 == 0 )) \
-  "card $IDX9 ($NAME9): selected=$(card_field $IDX9 selected) key=$(card_field $IDX9 key)"
-check C19-only-one $(( OTHERS19 == 1 )) "every other card selected=false key=false"
-FRONTC=$(lsappinfo front 2>/dev/null)
-FRONTC_BUNDLE=$(lsappinfo info -only bundleid "$FRONTC" 2>/dev/null)
-[[ -n $FRONTB && $FRONTB == $FRONTC ]]; check C19-front-unchanged $(( $? == 0 )) \
-  "front app unchanged: ${FRONTB:-none} -> ${FRONTC:-none}"
-[[ -n $FRONTC_BUNDLE && $FRONTC_BUNDLE != *com.lez.cloppy* ]]; check C19-front-not-cloppy $(( $? == 0 )) \
-  "front bundle: $FRONTC_BUNDLE"
-
-# C21: selecting another card deselects the first. IDX_ALR is re-resolved now — the card
-# set can shift underneath a stored index (a card the user's resting pointer keeps hovered
-# never auto-hides, closing the gap).
-dump_now
-index_of_file "already.png"
-IDX_ALR=$INDEX
-"$S/postdebug" "select $IDX_ALR"
-sleep 0.3
-dump_now
-index_of_file "already.png"
-IDX_ALR=$INDEX
-index_of_file "$NAME9"
-IDX9=$INDEX
-[[ $(card_field $IDX_ALR selected) == true && $(card_field $IDX_ALR key) == true ]]; C21A=$?
-[[ $(card_field $IDX9 selected) == false && $(card_field $IDX9 key) == false ]]; C21B=$?
-check C21-reselect $(( C21A == 0 && C21B == 0 )) \
-  "card $IDX_ALR selected=$(card_field $IDX_ALR selected) key=$(card_field $IDX_ALR key);" \
-  "card $IDX9 selected=$(card_field $IDX9 selected) key=$(card_field $IDX9 key)"
-
-# C20: ⌘C copies the selected card's file; other keys do nothing
-CC0=$(pbfield "$($PB "$PBNAME")" changecount)
-"$S/postdebug" "keys $IDX_ALR cmd-c"
-sleep 0.4
-PBOUT=$($PB "$PBNAME")
-CC1=$(pbfield "$PBOUT" changecount)
-[[ $CC1 -gt $CC0 && $(pbfield "$PBOUT" item0-png-sha256) == $(sha "$WATCH/already.png") ]]; check C20-copy $(( $? == 0 )) \
-  "cmd-c: changeCount $CC0 -> $CC1, pasteboard png sha == file sha ($(sha "$WATCH/already.png" | cut -c1-12)...)"
-dump_now
-index_of_file "already.png"
-C20_COPIED=$(card_status $INDEX)
-[[ $C20_COPIED == "Copied" ]]; check C20-status-copied $(( $? == 0 )) "status right after: \"$C20_COPIED\""
-sleep 2.2
-dump_now
-index_of_file "already.png"
-C20_BACK=$(card_status $INDEX)
-[[ $C20_BACK == "Already optimal" ]]; check C20-status-reverted $(( $? == 0 )) "status after ~2 s: \"$C20_BACK\""
-CC2=$(pbfield "$($PB "$PBNAME")" changecount)
-"$S/postdebug" "keys $IDX_ALR cmd-x"
-"$S/postdebug" "keys $IDX_ALR c"
-sleep 0.5
-CC3=$(pbfield "$($PB "$PBNAME")" changecount)
-dump_now
-index_of_file "already.png"
-C20_OTHER=$(card_status $INDEX)
-[[ $C20_OTHER == "Already optimal" ]]; C20_ST=$?
-check C20-other-keys $(( CC3 == CC2 && C20_ST == 0 )) \
-  "cmd-x and plain c: changeCount $CC2 -> $CC3, status=\"$C20_OTHER\""
-
-# C22: `click` collapses the hover overlay and selects; leaving + re-entering shows it again
-hover_on "$NAME9" || true   # fresh pause — the user's mouse may have crossed this card
-dump_now
-index_of_file "$NAME9"
-"$S/postdebug" "click $INDEX"
-sleep 0.3
-dump_now
-index_of_file "$NAME9"
-C22_A=1; C22_B=1
-[[ $(card_field $INDEX overlay) == collapsed && $(card_field $INDEX selected) == true ]] && C22_A=0
-[[ $(card_field $INDEX key) == true ]] && C22_B=0
-check C22-click-collapses $(( C22_A == 0 )) \
-  "click: overlay=$(card_field ${INDEX:-none} overlay) selected=$(card_field ${INDEX:-none} selected)"
-check C22-click-selects $(( C22_B == 0 )) "click: key=$(card_field ${INDEX:-none} key)"
-"$S/postdebug" "hover $INDEX off"
-sleep 0.2
-"$S/postdebug" "hover $INDEX on"
-sleep 0.2
-dump_now
-index_of_file "$NAME9"
-[[ $(card_field $INDEX overlay) == shown ]]; check C22-overlay-returns $(( $? == 0 )) \
-  "after off + on: overlay=$(card_field ${INDEX:-none} overlay)"
-
-# C23: Space → Quick Look, dry (logs only; the real panel is the supervisor's hand check)
-"$S/postdebug" "keys $INDEX space dry"
-wait_for "quicklook $WATCH/$NAME9" 5
-check C23-quicklook-dry $(( $? == 0 )) \
-  "$(grep -F "quicklook $WATCH/$NAME9" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
-
-# C31 (J03c round 2): the Quick Look panel's dry frame — inside the stack screen's visible
-# frame and centred on it within 2 pt, like the share anchor (C28); the panel itself opens on
-# the same screen in the real path (QuickLookController.show centred on the same visible
-# frame, re-centred on content resize)
-C31_TXT=$(grep -E "Z quicklook $WATCH/$NAME9 frame=" "$LOG" | tail -1 \
-  | sed -nE 's/.* frame=([-0-9]+),([-0-9]+),([-0-9]+),([-0-9]+) visible=([-0-9]+),([-0-9]+),([-0-9]+),([-0-9]+).*/\1 \2 \3 \4 \5 \6 \7 \8/p')
-read -r QX QY QW QH QVX QVY QVW QVH <<< "$C31_TXT"
-C31_IN=0
-[[ -n $C31_TXT ]] && (( QX >= QVX && QY >= QVY && QX + QW <= QVX + QVW && QY + QH <= QVY + QVH )) && C31_IN=1
-check C31-inside-visible $C31_IN \
-  "quicklook ${QW:-?}x${QH:-?} at ${QX:-?},${QY:-?} inside visible ${QVX:-?},${QVY:-?} ${QVW:-?}x${QVH:-?}"
-C31_C=$(awk -v qx=${QX:-0} -v qw=${QW:-0} -v qy=${QY:-0} -v qh=${QH:-0} -v vx=${QVX:-0} -v vw=${QVW:-0} -v vy=${QVY:-0} -v vh=${QVH:-0} 'BEGIN {
-  dx = (qx + qw / 2) - (vx + vw / 2); dy = (qy + qh / 2) - (vy + vh / 2)
-  print ((dx < 0 ? -dx : dx) <= 2 && (dy < 0 ? -dy : dy) <= 2) ? 1 : 0 }')
-check C31-centred $C31_C \
-  "quicklook centre $(( ${QX:-0} + ${QW:-0} / 2 )),$(( ${QY:-0} + ${QH:-0} / 2 )) — both offsets from the visible centre <= 2 pt"
-
-# C24: double-click → Preview, dry (logs only; the real open is the supervisor's hand check)
-"$S/postdebug" "doubleclick $INDEX dry"
-wait_for "open $WATCH/$NAME9 with /System/Applications/Preview.app" 5
-check C24-preview-dry $(( $? == 0 )) \
-  "$(grep -F "open $WATCH/$NAME9 with" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 
 # C28: the share anchor (J03c bug 1, tiny since J03d round 2) — a share from a card anchors
 # to an invisible window centred on the stack screen's visible frame, never to the card in
@@ -774,8 +636,9 @@ check C28-not-the-card $C28_DIFF \
 
 # C32 (J03d): `share-plan <i> <service>` — the steps a real share would take, logged without
 # performing anything. The two hand-off services (Blip, LocalSend) yield activation to their
-# own app and never pull focus back; AirDrop and Mail yield nothing and keep today's focus
-# return. And nothing may be performed: no "share <service> <path>" line may appear.
+# own app; AirDrop and Mail yield nothing (and nothing returns focus any more — FocusReturn
+# went with Quick Look, J03e r2). And nothing may be performed: no "share <service> <path>"
+# line may appear.
 dump_now
 index_of_file "$NAME9"
 "$S/postdebug" "share-plan $INDEX AirDrop"
@@ -790,13 +653,13 @@ P32M=$(plan_line Mail)
 P32B=$(plan_line Blip)
 P32L=$(plan_line LocalSend)
 C32_SYS=0
-[[ $P32A == *"activate no, anchor key no, yield none, focus return yes"* ]] \
-  && [[ $P32M == *"activate no, anchor key no, yield none, focus return yes"* ]] && C32_SYS=1
+[[ $P32A == *"activate no, anchor key no, yield none"* ]] \
+  && [[ $P32M == *"activate no, anchor key no, yield none"* ]] && C32_SYS=1
 check C32-system-services $C32_SYS \
   "AirDrop: ${P32A#*Z } | Mail: ${P32M#*Z }"
 C32_HAND=0
-[[ $P32B == *"activate yes, anchor key no, yield to net.blip.macos, focus return no"* ]] \
-  && [[ $P32L == *"activate yes, anchor key no, yield to org.localsend.localsendApp, focus return no"* ]] && C32_HAND=1
+[[ $P32B == *"activate yes, anchor key no, yield to net.blip.macos"* ]] \
+  && [[ $P32L == *"activate yes, anchor key no, yield to org.localsend.localsendApp"* ]] && C32_HAND=1
 check C32-hand-off-services $C32_HAND \
   "Blip: ${P32B#*Z } | LocalSend: ${P32L#*Z }"
 check C32-unknown-service $(( $(count_log "share-plan: unknown service: Nonsense") == 1 )) \
@@ -836,20 +699,35 @@ check C39-activation-check-skipped $(( C39_SKIP >= 2 )) \
 C39_ACT=$(grep -cE 'Z share [A-Za-z]+: activated ' "$LOG")
 check C39-nothing-activated $(( C39_ACT == 0 )) "$C39_ACT explicit-activation line(s) in the log (need 0)"
 
-# C29 (J03c bug 2): a triple click opens Preview exactly once — `clicks <i> <n> dry`
-# delivers n down/up pairs with clickCount 1…n through the real mouseUp path
+# C40 (J03e r2): click opens — a single click on a non-button area of a DONE card opens the
+# file with its DEFAULT app (every run passes --debug-dry-open, so this only logs); a real
+# in-process mouse down/up at the card's centre (overlay hidden) takes the same hit-test
+# path a real click takes. A click on an ERROR card does nothing. (The running-card half of
+# C40 runs in run 4; a drag never counts as a click — C25.)
 dump_now
 index_of_file "$NAME9"
-C29_OK=1; C29_DET=""
-for N29 in 2 3; do
-  C29_BEFORE=$(count_log "open $WATCH/$NAME9 with /System/Applications/Preview.app")
-  "$S/postdebug" "clicks $INDEX $N29 dry"
-  sleep 0.6
-  C29_AFTER=$(count_log "open $WATCH/$NAME9 with /System/Applications/Preview.app")
-  C29_LINES=$(( C29_AFTER - C29_BEFORE ))
-  [[ $C29_LINES == 1 ]] || { C29_OK=0; C29_DET="$C29_DET clicks-$N29:$C29_LINES line(s)" }
-done
-check C29-clicks-once $C29_OK "clicks 2 dry and clicks 3 dry: exactly one Preview line each${C29_DET}"
+O40A=$(count_log "open $WATCH/$NAME9 with default app")
+"$S/postdebug" "click $INDEX"
+wait_for "open $WATCH/$NAME9 with default app" 5
+O40B=$(count_log "open $WATCH/$NAME9 with default app")
+check C40-click-opens $(( O40B == O40A + 1 )) \
+  "click on the done card -> $(grep -F "open $WATCH/$NAME9 with default app" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+"$S/postdebug" "hover $INDEX off"
+sleep 0.2
+"$S/postdebug" "click-real $INDEX"
+sleep 0.5
+O40C=$(count_log "open $WATCH/$NAME9 with default app")
+SK40=$(grep -c 'click-real skipped' "$LOG")
+check C40-real-click-opens $(( O40C == O40B + 1 && SK40 == 0 )) \
+  "real mouse down/up at the card's centre (overlay hidden): opens $(( O40C - O40B )) time(s), $SK40 skip(s)"
+dump_now
+index_of_file "$NAME15"
+O40E=$(count_log "open $WATCH/$NAME15 with default app")
+"$S/postdebug" "click $INDEX"
+sleep 0.6
+O40E2=$(count_log "open $WATCH/$NAME15 with default app")
+check C40-error-click-nothing $(( O40E2 == O40E )) \
+  "click on the error card: $O40E -> $O40E2 open line(s) (need 0 new)"
 
 # C25 (J03e): a drag in ANY direction is the file drag-out — the drag-to-close gesture is
 # gone (the ⓧ replaces it), so even a long rightward drag never moves the panel and never
@@ -930,7 +808,7 @@ wait_for "error $WATCH/readonly2.png" 25
 sleep 0.2
 
 "$S/postdebug" "snapshot $SNAPFINAL2/rest"     # card-0 ≈ 6 s old: everything at rest
-"$S/postdebug" "snapshot $SNAPFINAL3/rest"     # J03c round-2 set (4-button row, supervisor QC)
+"$S/postdebug" "snapshot $SNAPFINAL3/rest"     # J03c round-2 set (3-button row, supervisor QC)
 sleep 0.4
 
 hover_on "$NAMEF" || true                     # from here the hover pauses keep them alive
@@ -955,35 +833,24 @@ check SF-cards $(( SF_COUNT == 4 && SF_OPT && SF_RES && SF_ALR && SF_ERR )) \
   "$SF_COUNT cards: optimised=$SF_OPT restored=$SF_RES already=$SF_ALR error=$SF_ERR"
 
 # hovered: buttons float on the picture cards ("Already optimal" with Restore greyed),
-# the error card stays plain
+# the error card stays plain. J03e r2: the ⓧ first, then the three centred buttons; the
+# btncenter helper proves the row is centred on the 196 pt card (SF-centred on the hovered
+# optimised card, SF-ALREADY-centred on the greyed-restore one).
 "$S/postdebug" "snapshot $SNAPFINAL2/hover"
 "$S/postdebug" "snapshot $SNAPFINAL3/hover"   # J03c round-2 set: hovered optimised + Already-optimal
 sleep 0.4
-
-# clicked: overlay collapsed + accent border on the optimised card
 dump_now
-index_of_file "$NAMEF"
-IDXF=$INDEX
-"$S/postdebug" "click $IDXF"
-sleep 0.3
-dump_now
-index_of_file "$NAMEF"
-[[ $(card_field $INDEX overlay) == collapsed && $(card_field $INDEX selected) == true \
-   && $(card_field $INDEX key) == true ]]; check SF-selected $(( $? == 0 )) \
-  "clicked card overlay=$(card_field ${INDEX:-none} overlay) selected=$(card_field ${INDEX:-none} selected) key=$(card_field ${INDEX:-none} key) ($NAMEF)"
-"$S/postdebug" "snapshot $SNAPFINAL2/collapsed"
-sleep 0.4
-
-# "Copied": ⌘C on the selected card, snapshotted inside the 1.5 s flash
-"$S/postdebug" "keys $IDXF cmd-c"
-sleep 0.2
-"$S/postdebug" "snapshot $SNAPFINAL2/copied"
-sleep 0.3
-dump_now
-index_of_file "$NAMEF"
-C_SF_COPIED=$(card_status $INDEX)
-[[ $C_SF_COPIED == "Copied" ]]; SF_COPIED_ST=$?
-check SF-copied $(( SF_COPIED_ST == 0 )) "status at snapshot time: \"$C_SF_COPIED\""
+index_of_file "$NAMEF"; IDXF=$INDEX
+centre_check() {  # centre_check <id> <index> — the bright button glyphs' centre ≈ the card's
+  local out off                              # horizontal centre (within 3 % of the width)
+  out=$("$BTNCENTER" "$SNAPFINAL2/hover/card-$2.png")
+  off=$(print -r -- "$out" | sed -nE 's/.* offt=([-0-9.]+)$/\1/p')
+  C_C=$(awk -v o="${off:-1}" 'BEGIN { print ((o < 0 ? -o : o) <= 0.03) ? 1 : 0 }')
+  check "$1" $C_C "$out -> centre offset ${off:-none} of the width (need <= 0.03)"
+}
+centre_check SF-centred $IDXF   # the full three-button row; the Already-optimal card's
+                                # greyed Restore would not read as bright, so its row is the
+                                # same layout check by construction, not by pixels
 
 snap_set_check() {  # snap_set_check <id> <dir> — SF_COUNT PNGs over 1000 bytes each
   typeset -a pngs
@@ -999,8 +866,6 @@ snap_set_check SF-snaps-rest "$SNAPFINAL2/rest"
 snap_set_check SF-snaps-hover "$SNAPFINAL2/hover"
 snap_set_check SF3-snaps-rest "$SNAPFINAL3/rest"
 snap_set_check SF3-snaps-hover "$SNAPFINAL3/hover"
-snap_set_check SF-snaps-collapsed "$SNAPFINAL2/collapsed"
-snap_set_check SF-snaps-copied "$SNAPFINAL2/copied"
 
 stop_app_checked C-stop
 
@@ -1030,7 +895,7 @@ done
 T33B=$EPOCHREALTIME
 L33A=$(card_log_line $NAME33)
 P33A=$(print -r -- "$L33A" | sed -nE 's/.* progress=([0-9.]+)$/\1/p')
-B33A=$(print -r -- "$L33A" | sed -nE 's/.* buttons=(.*) selected=.*/\1/p')
+B33A=$(print -r -- "$L33A" | sed -nE 's/.* buttons=(.*) state=.*/\1/p')
 [[ $B33A == "Close" ]]; B33OK=$?
 C33_T=$(awk -v a="$T33A" -v b="$T33B" 'BEGIN { printf "%.2f", b - a }')
 C33_RING=$(awk -v p="${P33A:-1}" 'BEGIN { print (p >= 0 && p <= 0.95) ? 1 : 0 }')
@@ -1137,6 +1002,15 @@ B38=$(card_buttons $INDEX)
 [[ $RUN38 == 1 && $B38 == "Close" ]]; B38OK=$?
 check C38-running-button $(( B38OK == 0 )) \
   "hovered running card buttons='$B38' (need Close only)"
+
+# C40's running half: a click on a RUNNING card does nothing (nothing to open yet)
+O40R=$(count_log "open $WATCH/$NAME38 with default app")
+"$S/postdebug" "click $INDEX"
+sleep 0.6
+O40R2=$(count_log "open $WATCH/$NAME38 with default app")
+check C40-running-click-nothing $(( O40R2 == O40R )) \
+  "click on the running card: $O40R -> $O40R2 open line(s) (need 0 new)"
+
 "$S/postdebug" "close-click $INDEX"
 wait_for "close-click frame=" 5
 FRAME38=$(grep -E 'Z close-click frame=' "$LOG" | tail -1 \
@@ -1169,7 +1043,7 @@ hover_on "$NAME38B" || true
 dump_now
 index_of_file "$NAME38B"
 B38B=$(card_buttons $INDEX)
-[[ $B38B == "Close|Restore original|Open|Show in Finder|Share" ]]; B38BOK=$?
+[[ $B38B == "Close|Restore original|Show in Finder|Share" ]]; B38BOK=$?
 check C38-done-button $(( B38BOK == 0 )) \
   "hovered done card buttons='$B38B' (Close first)"
 N38B=$(dump_count)

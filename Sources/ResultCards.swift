@@ -9,24 +9,24 @@
 // Clop-like card (J03b round 2): fixed 196×148 pt, the file's picture as the background
 // (scaled to fill, rounded corners, thin light border), a dark bottom gradient with the size
 // line at rest; on hover the picture dims (dark HUD material) and round icon buttons float
-// centred on it (Restore original, Show in Finder, Share) plus a file-name pill. Single click
-// collapses the overlay and selects the card; ⌘C copies, Space Quick-Looks, double-click opens
-// Preview. J03e: the drag-to-close gesture is GONE (the screen's right edge stops the
-// pointer, so a card 16 pt from it could never be dragged far enough — user: "still gets
-// stuck at the edge"); instead a red ⓧ hovers at every card's top-left corner and closes it
-// through the normal removal path, and a drag in ANY direction is the file drag-out.
+// centred on it (Restore original, Show in Finder, Share) plus a file-name pill.
+// J03e round 2 (user, 2026-10-13 — Cloppy's Quick Look offers no Markup, so the card
+// interaction was simplified): a single click on a non-button area of a DONE card opens the
+// file with its DEFAULT app (Preview today); no selection, no ⌘C, no Space/Quick Look, no
+// double-click action, no click-to-collapse the overlay. The ⓧ close button (J03e) sits at
+// the top-left corner on hover, and a drag in ANY direction is the file drag-out.
 // Error cards: dark card, technical message, the ⓧ only. Cards are shown by PNGOptimizer
 // results (one per result log line) and driven by
 // DebugCommands.swift, which runs the very same code paths as the UI.
 // J03c: share UIs never anchor on a card — an invisible, centred ShareAnchor window
 // (ShareServices.swift) is their source window instead, so pickers and sheets stay fully on
-// screen on the stack's display (for Blip/LocalSend the anchor also becomes the key window);
-// and a double-click opens Preview only on clickCount == 2, so a triple click does
-// not open it twice.
+// screen on the stack's display; every window Cloppy itself shows is gone again with the
+// Quick Look removal (J03e r2), so FocusReturn went with it — nothing activates Cloppy any
+// more except the Blip/LocalSend hand-off shares, which deliberately hand the focus away.
 // J03d: Blip/LocalSend are hand-off services — their extension only forwards the file to
 // their own app, so Cloppy yields activation to that app (before performing and again when
-// the extension finishes), never runs FocusReturn for them, and activates the app explicitly
-// if it never came forward; AirDrop/Mail keep today's behaviour (see ShareTarget.handOffBundleID).
+// the extension finishes) and activates the app explicitly if it never came forward;
+// AirDrop/Mail keep today's behaviour (see ShareTarget.handOffBundleID).
 // J03d round 2: the card appears the moment the watcher ACCEPTS a file (before the stability
 // wait) with a progress ring that estimates the pipeline's stages from the image's pixel
 // count; the result (or error) replaces the ring on the same card, and only then does the
@@ -43,7 +43,6 @@
 import AppKit
 import Combine
 import ImageIO
-import QuickLookUI
 import SwiftUI
 
 // What one card shows. Built by PNGOptimizer right where it writes its result log line,
@@ -67,7 +66,6 @@ final class ResultCards {
     static let gap: CGFloat = 8            // between two stacked cards
     static let maxCards = 5                // a 6th card removes the oldest
     static let autoHideAfter: TimeInterval = 8
-    static let copiedStatusSeconds: TimeInterval = 1.5   // ⌘C: "Copied", then the old text (J03b)
 
     let pasteboardName: String?            // nil = the general pasteboard (Config --pasteboard)
     let shareAnchor: ShareAnchor            // J03c: every share UI anchors here, never a card
@@ -75,9 +73,6 @@ final class ResultCards {
     private let config: Config
     private var cards: [Card] = []         // index 0 = oldest = top card (also the dump order)
     private var closedRunningPaths = Set<String>()   // J03d r2/J03e: ⓧ-closed while running — no result card
-    private weak var selectedCard: Card?   // the one selected card, if any (click + ⌘C, J03b)
-    private weak var quickLookCard: Card?  // the card whose file Quick Look is showing
-    private var quickLookPoll: Timer?      // QL has no close notification — watch isVisible
     private var stackScreenID: CGDirectDisplayID?   // the stack's screen; see currentStackScreen()
     private var screenParametersObserver: NSObjectProtocol?
 
@@ -171,70 +166,9 @@ final class ResultCards {
         layoutStack()
     }
 
-    // Clicking a card selects it (J03b): the previously selected card is deselected —
-    // only one card is selected (and key) at a time.
-    func cardRequestsSelection(_ card: Card) {
-        if let current = selectedCard, current !== card {
-            current.deselect()
-        }
-        selectedCard = card
-    }
-
-    func cardDeselecting(_ card: Card) {
-        if selectedCard === card { selectedCard = nil }
-    }
-
-    // MARK: Quick Look (Space on a selected card, J03b round 2)
-
-    // One QLPreviewPanel per app: toggle for the same card, switch files for another card.
-    // While it shows a card's file that card's auto-hide is paused.
-    @discardableResult
-    func toggleQuickLook(for card: Card) -> Bool {
-        if QuickLookController.shared.isVisible {
-            if quickLookCard === card {
-                closeQuickLook()
-                return false
-            }
-            quickLookCard?.setPreviewPaused(false)   // switch the panel to the new card's file
-        }
-        card.setPreviewPaused(true)
-        quickLookCard = card
-        QuickLookController.shared.show(
-            url: URL(fileURLWithPath: card.event.path),
-            centredIn: stackVisibleFrame()      // the stack's screen, never the main display
-        )
-        startQuickLookPoll()
-        return true
-    }
-
-    func closeQuickLook() {
-        QuickLookController.shared.close()
-        quickLookCard?.setPreviewPaused(false)
-        quickLookCard = nil
-        stopQuickLookPoll()
-        FocusReturn.returnIfStillActive()      // back to the user's app (J03b QC #3)
-    }
-
-    // Quick Look also closes on its own (Esc inside the panel, the system); there is no
-    // will-close notification, so while it is open a short poll watches the panel and ends
-    // the card's pause as soon as it is gone.
-    private func startQuickLookPoll() {
-        stopQuickLookPoll()
-        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-            guard let self, !QuickLookController.shared.isVisible else { return }
-            self.quickLookCard?.setPreviewPaused(false)
-            self.quickLookCard = nil
-            self.stopQuickLookPoll()
-            FocusReturn.returnIfStillActive()  // closed by Esc/the system — focus back too
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        quickLookPoll = timer
-    }
-
-    private func stopQuickLookPoll() {
-        quickLookPoll?.invalidate()
-        quickLookPoll = nil
-    }
+    // (Removed in J03e round 2: card selection and Quick Look — the user dropped ⌘C/Space;
+    // a click opens the file with its default app instead, and no window of Cloppy's own
+    // remains, so FocusReturn and the QL controller went with them.)
 
     // MARK: - layout — the one place that positions the stack (job J05 puts the drop zone
     // directly above it, so it must keep working through this method only).
@@ -300,45 +234,20 @@ final class ResultCards {
             dump()
         case "snapshot" where parts.count == 2:
             snapshot(to: parts[1])
-        case "select" where parts.count == 2:
-            guard let card = card(at: parts[1], command: command) else { break }
-            card.select()                      // the selection half of a click on the card body
         case "click" where parts.count == 2:
             guard let card = card(at: parts[1], command: command) else { break }
             card.singleClick()                 // exactly the code path of a click on the body
-        case "doubleclick" where parts.count == 3 && parts[2] == "dry":
-            // dry only: tests must never open Preview (the real path is the double-click)
+        case "click-real" where parts.count == 2:
+            // `click-real <i>` (J03e r2): a real mouse down/up (clickCount 1) at the card's
+            // centre through the panel's sendEvent — the hit-test path a real click on the
+            // picture takes while the overlay is hidden (not hovered).
             guard let card = card(at: parts[1], command: command) else { break }
-            card.openInPreview(dry: true)
-        case "keys" where parts.count == 3 || parts.count == 4:
-            guard let card = card(at: parts[1], command: command) else { break }
-            if parts.count == 4 {              // `keys <i> space dry`: log, show nothing
-                guard parts[2] == "space", parts[3] == "dry" else {
-                    Log.write("debug: unknown key: \(parts[2..<4].joined(separator: " "))")
-                    break
-                }
-                card.logQuickLook()
-                break
-            }
-            guard let key = DebugKey(parts[2]) else {
-                Log.write("debug: unknown key: \(parts[2])")
-                break
-            }
-            card.deliverDebugKeyEvent(key)
+            card.deliverDebugRealClick()
         case "share-menu" where parts.count == 2:
             guard let card = card(at: parts[1], command: command) else { break }
             card.logShareMenu(index: Int(parts[1]) ?? 0)
-        case "action" where parts.count == 3, "action" where parts.count == 4 && parts[3] == "dry",
-             "hover" where parts.count == 3, "drag" where parts.count == 2:
+        case "action" where parts.count == 3, "hover" where parts.count == 3, "drag" where parts.count == 2:
             guard let card = card(at: parts[1], command: command) else { break }
-            if parts[0] == "action", parts.count == 4 {   // `action <i> open dry`: log only (J03c)
-                guard parts[2] == "open" else {
-                    Log.write("debug: unknown verb: \(parts[2]) dry")
-                    break
-                }
-                card.openWithDefaultApp(dry: true)
-                break
-            }
             handleCardCommand(card, index: Int(parts[1]) ?? 0, verb: parts.count > 2 ? parts[2] : nil)
         case "share-finish" where parts.count == 3 || parts.count == 4:
             // `share-finish <i> <service> [ok|cancel]` (J03e): share(with:)'s bookkeeping for
@@ -372,15 +281,6 @@ final class ResultCards {
                 break
             }
             card.deliverDebugDrag(dx: CGFloat(dx), steps: steps)
-        case "clicks" where parts.count == 3 || (parts.count == 4 && parts[3] == "dry"):
-            // n down/up pairs with clickCount 1…n through the real mouseUp path (J03c);
-            // `dry` routes the double-click's Preview open to log-only, like `doubleclick … dry`
-            guard let card = card(at: parts[1], command: command) else { break }
-            guard let count = Int(parts[2]), (1...10).contains(count) else {
-                Log.write("debug: unknown click count: \(parts[2])")
-                break
-            }
-            card.deliverDebugClicks(count: count, dry: parts.count == 4)
         default:
             Log.write("debug: unknown command: \(command)")
         }
@@ -399,8 +299,6 @@ final class ResultCards {
     private func handleCardCommand(_ card: Card, index: Int, verb: String?) {
         switch verb {
         case "restore": card.perform(.restore)      // exactly the code path of the button
-        case "copy": card.perform(.copy)            // alias of the ⌘C path
-        case "open": card.openWithDefaultApp(dry: false)   // the Open button's path
         case "show": card.perform(.show)
         case "close": card.performClose()           // the ⓧ's code path (J03e)
         case "on": card.setHovered(true)            // exactly the code path of the tracking area
@@ -432,8 +330,6 @@ final class ResultCards {
                 + " hidesIn=\(card.hidesInText)"
                 + " overlay=\(card.overlayText)"
                 + " buttons=\(card.buttonTitles.joined(separator: "|"))"
-                + " selected=\(card.isSelected)"
-                + " key=\(card.panel.isKeyWindow)"
                 + " state=\(card.model.state == .running ? "running" : "done")"
                 + String(format: " progress=%.2f", card.model.progress)
             Log.write(line)
@@ -443,8 +339,8 @@ final class ResultCards {
 
     // Renders each card's view into <folder>/card-<index>.png — bitmapImageRepForCachingDisplay
     // + cacheDisplay, so no screen recording permission is needed (job J03). The cards render
-    // whatever state they are in (rest / hover overlay shown / collapsed), so a snapshot set
-    // taken between `hover <i> on` and `click <i>` shows all three looks (J03b round 2).
+    // whatever state they are in (rest or hover overlay shown), so a snapshot set taken
+    // between `hover <i> on` and off shows both looks (J03b round 2, simplified J03e r2).
     private func snapshot(to folder: String) {
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         for (index, card) in cards.enumerated() {
@@ -467,148 +363,6 @@ final class ResultCards {
     }
 }
 
-// Hands focus back after Cloppy activated itself (Quick Look — J03b QC #3; the AirDrop/Mail
-// shares keep the call as today, J03d): the app that was frontmost just before the
-// activation is remembered, and when the panel/sheet is done focus is returned to it — but
-// only if Cloppy is still the active app, so a user who switched away meanwhile keeps
-// whatever they switched to. The hand-off services (Blip, LocalSend) never use this — their
-// app takes the focus over (J03d).
-enum FocusReturn {
-    private static var previousApp: NSRunningApplication?
-
-    // Call right before NSApp.activate(); Cloppy itself as frontmost leaves nothing to return.
-    static func rememberFrontmost() {
-        guard let front = NSWorkspace.shared.frontmostApplication,
-              front.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
-        previousApp = front
-    }
-
-    // Returns focus if Cloppy still owns it; logs once per successful return.
-    static func returnIfStillActive() {
-        guard let app = previousApp else { return }
-        previousApp = nil
-        guard NSApp.isActive else { return }   // the user already moved on — leave focus alone
-        app.activate()
-        Log.write("focus returned to \(app.bundleIdentifier ?? "unknown")")
-    }
-}
-
-// The app's single Quick Look panel (§5.4, J03b round 2). Cloppy is an accessory app that is
-// never active, so showing the panel activates the app (remembering the frontmost app first —
-// focus goes back to it when the panel closes, see FocusReturn). The panel itself takes key
-// focus from the card, which ends the selection; Space inside the panel closes it, as does
-// our toggle while it is open. Since J03c round 2 it opens centred on the stack screen's
-// visible frame (not wherever the system puts panels by default — the user's Quick Look used
-// to appear on the built-in display while the cards were on an external one).
-final class QuickLookController: NSObject, QLPreviewPanelDataSource {
-    static let shared = QuickLookController()
-    private var url: URL?
-    private var panel: QLPreviewPanel?          // created once, then kept (never just to poll)
-    private var centringFrame: NSRect?          // the stack screen's visible frame while shown
-    private var didResizeObserver: NSObjectProtocol?
-
-    var isVisible: Bool {
-        panel?.isVisible ?? false
-    }
-
-    deinit {
-        if let didResizeObserver {
-            NotificationCenter.default.removeObserver(didResizeObserver)
-        }
-    }
-
-    func show(url newURL: URL, centredIn visible: NSRect?) {
-        guard let panel = self.panel ?? QLPreviewPanel.shared() else { return }
-        self.panel = panel
-        centringFrame = visible
-        if didResizeObserver == nil {
-            // Loading the file can resize the panel after it appears; re-centre it on the
-            // stack screen then. windowDidResize only — a panel the user dragged stays put.
-            didResizeObserver = NotificationCenter.default.addObserver(
-                forName: NSWindow.didResizeNotification, object: panel, queue: .main
-            ) { [weak self] _ in self?.centrePanel() }
-        }
-        url = newURL
-        panel.dataSource = self
-        panel.reloadData()
-        FocusReturn.rememberFrontmost()
-        NSApp.activate()
-        panel.makeKeyAndOrderFront(nil)
-        centrePanel()
-    }
-
-    func close() {
-        panel?.orderOut(nil)
-    }
-
-    // The frame the panel would get on this screen without showing anything (`keys <i> space
-    // dry` logs it): its own size — the shared panel is created if needed, which does NOT
-    // show it — centred on the visible frame, exactly like show(centredIn:) places it.
-    static func dryFrame(visible: NSRect?) -> NSRect? {
-        guard let visible,
-              let panel = QuickLookController.shared.panel ?? QLPreviewPanel.shared()
-        else { return nil }
-        let size = panel.frame.size
-        return NSRect(
-            x: visible.midX - size.width / 2, y: visible.midY - size.height / 2,
-            width: size.width, height: size.height
-        )
-    }
-
-    private func centrePanel() {
-        guard let panel, let centringFrame else { return }
-        let size = panel.frame.size
-        panel.setFrameOrigin(NSPoint(
-            x: centringFrame.midX - size.width / 2, y: centringFrame.midY - size.height / 2
-        ))
-    }
-
-    // MARK: QLPreviewPanelDataSource
-
-    func numberOfPreviewItems(in panel: QLPreviewPanel) -> Int { 1 }
-
-    func previewPanel(_ panel: QLPreviewPanel, previewItemAt index: Int) -> QLPreviewItem {
-        // QLPreviewPanel.dataSource is unsafe_unretained; this controller is a singleton, so
-        // it always outlives the panel's reference.
-        (url ?? URL(fileURLWithPath: "/")) as NSURL
-    }
-}
-
-// `keys <i> <spec>` (J03b): spec is "-"-separated modifiers plus one character — "cmd-c",
-// "cmd-x", "c", … — or the word "space"; anything else is an unknown key.
-fileprivate struct DebugKey {
-    let characters: String
-    let flags: NSEvent.ModifierFlags
-    let keyCode: UInt16
-
-    init?(_ spec: String) {
-        let lowered = spec.lowercased()
-        if lowered == "space" {
-            characters = " "
-            flags = []
-            keyCode = 49
-            return
-        }
-        let parts = lowered.split(separator: "-").map(String.init)
-        guard let last = parts.last, last.count == 1, let character = last.first else { return nil }
-        var flags: NSEvent.ModifierFlags = []
-        for modifier in parts.dropLast() {
-            switch modifier {
-            case "cmd": flags.insert(.command)
-            case "shift": flags.insert(.shift)
-            case "opt", "alt": flags.insert(.option)
-            case "ctrl": flags.insert(.control)
-            default: return nil
-            }
-        }
-        characters = String(character)
-        self.flags = flags
-        keyCode = Self.keyCodes[character] ?? 0
-    }
-
-    private static let keyCodes: [Character: UInt16] = ["a": 0, "z": 6, "x": 7, "c": 8, "v": 9]
-}
-
 // MARK: - one card
 
 // What the SwiftUI view observes. Deliberately holds NO strong reference back to Card:
@@ -616,7 +370,6 @@ fileprivate struct DebugKey {
 // keep a closed card (with its picture) alive forever. Only ResultCards' array keeps cards
 // alive while they are shown; the weak card pointer is non-nil exactly until then.
 final class CardModel: ObservableObject {
-    enum OverlayState { case hidden, shown, collapsed }   // rest / hover buttons / clicked-clean
     enum CardState { case running, done }   // J03d r2: the ring face vs the result face
 
     let fileName: String
@@ -624,8 +377,7 @@ final class CardModel: ObservableObject {
     @Published private(set) var thumbnail: NSImage?   // replaced when a better decode is possible
     @Published private(set) var status: String
     @Published private(set) var restoreDisabled: Bool
-    @Published private(set) var selected = false     // click + ⌘C (J03b)
-    @Published private(set) var overlay: OverlayState = .hidden
+    @Published private(set) var overlayShown = false  // the hover veil + button row (J03e r2: no collapsed state any more)
     @Published private(set) var state: CardState = .done          // J03d r2
     @Published private(set) var progress: Double = 0              // the ring, 0…1 (J03d r2)
     fileprivate weak var card: Card?     // set by Card right after init
@@ -659,30 +411,26 @@ final class CardModel: ObservableObject {
 
     fileprivate func setStatus(_ text: String) { status = text }
     fileprivate func disableRestore() { restoreDisabled = true }
-    fileprivate func setSelected(_ value: Bool) { selected = value }
-    fileprivate func setOverlay(_ state: OverlayState) { overlay = state }
+    fileprivate func setOverlayShown(_ value: Bool) { overlayShown = value }
     fileprivate func setProgress(_ value: Double) { progress = value }
     fileprivate func setThumbnail(_ image: NSImage?) { thumbnail = image }
 }
 
 final class Card: NSObject {
-    enum CardAction { case restore, copy, open, show, share }
+    enum CardAction { case restore, show, share }
 
-    // The card's hover buttons (§5.4), one source for the SwiftUI buttons and the dump's
-    // buttons= field. Copy is not a button (click + ⌘C instead); .copy stays as the action
-    // behind ⌘C and the `action <i> copy` alias. Open (J03c round 2) runs the card's file
-    // with its default app; the double-click keeps naming Preview explicitly. The Close
-    // button (J03e) is a separate AppKit view at the top-left corner — every card has it,
-    // also running and error ones, which otherwise have no buttons.
-    static let buttonActions: [CardAction] = [.restore, .open, .show, .share]
+    // The card's hover buttons (§5.4): the centred icon row on done cards. The Open button
+    // is gone (J03e r2: a click on the card opens the file with its default app), and so is
+    // ⌘C (results reach the clipboard automatically). The Close button is a separate AppKit
+    // view at the top-left corner — every card has it, also running and error ones, which
+    // otherwise have no buttons.
+    static let buttonActions: [CardAction] = [.restore, .show, .share]
 
     static let closeButtonTitle = "Close"
 
     static func title(for action: CardAction) -> String {
         switch action {
         case .restore: return "Restore original"
-        case .copy: return "Copy"
-        case .open: return "Open"
         case .show: return "Show in Finder"
         case .share: return "Share"
         }
@@ -691,8 +439,6 @@ final class Card: NSObject {
     static func symbol(for action: CardAction) -> String {
         switch action {
         case .restore: return "arrow.uturn.backward"
-        case .copy: return "doc.on.doc"
-        case .open: return "arrow.up.forward.app"
         case .show: return "folder"
         case .share: return "square.and.arrow.up"
         }
@@ -706,34 +452,24 @@ final class Card: NSObject {
         return [Card.closeButtonTitle] + hoverActions.map { Card.title(for: $0) }
     }
 
-    var overlayText: String {
-        switch model.overlay {
-        case .hidden: return "hidden"
-        case .shown: return "shown"
-        case .collapsed: return "collapsed"
-        }
-    }
+    var overlayText: String { model.overlayShown ? "shown" : "hidden" }
 
     var event: ResultEvent            // the running placeholder is replaced by the result (J03d r2)
-    let panel: CardPanel
+    let panel: NSPanel
     let model: CardModel
     var status: String { model.status }
-    var isSelected: Bool { model.selected }
     var isDone: Bool { model.state == .done }          // J03d r2: running → done at the result
     private let hosting: CardHostingView<CardView>
     private unowned let owner: ResultCards
+    private let dryOpen: Bool            // --debug-dry-open: log opens without opening (J03e r2)
 
     private(set) var hovered = false
     private var menuPaused = false            // the Share menu is open (J03b)
     private var sharePaused = false           // a share is running, until its delegate ends it
-    private var previewPaused = false         // Quick Look is showing this card's file
     private var hideAt: Date?                 // nil while any pause holds
     private var hideWork: DispatchWorkItem?
-    private var statusRevertWork: DispatchWorkItem?
-    private var resignKeyObserver: NSObjectProtocol?
     private var cachedDragImage: NSImage?
     private(set) var buttonHandledClick = false   // a SwiftUI button consumed this mouse-up
-    private var debugClicksAreDry = false      // `clicks <i> <n> dry`: log Preview, don't open
     private let closeButton: CardCloseButton   // the ⓧ at the top-left corner (J03e)
     private var activeShareTarget: ShareTarget?   // the share share(with:) started, not yet finished (J03e)
     private var simulatedShareFinish = false   // `share-finish` ran: never activate anything for this card (J03e)
@@ -753,6 +489,7 @@ final class Card: NSObject {
     init(event: ResultEvent, config: Config, owner: ResultCards, running: Bool = false) {
         self.event = event
         self.owner = owner
+        self.dryOpen = config.debugDryOpen
         let model = CardModel(
             fileName: event.fileName,
             isError: running ? false : event.kind == .error,
@@ -764,17 +501,16 @@ final class Card: NSObject {
         self.model = model
 
         // Borderless + nonactivating: showing or clicking the card never activates Cloppy.
-        // CardPanel (J03b) additionally allows the panel to become the key window, which is
-        // what makes click + ⌘C / Space work while the frontmost app stays frontmost.
+        // Nothing needs key focus any more (J03e r2: selection, ⌘C and Space/Quick Look are
+        // gone), so this is a plain NSPanel that never becomes key.
         // The card is a fixed 196×148 — nothing ever resizes it (§5.4 "geometry never changes").
-        let panel = CardPanel(
+        let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: ResultCards.cardWidth, height: ResultCards.cardHeight),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
         )
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isOpaque = false                 // rounded corners need a transparent window
         panel.backgroundColor = .clear
@@ -819,13 +555,6 @@ final class Card: NSObject {
         hosting.onHover = { [weak self] on in self?.setHovered(on) }
         hosting.card = self
         model.card = self
-        panel.onCopyKeyEquivalent = { [weak self] in self?.copyKeyEquivalent() ?? false }
-        panel.onSpaceKeyEquivalent = { [weak self] in self?.spacePressed() ?? false }
-        // The selection ends as soon as the panel stops being key (another card was selected,
-        // Quick Look or another window took focus, the card hid) — didResignKeyNotification.
-        resignKeyObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
-        ) { [weak self] _ in self?.panelDidResignKey() }
     }
 
     // The card's background picture: big enough to fill 196×148 pt sharply at the screen's
@@ -1005,17 +734,8 @@ final class Card: NSObject {
     func close() {
         cancelHide()
         stopProgressClock()
-        statusRevertWork?.cancel()
-        if let resignKeyObserver {
-            NotificationCenter.default.removeObserver(resignKeyObserver)
-            self.resignKeyObserver = nil
-        }
         panel.orderOut(nil)
         panel.contentView = nil
-    }
-
-    deinit {
-        if let resignKeyObserver { NotificationCenter.default.removeObserver(resignKeyObserver) }
     }
 
     // MARK: - actions (the hover buttons and the debug channel both go through here)
@@ -1024,16 +744,14 @@ final class Card: NSObject {
         buttonHandledClick = true             // a button consumed this click (see the hosting view)
         switch action {
         case .restore: restoreOriginal()
-        case .copy: performCopy()
-        case .open: openWithDefaultApp(dry: false)
         case .show: NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: event.path)])
         case .share: openShareMenu()
         }
     }
 
-    // "Open" (§5.4, J03c round 2): the card's file with its default app (Preview for PNG on
-    // this Mac today) — the double-click stays "open in Preview" explicitly. `action <i>
-    // open dry` logs the line without opening anything.
+    // Click-to-open (§5.4, J03e r2 — the user's 2026-10-13 simplification): the card's file
+    // with its DEFAULT app (Preview for PNG on this Mac today). `--debug-dry-open` (tests)
+    // logs the line without opening anything.
     func openWithDefaultApp(dry: Bool) {
         Log.write("open \(event.path) with default app")
         guard !dry else { return }
@@ -1054,7 +772,7 @@ final class Card: NSObject {
         putFileOnPasteboard()
     }
 
-    // Copy (and the pasteboard half of Restore): the card's file as the usual 4-type item.
+    // (Restore's pasteboard half): the card's file as the usual 4-type item.
     private func putFileOnPasteboard() {
         guard let data = FileManager.default.contents(atPath: event.path) else {
             Log.write("error \(event.path): cannot read file for pasteboard")
@@ -1065,110 +783,20 @@ final class Card: NSObject {
         }
     }
 
-    // ⌘C on a selected card (J03b): the file on the pasteboard, then a brief "Copied" status.
-    // `action <i> copy` runs this same path.
-    private func performCopy() {
-        putFileOnPasteboard()
-        flashStatus("Copied", revertAfter: ResultCards.copiedStatusSeconds)
-    }
-
-    // ⌘C (panel.sendEvent → here): only a selected, non-error, DONE card's file is copied —
-    // a running card has no result to copy yet (J03d r2).
-    private func copyKeyEquivalent() -> Bool {
-        guard model.selected, !model.isError, !model.isRunning else { return false }
-        performCopy()
-        return true
-    }
-
-    // Space (panel.sendEvent → here): Quick Look on a selected card; the panel (or Space
-    // inside it) closes it again. Inactive while the card is still running (J03d r2).
-    private func spacePressed() -> Bool {
-        guard model.selected, !model.isError, !model.isRunning else { return false }
-        owner.toggleQuickLook(for: self)
-        return true
-    }
-
     // A new status line (the card's geometry is fixed, so this only swaps the text).
     private func setStatus(_ text: String) {
         model.setStatus(text)
     }
 
-    // Shows <text> for a moment, then the previous status again — unless something else
-    // changed it meanwhile (e.g. a Restore landing inside the window).
-    private func flashStatus(_ text: String, revertAfter: TimeInterval) {
-        statusRevertWork?.cancel()
-        let previous = status
-        setStatus(text)
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.status == text else { return }
-            self.setStatus(previous)
-        }
-        statusRevertWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + revertAfter, execute: work)
-    }
-
-    // MARK: - selection (click + ⌘C, J03b)
-
-    // The selection half of a click: the card becomes the only selected one and its panel
-    // takes key focus — without activating Cloppy, so the frontmost app stays frontmost.
-    func select() {
-        guard !model.isError else { return }          // error cards: no actions, no selection
-        owner.cardRequestsSelection(self)
-        model.setSelected(true)
-        panel.makeKey()
-    }
-
-    func deselect() {
-        owner.cardDeselecting(self)
-        model.setSelected(false)
-    }
-
-    fileprivate func panelDidResignKey() {
-        if model.selected { deselect() }
-    }
-
     // MARK: clicks and drags (the hosting view delivers them; `click <i>` runs the same path)
 
-    // Single click on a non-button area: collapse the hover overlay (no dimming, no buttons,
-    // the whole picture visible) until the pointer leaves the card and enters again — and
-    // select the card. The ⓧ collapses with the overlay (J03e).
+    // A single click on a non-button area (user, 2026-10-13: click opens — Cloppy's Quick
+    // Look offers no Markup, so the file goes straight to its default app instead). Running
+    // and error cards ignore clicks; the hover buttons consume theirs first (see
+    // buttonHandledClick), and a drag never counts as a click.
     func singleClick() {
-        if model.overlay == .shown { model.setOverlay(.collapsed) }
-        updateCloseButton()
-        select()
-    }
-
-    // Double click: open the file in Preview (§5.4). Only the 2nd click itself — a 3rd or
-    // 4th click (clickCount 3, 4, …) is just another click, not another Preview open (J03c:
-    // a triple click used to open Preview twice). During `clicks <i> <n> dry` the open is
-    // log-only, like `doubleclick <i> dry`. Inactive while the card is still running (J03d r2).
-    func doubleClick() {
         guard !model.isError, !model.isRunning else { return }
-        openInPreview(dry: debugClicksAreDry)
-    }
-
-    // `doubleclick <i> dry` logs without opening; the real path is the double-click.
-    func openInPreview(dry: Bool) {
-        let app = "/System/Applications/Preview.app"
-        Log.write("open \(event.path) with \(app)")
-        guard !dry else { return }
-        NSWorkspace.shared.open(
-            [URL(fileURLWithPath: event.path)],
-            withApplicationAt: URL(fileURLWithPath: app),
-            configuration: NSWorkspace.OpenConfiguration()
-        )
-    }
-
-    // `keys <i> space dry` (J03b): logs without showing anything; since J03c round 2 the
-    // line also carries the frame the panel would get — centred on the stack screen, like
-    // the share anchor — and that screen's visible frame, so the placement is checkable
-    // without ever opening Quick Look. The real path is Space on the selected card.
-    func logQuickLook() {
-        let visible = owner.stackVisibleFrame()
-        let frame = QuickLookController.dryFrame(visible: visible)
-            ?? NSRect(x: 0, y: 0, width: 0, height: 0)
-        Log.write("quicklook \(event.path) frame=\(owner.rectText(frame))"
-            + " visible=\(visible.map { owner.rectText($0) } ?? "0,0,0,0")")
+        openWithDefaultApp(dry: dryOpen)
     }
 
     // MARK: close (the ⓧ button, J03e)
@@ -1182,10 +810,10 @@ final class Card: NSObject {
     }
 
     // The ⓧ is visible exactly while the hover UI is (J03e): while the pointer is over the
-    // card AND the overlay has not been collapsed by a body click — on every card, done,
-    // running and error (those two never collapse).
+    // card — on every card, done, running and error. (No collapsed overlay any more, J03e
+    // round 2 — a body click opens the file instead of hiding the hover UI.)
     private func updateCloseButton() {
-        closeButton.isHidden = !(hovered && model.overlay != .collapsed)
+        closeButton.isHidden = !hovered
     }
 
     // MARK: - share (J03b)
@@ -1264,8 +892,8 @@ final class Card: NSObject {
             if target.needsCallerActive {
                 NSApp.activate()                   // their sheets need an active caller (J03b)
             }                                      // anchor never key: apps place their windows (J03d r2)
-            yieldToHandOffApp(target)              // its app may take the focus (J03d) — no
-        }                                          // FocusReturn after: it keeps it
+            yieldToHandOffApp(target)              // its app may take the focus (J03d)
+        }
         activeShareTarget = target                 // what finishShare reads first (J03e)
         Log.write("share \(target.canonicalName) \(event.path)")
         guard !simulatedFinish else { return }     // no perform(): nothing shared, no UI
@@ -1278,10 +906,11 @@ final class Card: NSObject {
     // "Loading items…" sheet — they only hand the file to their app, whose window that app
     // places wherever it wants (not our business, PLAN.md §5.4). The hand-off needs that app
     // to come to the front, but Cloppy — freshly activated so the sheet appears — holds the
-    // focus and, without yielding, blocks it (macOS cooperative activation); FocusReturn then
-    // immediately re-activated the user's previous app on top. So: yield to the target app
-    // right before performing and again when the extension finishes, never return focus for
-    // these two services, and ~1 s later make sure the app really came forward.
+    // focus and, without yielding, blocks it (macOS cooperative activation). So: yield to
+    // the target app right before performing and again when the extension finishes, and
+    // ~1 s later make sure the app really came forward. (J03e r2: the old FocusReturn that
+    // re-activated the user's previous app is gone — nothing but these shares ever activates
+    // Cloppy now, and these hand the focus away on purpose.)
 
     // Yields activation to the target app's running instance, if there is one.
     // yieldActivation(to:) is the current, non-deprecated form of
@@ -1401,34 +1030,25 @@ final class Card: NSObject {
         }
     }
 
-    // `clicks <i> <n> [dry]` (J03c): n mouse down/up pairs with clickCount 1…n, delivered
-    // straight into the hosting view's own mouseDown/mouseUp — the same path real clicks
-    // take — at a quiet spot away from the ⓧ and the hover buttons (Card.quietSpot), without
-    // moving the pointer. With `dry` the double-click's Preview open only logs; without it,
-    // Preview really opens (the real path — tests always pass `dry`).
-    func deliverDebugClicks(count: Int, dry: Bool) {
-        debugClicksAreDry = dry
-        defer { debugClicksAreDry = false }
-        let location = Card.quietSpot(in: hosting.bounds)
-        for clickNumber in 1...count {
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                guard let event = NSEvent.mouseEvent(
-                    with: type,
-                    location: location,
-                    modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: panel.windowNumber,
-                    context: nil,
-                    eventNumber: 0,
-                    clickCount: clickNumber,
-                    pressure: 0
-                ) else { continue }
-                if type == .leftMouseDown {
-                    hosting.mouseDown(with: event)
-                } else {
-                    hosting.mouseUp(with: event)
-                }
-            }
+    // `click-real <i>` (J03e r2): a REAL-event single click — a synthetic mouse down + up
+    // (clickCount 1) through the panel's sendEvent at the card's CENTRE, the exact hit-test
+    // path a real click on the picture takes while the overlay is hidden (not hovered: no
+    // button row to catch it — the command refuses to run hovered, where the centre is the
+    // Show-in-Finder button, so tests can never open Finder by accident).
+    func deliverDebugRealClick() {
+        guard !model.overlayShown else {
+            Log.write("click-real skipped: overlay shown (hover the card off first)")
+            return
+        }
+        let location = NSPoint(x: ResultCards.cardWidth / 2, y: ResultCards.cardHeight / 2)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: location, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 0
+            ) else { continue }
+            panel.sendEvent(event)
         }
     }
 
@@ -1497,19 +1117,20 @@ final class Card: NSObject {
 
     // MARK: - hover + auto-hide
 
-    // Auto-hide is paused by hover AND by an open Share menu, a running share or Quick Look
-    // (J03b) — all through this one mechanism (the hover pause): paused cancels the hide
-    // clock, unpaused restarts it at the full 8 s.
-    private var hidePaused: Bool { hovered || menuPaused || sharePaused || previewPaused }
+    // Auto-hide is paused by hover AND by an open Share menu or a running share (J03b) — all
+    // through this one mechanism (the hover pause): paused cancels the hide clock, unpaused
+    // restarts it at the full 8 s.
+    private var hidePaused: Bool { hovered || menuPaused || sharePaused }
 
     // Called by the tracking area and by the debug "hover" command — identical path. Entering
-    // always shows the hover overlay again (a collapsed overlay only survives while the
-    // pointer stays); leaving hides it and re-arms the 8 s clock. The ⓧ follows along (J03e).
+    // shows the hover overlay, leaving hides it and re-arms the 8 s clock. The ⓧ follows
+    // along (J03e).
     func setHovered(_ value: Bool) {
         guard value != hovered else { return }
         hovered = value
-        // No hover overlay while running: there are no buttons to show, only the ring (J03d r2).
-        model.setOverlay(value && !model.isError && !model.isRunning ? .shown : .hidden)
+        // No hover overlay while running or on error: no button row, only the ring / the
+        // message (J03d r2) — the ⓧ still shows (updateCloseButton).
+        model.setOverlayShown(value && !model.isError && !model.isRunning)
         updateCloseButton()
         hideScheduleChanged()
     }
@@ -1523,12 +1144,6 @@ final class Card: NSObject {
     func setSharePaused(_ value: Bool) {
         guard value != sharePaused else { return }
         sharePaused = value
-        hideScheduleChanged()
-    }
-
-    func setPreviewPaused(_ value: Bool) {
-        guard value != previewPaused else { return }
-        previewPaused = value
         hideScheduleChanged()
     }
 
@@ -1586,68 +1201,23 @@ final class Card: NSObject {
         return rep.representation(using: .png, properties: [:])
     }
 
-    // `keys <i> <spec>` (J03b): a real NSEvent through the panel's sendEvent — the same path a
-    // real keypress takes once the card is key. Selects first if needed (a click on the body).
-    fileprivate func deliverDebugKeyEvent(_ key: DebugKey) {
-        if !model.selected { select() }
-        guard let event = NSEvent.keyEvent(
-            with: .keyDown,
-            location: .zero,
-            modifierFlags: key.flags,
-            timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: panel.windowNumber,
-            context: nil,
-            characters: key.characters,
-            charactersIgnoringModifiers: key.characters,
-            isARepeat: false,
-            keyCode: key.keyCode
-        ) else { return }
-        panel.sendEvent(event)
-    }
-
-    // Used by the hosting view so a click that a hover button consumed does not also count as
-    // a click on the card body (collapse + select).
+    // Used by the hosting view so a click that a hover button consumed does not also count
+    // as a click on the card body (which would open the file, J03e r2).
     func clearButtonClick() { buttonHandledClick = false }
 }
 
-// The card's window (J03b): borderless + nonactivating as before, but it can become the key
-// window (plain borderless NSWindow refuses) — that is what makes click + ⌘C / Space work
-// without activating Cloppy. Key equivalents are handled here because Cloppy has no main
-// menu: ⌘C copies the selected card's file and Space toggles Quick Look; every other key is
-// quietly ignored (nothing in a card can consume a keypress, and a beep per stray key would
-// be noise).
-final class CardPanel: NSPanel {
-    var onCopyKeyEquivalent: (() -> Bool)?
-    var onSpaceKeyEquivalent: (() -> Bool)?
-
-    override var canBecomeKey: Bool { true }
-
-    override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown {
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            let characters = event.charactersIgnoringModifiers ?? ""
-            if flags == .command, characters.lowercased() == "c", onCopyKeyEquivalent?() == true {
-                return                                   // copied
-            }
-            if flags.isEmpty, characters == " ", onSpaceKeyEquivalent?() == true {
-                return                                   // Quick Look toggled
-            }
-            return                                       // any other key: ignored
-        }
-        super.sendEvent(event)
-    }
-}
-
-// The card's view: hover tracking area, plus the click / double-click / drag gestures.
+// The card's view: hover tracking area, plus the click / drag gestures.
 //
-// A drag in ANY direction is the file drag-out (J03e): NSDraggingSession with a small
-// thumbnail image, with the Card as the dragging source. The old rightward card-move /
-// drag-to-close gesture is gone — the screen edge stopped the pointer, so a card 16 pt from
-// the right edge could never be dragged far enough (user: "still gets stuck at the edge");
-// the ⓧ close button replaces it. A pending single-click never fires after a drag. Clicks
-// that a SwiftUI hover button consumed (perform() sets buttonHandledClick) do not
-// collapse/select the card either. Every mouse event is forwarded to super first, so
-// SwiftUI's own buttons keep working.
+// A single click on a non-button area opens the card's file with its default app (J03e r2;
+// running and error cards ignore clicks, and only the first click of a burst opens). A drag
+// in ANY direction is the file drag-out (J03e): NSDraggingSession with a small thumbnail
+// image, with the Card as the dragging source. The old rightward card-move / drag-to-close
+// gesture is gone — the screen edge stopped the pointer, so a card 16 pt from the right edge
+// could never be dragged far enough (user: "still gets stuck at the edge"); the ⓧ close
+// button replaces it. A pending single-click never fires after a drag, and clicks that a
+// SwiftUI hover button consumed (perform() sets buttonHandledClick) do not open the file
+// either. Every mouse event is forwarded to super first, so SwiftUI's own buttons keep
+// working.
 final class CardHostingView<Content: View>: NSHostingView<Content> {
     var onHover: ((Bool) -> Void)?
     weak var card: Card?
@@ -1704,12 +1274,11 @@ final class CardHostingView<Content: View>: NSHostingView<Content> {
         super.mouseUp(with: event)                      // a hover button may fire here
         guard let card else { return }
         switch mode {
-        case .pending where !card.buttonHandledClick:   // no drag, no button: a card click
-            if event.clickCount == 2 {              // exactly the 2nd click: Preview opens once
-                card.doubleClick()                  // (a 3rd/4th click is another single click,
-            } else {                                // never a second Preview — J03c bug 2)
-                card.singleClick()
-            }
+        case .pending where !card.buttonHandledClick && event.clickCount == 1:
+            // no drag, no button, the first click of a burst: open the file with its
+            // default app (J03e r2). Later clicks of a double/triple click (clickCount 2, 3,
+            // …) don't open again — one open per click burst.
+            card.singleClick()
         default:
             break
         }
@@ -1792,22 +1361,17 @@ private struct CardView: View {
                 pictureFace
             }
         }
-        // Fixed geometry: nothing about hovering, selecting or status ever changes it (§5.4).
+        // Fixed geometry: nothing about hovering or status ever changes it (§5.4).
         .frame(width: ResultCards.cardWidth, height: ResultCards.cardHeight)
         .clipShape(RoundedRectangle(cornerRadius: ResultCards.cornerRadius, style: .continuous))
         .overlay(border)
     }
 
-    // 1 pt white @20 % at rest, 2 pt accent while selected (visible on light and dark
-    // pictures; controlAccentColor follows the system accent and adapts to light/dark mode).
-    @ViewBuilder private var border: some View {
-        if model.selected {
-            RoundedRectangle(cornerRadius: ResultCards.cornerRadius, style: .continuous)
-                .strokeBorder(Color(nsColor: .controlAccentColor), lineWidth: 2)
-        } else {
-            RoundedRectangle(cornerRadius: ResultCards.cornerRadius, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.2), lineWidth: 1)
-        }
+    // 1 pt white @20 % — visible on light and dark pictures (the selection border is gone
+    // with selection itself, J03e r2).
+    private var border: some View {
+        RoundedRectangle(cornerRadius: ResultCards.cornerRadius, style: .continuous)
+            .strokeBorder(Color.white.opacity(0.2), lineWidth: 1)
     }
 
     // The file's picture as the background (scaled to fill: cropped, centred), with either
@@ -1818,7 +1382,7 @@ private struct CardView: View {
             picture
                 .frame(width: ResultCards.cardWidth, height: ResultCards.cardHeight)
                 .clipped()
-            if model.overlay == .shown {
+            if model.overlayShown {
                 hoverFace
             } else {
                 restFace
@@ -2044,7 +1608,6 @@ extension Card: NSSharingServiceDelegate {
         let name = target?.canonicalName ?? sharingService.title
         guard let target else {
             logShareOutcome(name, error: error)
-            FocusReturn.returnIfStillActive()
             return
         }
         if let bundleID = target.handOffBundleID {
@@ -2062,10 +1625,10 @@ extension Card: NSSharingServiceDelegate {
                 logShareOutcome(name, error: nil)
                 Log.write("share \(name): handed off to \(bundleID)")
             }
-            // no FocusReturn for hand-off services: their app keeps the focus (J03d)
         } else {
+            // AirDrop/Mail never activate Cloppy (only the hand-off services do), so there is
+            // no focus to return — FocusReturn is gone with Quick Look (J03e r2).
             logShareOutcome(name, error: error)
-            FocusReturn.returnIfStillActive()
         }
     }
 

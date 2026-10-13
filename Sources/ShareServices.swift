@@ -52,21 +52,16 @@ enum ShareTarget: CaseIterable {
         }
     }
 
-    // AirDrop and Mail keep today's delegate behaviour (FocusReturn after the share, as for
-    // Quick Look — J03b QC #3); the hand-off services do not: their app takes the focus over.
-    var returnsFocus: Bool { handOffBundleID == nil }
-
     // The steps share(with:) performs for this target, exactly as the `share-plan` debug
-    // command logs them (J03d): Cloppy activates itself only for the two extensions (their
-    // sheets need an active caller), yields activation only to a hand-off service's app, and
-    // returns focus only for the system services. The anchor is never made key (J03d r2: the
-    // apps place their own windows; a key anchor gained nothing and pinned sheets down).
+    // command logs them (J03d, focus return dropped in J03e r2 — nothing returns focus any
+    // more): Cloppy activates itself only for the two extensions (their sheets need an
+    // active caller) and yields activation only to a hand-off service's app. The anchor is
+    // never made key (J03d r2: the apps place their own windows).
     var sharePlan: String {
         [
             "activate \(needsCallerActive ? "yes" : "no")",
             "anchor key no",
             handOffBundleID.map { "yield to \($0)" } ?? "yield none",
-            "focus return \(returnsFocus ? "yes" : "no")",
         ].joined(separator: ", ")
     }
 

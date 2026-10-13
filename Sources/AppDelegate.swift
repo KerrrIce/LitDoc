@@ -27,7 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   + " rescan=\(config.rescanInterval)s"
                   + " noFSEvents=\(config.debugNoFSEvents)"
                   + " debugCommands=\(config.debugCommands)"
-                  + " slowTools=\(config.debugSlowTools)s")
+                  + " slowTools=\(config.debugSlowTools)s"
+                  + " dryOpen=\(config.debugDryOpen)")
         let optimizer = PNGOptimizer(config: config)
         self.optimizer = optimizer
         // One card per result line; cards are main-thread only (PNGOptimizer.emit hops over).
