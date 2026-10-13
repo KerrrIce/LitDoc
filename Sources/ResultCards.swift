@@ -189,6 +189,11 @@ final class ResultCards {
     // directly above it, so it must keep working through this method only).
 
     func layoutStack() {
+        // (audit small #7) With no card on screen there is no stack: a screen-parameter
+        // change must do nothing AND log nothing — "stack screen disconnected …" used to
+        // fire on every display sleep/wake with all cards long gone. The next card anchors
+        // the stack afresh anyway (addCard sets the screen).
+        guard !cards.isEmpty else { return }
         guard let visible = currentStackScreen()?.visibleFrame else { return }
         let x = visible.maxX - ResultCards.cardWidth - ResultCards.edgeMargin
         var y = visible.minY + ResultCards.edgeMargin
@@ -224,6 +229,15 @@ final class ResultCards {
     // screen the stack is actually on, not the pointer's.
     func stackVisibleFrame() -> NSRect? {
         currentStackScreen()?.visibleFrame
+    }
+
+    // `screen-change [drop]` (J10, tests): the display-parameter notification the system
+    // sends, optionally after forgetting the stack's screen — what a real disconnect does.
+    func debugScreenChange(drop: Bool) {
+        if drop { stackScreenID = 4_294_967_295 }   // a CGDirectDisplayID nothing reports
+        NotificationCenter.default.post(
+            name: NSApplication.didChangeScreenParametersNotification, object: NSApplication.shared
+        )
     }
 
     // The screen the pointer is on, falling back to NSScreen.main — used when a new card
@@ -281,6 +295,12 @@ final class ResultCards {
             // panel's sendEvent — proves the button is hit-testable at the card's corner.
             guard let card = card(at: parts[1], command: command) else { break }
             card.deliverDebugCloseClick()
+        case "screen-change" where parts.count == 1 || parts.count == 2:
+            // `screen-change [drop]` (J10): post the very notification a display change
+            // sends — with `drop`, the stack's screen id is first set to one no display
+            // reports, the state a real disconnect leaves behind. With no card on screen
+            // nothing must happen and nothing must be logged (audit small #7).
+            debugScreenChange(drop: parts.count == 2 && parts[1] == "drop")
         case "share-anchor" where parts.count == 2:
             guard let card = card(at: parts[1], command: command) else { break }
             card.logShareAnchor()
@@ -425,7 +445,7 @@ final class CardModel: ObservableObject {
         isError = event.kind == .error
         restoreDisabled = event.original == nil
         status = event.status
-        self.thumbnail = thumbnail
+        if let thumbnail { self.thumbnail = thumbnail }   // nil keeps the running card's picture
         state = .done
         progress = 1
     }
@@ -697,12 +717,15 @@ final class Card: NSObject {
 
     // The optimisation finished (any outcome): the SAME card switches to the result — status
     // line, error face / restore state, a fresh picture of the finished file — the ring
-    // completes, and only now does the 8 s auto-hide clock start (hover pauses it as always).
+    // completes, and only now does the 8 s auto-hide clock starts (hover pauses it as always).
+    // An ERROR keeps the running card's picture: the file failed, and re-decoding it (a 50 MB
+    // monster that just failed the size ceiling, say) can wedge the main thread for a long
+    // time for an image the user will never see (audit A09).
     func finalize(with event: ResultEvent) {
         guard model.isRunning else { return }
         stopProgressClock()
         self.event = event                // Restore & co. read the real original from here on
-        model.apply(event, thumbnail: Card.fillPicture(path: event.path))
+        model.apply(event, thumbnail: event.kind == .error ? nil : Card.fillPicture(path: event.path))
         hideScheduleChanged()
     }
 

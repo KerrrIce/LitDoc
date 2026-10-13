@@ -34,6 +34,15 @@ enum Xattr {
     }
 }
 
+// Tests only (--debug-fail, audit A06): make one step of publishing a copy fail on demand, so
+// the cleanup after EVERY step can be verified end to end (nothing is ever left in the
+// optimized dir, no existing file is ever replaced, the original keeps no marker).
+enum DebugFail: String {
+    case tagCopy = "tag-copy"            // setting the marker xattr on the temp copy fails
+    case publish                          // publishing (exclusively renaming) the temp copy fails
+    case tagOriginal = "tag-original"    // tagging the watched original fails (folder mode)
+}
+
 final class PNGOptimizer {
     // The pipeline's stages (J03d round 2): the watcher waits for the file (or hands a complete
     // one over at once), then pngquant runs, then oxipng, then the result is written. The
@@ -132,26 +141,60 @@ final class PNGOptimizer {
         }
 
         let fm = FileManager.default
-        guard let attributes = try? fm.attributesOfItem(atPath: sourcePath),
-              let before = (attributes[.size] as? NSNumber)?.intValue else {
+        // (audit A01) The source must be a REGULAR FILE, opened WITHOUT following symlinks
+        // (O_NOFOLLOW) — a symlink used to be copied as a link, and oxipng then rewrote the
+        // link's target. And (audit A09) the 50 MB ceiling is re-checked HERE, on the very
+        // descriptor the bytes come from: the file may have grown since the watcher first
+        // measured it. Either problem fails this one file; nothing is written anywhere.
+        let fd = open(sourcePath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else {
+            let reason = errno == ELOOP
+                ? "not a regular file (symbolic link)"
+                : "cannot read file (\(String(cString: strerror(errno))))"
+            return fail(sourcePath, reason)
+        }
+        var st = stat()
+        guard fstat(fd, &st) == 0 else {
+            close(fd)
+            return fail(sourcePath, "cannot read file (\(String(cString: strerror(errno))))")
+        }
+        guard (st.st_mode & S_IFMT) == S_IFREG else {
+            let kind = PNGOptimizer.fileKindName(st.st_mode)
+            close(fd)
+            return fail(sourcePath, "not a regular file (\(kind))")
+        }
+        guard Int(clamping: st.st_size) <= FolderWatcher.maxBytes else {
+            close(fd)
+            return fail(sourcePath, "too large (\(st.st_size) bytes)")
+        }
+        // The bytes are read from THIS descriptor and kept in memory: the source path is
+        // never read again (the "Already optimal" result below reuses them), and no tool can
+        // ever reach the original (audit A01).
+        guard let sourceData = PNGOptimizer.readAll(fd: fd), !sourceData.isEmpty else {
+            close(fd)
             return fail(sourcePath, "cannot read file")
         }
-        // Snapshot for the changed-during-optimisation guard (folder mode): the tools take a
-        // moment, and if the file on disk is not exactly this one (same inode/size/mtime) when
-        // the result is about to be written, someone rewrote it meanwhile — discard it then.
-        let sourceStamp = SourceStamp(attributes: attributes)
+        close(fd)
+        let before = sourceData.count
+        // Snapshot for the changed-during-optimisation guard (folder mode), taken from the
+        // same descriptor the bytes came from and compared against a fresh lstat right
+        // before the original is tagged: if the file on disk is not exactly this one, someone
+        // rewrote it meanwhile — the result is discarded then.
+        let sourceStamp = SourceStamp(st)
 
-        // 1. Work copy: the tools never touch anything outside <cache>/work/.
+        // 1. Work copy: the tools never touch anything outside <cache>/work/. in.png is a
+        //    brand-new regular file created EXCLUSIVELY from the bytes above (audit A01) —
+        //    copyItem would have preserved a symlinked source, letting the tools reach
+        //    through it; ours cannot contain anything but the bytes we just read.
         let workDir = URL(fileURLWithPath: config.cacheDir)
             .appendingPathComponent("work/\(UUID().uuidString)")
         defer { try? fm.removeItem(at: workDir) }
         do {
             try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
             let inURL = workDir.appendingPathComponent("in.png")
-            try fm.copyItem(at: URL(fileURLWithPath: sourcePath), to: inURL)
-            // A copy of a read-only original (444) would be unwritable, and oxipng edits its
-            // input in place — the work copy is ours, make it read-write.
-            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: inURL.path)
+            guard PNGOptimizer.writeNewFile(at: inURL.path, data: sourceData, mode: 0o600) else {
+                return fail(sourcePath, "cannot write work file \(inURL.path)")
+            }
 
             // 2. pngquant, Clop's exact setting (notes/png-research.md). Never --strip (it drops
             //    the pHYs 144 dpi Retina marker), never a quality ceiling below 100.
@@ -161,6 +204,10 @@ final class PNGOptimizer {
                 "--speed", "4", "--quality", "0-100", "--skip-if-larger", "--force",
                 "--output", qURL.path, "--", inURL.path,
             ])
+            if quantised.timedOut {
+                return fail(sourcePath, "\(pngquant.lastPathComponent) timed out after "
+                                    + "\(PNGOptimizer.secondsText(config.toolTimeout)) s")
+            }
             var current = inURL
             switch quantised.code {
             case 0: current = qURL
@@ -171,6 +218,10 @@ final class PNGOptimizer {
             // 3. oxipng; --strip safe keeps pHYs while removing EXIF/text metadata.
             emitStage(sourcePath, .oxipng)
             let stripped = runProcess(oxipng, ["-o", "2", "--strip", "safe", "--quiet", current.path])
+            if stripped.timedOut {
+                return fail(sourcePath, "\(oxipng.lastPathComponent) timed out after "
+                                    + "\(PNGOptimizer.secondsText(config.toolTimeout)) s")
+            }
             guard stripped.code == 0 else {
                 return fail(sourcePath, "oxipng exited \(stripped.code)\(detail(stripped.stderr))")
             }
@@ -179,11 +230,11 @@ final class PNGOptimizer {
             }
 
             // 4. Keep the result only when strictly smaller (§5.1 step 4). Not smaller: the
-            //    original's bytes are written out unchanged, so the optimized dir still holds
-            //    every screenshot ("Already optimal").
+            //    original's bytes (kept in memory, audit A01) are written out unchanged, so
+            //    the optimized dir still holds every screenshot ("Already optimal").
             emitStage(sourcePath, .writing)
             let improved = data.count < before
-            let result = improved ? data : (fm.contents(atPath: sourcePath) ?? data)
+            let result = improved ? data : sourceData
 
             if case .folderCopy = mode {
                 // Folder mode (§5.2, J02b): the source must still be the file the work copy was
@@ -205,7 +256,10 @@ final class PNGOptimizer {
                 // handled: it is never modified, this only adds the marker xattr (§5.2). When
                 // the marker cannot be set (a read-only file), remove the copy again —
                 // nothing may be left in the optimized dir — and fail exactly as before.
-                if let reason = Xattr.set(PNGOptimizer.tag, path: sourcePath) {
+                // --debug-fail tag-original fails this step on purpose (tests, audit A06).
+                var tagError = Xattr.set(PNGOptimizer.tag, path: sourcePath)
+                if config.debugFail == .tagOriginal { tagError = "debug-fail tag-original" }
+                if let reason = tagError {
                     try? FileManager.default.removeItem(atPath: target)
                     return fail(sourcePath, "cannot set xattr \(PNGOptimizer.tag): \(reason)")
                 }
@@ -244,9 +298,13 @@ final class PNGOptimizer {
     }
 
     // Writes <name>.png into dir (clash → "<name> 2.png", the folder created if missing) and
-    // tags the copy — nothing else (J02b round 2): the caller logs, puts the copy on the
-    // pasteboard and emits the card only once every step of its mode has succeeded. On
-    // failure target is nil and error carries the message for the error card/log line.
+    // tags the copy (audit A02/A06): the bytes go into a hidden temp file in the DESTINATION
+    // folder (created exclusively), the marker xattr is set on the temp file, and only then is
+    // it published under its final name — renamex_np(RENAME_EXCL) is atomic and NEVER
+    // replaces an existing file, whatever else is creating names in that folder at the same
+    // moment (EEXIST → try the next name). Any failure removes the temp file: nothing is
+    // ever left behind. On failure target is nil and error carries the message for the error
+    // card/log line. --debug-fail tag-copy/publish fails that step on purpose (tests).
     private func writeCopy(source: String, dir: String, data: Data) -> (target: String?, error: String?) {
         let fm = FileManager.default
         do {
@@ -255,30 +313,125 @@ final class PNGOptimizer {
             return (nil, "cannot create \(dir): \(error)")
         }
         let base = ((source as NSString).deletingPathExtension as NSString).lastPathComponent
-        guard let target = firstFreeName(dir: dir, base: base) else {
-            return (nil, "cannot pick a free name in \(dir)")
+        let tmp = (dir as NSString).appendingPathComponent(".cloppy-\(UUID().uuidString).tmp")
+        guard PNGOptimizer.writeNewFile(at: tmp, data: data, mode: 0o644) else {
+            try? fm.removeItem(atPath: tmp)
+            return (nil, "cannot write into \(dir): \(String(cString: strerror(errno)))")
         }
-        do {
-            try data.write(to: URL(fileURLWithPath: target), options: .atomic)
-        } catch {
-            return (nil, "cannot write \(target): \(error)")
+        var tagError = Xattr.set(PNGOptimizer.tag, path: tmp)
+        if config.debugFail == .tagCopy { tagError = "debug-fail tag-copy" }
+        if let reason = tagError {
+            try? fm.removeItem(atPath: tmp)
+            return (nil, "cannot set xattr \(PNGOptimizer.tag): \(reason)")
         }
-        if let reason = Xattr.set(PNGOptimizer.tag, path: target) {
-            return (nil, "cannot set xattr \(PNGOptimizer.tag) on \(target): \(reason)")
+        // "<name>.png", "<name> 2.png", "<name> 3.png", … (§5.2 naming); every name is
+        // CLAIMED atomically, so two concurrent runs can never pick (or overwrite) the same.
+        for i in 1...1000 {
+            let name = i == 1 ? "\(base).png" : "\(base) \(i).png"
+            let target = (dir as NSString).appendingPathComponent(name)
+            if config.debugFail == .publish {
+                try? fm.removeItem(atPath: tmp)
+                return (nil, "cannot publish \(target): debug-fail publish")
+            }
+            var code = renamex_np(tmp, target, UInt32(RENAME_EXCL))
+            if code != 0 && errno == ENOTSUP {
+                // A filesystem without RENAME_EXCL (audit A02): link() is just as atomic and
+                // also fails with EEXIST when the name is taken.
+                code = link(tmp, target)
+                if code == 0 { unlink(tmp) }
+            }
+            if code == 0 { return (target, nil) }
+            if errno != EEXIST {
+                let reason = String(cString: strerror(errno))
+                try? fm.removeItem(atPath: tmp)
+                return (nil, "cannot publish \(target): \(reason)")
+            }
+            // EEXIST: that name is taken — on to the next
         }
-        return (target, nil)
+        try? fm.removeItem(atPath: tmp)
+        return (nil, "cannot pick a free name in \(dir)")
     }
 
-    // "<name>.png", "<name> 2.png", "<name> 3.png", … (§5.2 drop-zone naming).
-    private func firstFreeName(dir: String, base: String) -> String? {
-        let fm = FileManager.default
-        let first = (dir as NSString).appendingPathComponent("\(base).png")
-        if !fm.fileExists(atPath: first) { return first }
-        for i in 2...1000 {
-            let candidate = (dir as NSString).appendingPathComponent("\(base) \(i).png")
-            if !fm.fileExists(atPath: candidate) { return candidate }
+    // (audit A01/A02) A brand-new file, created with O_CREAT|O_EXCL — it can never replace,
+    // and never follow, anything that already sits at the path. Nil/error handling by the
+    // caller; returns false without leaving a half-written file behind on a failed write.
+    static func writeNewFile(at path: String, data: Data, mode: mode_t) -> Bool {
+        let fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode)
+        guard fd >= 0 else { return false }
+        let ok = writeAll(fd: fd, data: data)
+        close(fd)
+        if !ok { unlink(path) }
+        return ok
+    }
+
+    private static func writeAll(fd: Int32, data: Data) -> Bool {
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
+            guard let base = raw.baseAddress else { return raw.isEmpty }
+            var offset = 0
+            while offset < raw.count {
+                let written = write(fd, base + offset, raw.count - offset)
+                if written > 0 { offset += written; continue }
+                if written < 0 && errno == EINTR { continue }
+                return false
+            }
+            return true
         }
-        return nil
+    }
+
+    private static func readAll(fd: Int32) -> Data? {
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 1 << 20)
+        while true {
+            let readCount = read(fd, &buffer, buffer.count)
+            if readCount > 0 { data.append(buffer, count: readCount); continue }
+            if readCount == 0 { return data }   // EOF
+            if errno == EINTR { continue }
+            return nil
+        }
+    }
+
+    // The lstat kind of a source that is not a regular file (audit A01 error message).
+    private static func fileKindName(_ mode: mode_t) -> String {
+        switch mode & S_IFMT {
+        case S_IFDIR: return "directory"
+        case S_IFLNK: return "symbolic link"
+        case S_IFCHR: return "character device"
+        case S_IFBLK: return "block device"
+        case S_IFIFO: return "FIFO"
+        case S_IFSOCK: return "socket"
+        default: return "special file"
+        }
+    }
+
+    // "2" for 2.0, "2.5" for 2.5 — the timeout error line reads naturally either way.
+    static func secondsText(_ seconds: Double) -> String {
+        seconds.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(seconds)) : String(seconds)
+    }
+
+    // Startup (audit A02): remove temp files an interrupted run left in the optimized dir —
+    // a crash between creating the hidden temp and publishing it would otherwise litter the
+    // folder forever. ONLY temps whose modification time is more than ten minutes old: a
+    // fresh one belongs to a run in progress — this instance's or another process's — and
+    // must never be swept out from under it (J10 round 2). Only regular files matching
+    // exactly ".cloppy-*.tmp" go, one line each; everything else stays as it is.
+    static let staleTempAge: TimeInterval = 10 * 60
+
+    static func removeStaleTempCopies(in dir: String) {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: dir) else { return }   // no dir: nothing to do
+        for name in names.sorted() where name.hasPrefix(".cloppy-") && name.hasSuffix(".tmp") {
+            let path = (dir as NSString).appendingPathComponent(name)
+            guard let attributes = try? fm.attributesOfItem(atPath: path),
+                  attributes[.type] as? FileAttributeType == .typeRegular,
+                  let modified = attributes[.modificationDate] as? Date,
+                  Date().timeIntervalSince(modified) > PNGOptimizer.staleTempAge else { continue }
+            do {
+                try fm.removeItem(atPath: path)
+                Log.write("removed leftover temp \(path)")
+            } catch {
+                Log.write("error cannot remove leftover temp \(path): \(error)")
+            }
+        }
     }
 
     // MARK: - pasteboard (§5.1 step 5)
@@ -316,7 +469,15 @@ final class PNGOptimizer {
     private struct ToolRun {
         let code: Int32
         let stderr: String
+        let timedOut: Bool
     }
+
+    // Every tool run has a deadline (audit A04): a pngquant/oxipng run longer than
+    // --tool-timeout seconds gets SIGTERM, then SIGKILL after 2 more seconds, and fails only
+    // ITS file — the serial queue carries on with the next one. stderr is captured up to
+    // stderrLimit and drained past it, so a chatty tool can neither block on a full pipe nor
+    // grow the error card without bound.
+    private static let stderrLimit = 16 * 1024
 
     private func runProcess(_ tool: URL, _ arguments: [String]) -> ToolRun {
         if config.debugSlowTools > 0 {
@@ -332,16 +493,41 @@ final class PNGOptimizer {
         // stdout goes to the null device, not a pipe: nothing needs it, and a chatty tool would
         // fill a pipe nobody drains until after waitUntilExit and deadlock.
         process.standardOutput = FileHandle.nullDevice
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
         do {
             try process.run()
         } catch {
-            return ToolRun(code: -1, stderr: " \(error)")
+            return ToolRun(code: -1, stderr: " \(error)", timedOut: false)
         }
-        // Drain stderr before waiting, so the tool cannot block on a full error pipe either.
-        let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        // Drain stderr WHILE the tool runs; only the first stderrLimit bytes are kept.
+        final class Capture { var data = Data() }   // written by the reader, read after `drained`
+        let capture = Capture()
+        let drained = DispatchSemaphore(value: 0)
+        DispatchQueue(label: "com.lez.cloppy.optimiser.stderr").async {
+            let handle = stderrPipe.fileHandleForReading
+            while true {
+                let chunk = handle.availableData
+                if chunk.isEmpty { break }   // EOF (the tool exited or died)
+                if capture.data.count < PNGOptimizer.stderrLimit {
+                    capture.data.append(chunk.prefix(PNGOptimizer.stderrLimit - capture.data.count))
+                }
+            }
+            drained.signal()
+        }
+        var timedOut = false
+        if done.wait(timeout: .now() + config.toolTimeout) == .timedOut {
+            timedOut = true
+            process.terminate()   // SIGTERM first …
+            if done.wait(timeout: .now() + 2) == .timedOut {
+                kill(process.processIdentifier, SIGKILL)   // … SIGKILL after 2 more seconds
+                done.wait()   // SIGKILL cannot be ignored; this returns as soon as it is reaped
+            }
+        }
+        drained.wait()   // the pipe hit EOF once the process was gone
         return ToolRun(code: process.terminationStatus,
-                       stderr: String(data: stderrData, encoding: .utf8) ?? "")
+                       stderr: String(data: capture.data, encoding: .utf8) ?? "",
+                       timedOut: timedOut)
     }
 
     private func detail(_ message: String) -> String {
@@ -356,31 +542,34 @@ final class PNGOptimizer {
 
     // MARK: - changed-during-optimisation guard
 
-    // Folder mode: compared against a fresh stat right before the original is tagged.
+    // Folder mode: the stamp comes from the very descriptor the bytes were read from (fstat)
+    // and is compared against a fresh lstat of the path right before the original is tagged —
+    // raw stat fields, not Date (two Dates built by different paths can differ by rounding
+    // while printing identically; inode/size/seconds/nanoseconds cannot).
     private struct SourceStamp {
         let inode: UInt64
         let size: Int
-        let modified: Date
+        let modifiedSec: Int
+        let modifiedNsec: Int
 
-        init?(attributes: [FileAttributeKey: Any]) {
-            guard let inodeNumber = attributes[.systemFileNumber] as? NSNumber,
-                  let size = attributes[.size] as? NSNumber,
-                  let modified = attributes[.modificationDate] as? Date else { return nil }
-            self.inode = inodeNumber.uint64Value
-            self.size = size.intValue
-            self.modified = modified
+        init(_ st: stat) {
+            inode = st.st_ino
+            size = Int(clamping: st.st_size)
+            modifiedSec = Int(clamping: st.st_mtimespec.tv_sec)
+            modifiedNsec = Int(clamping: st.st_mtimespec.tv_nsec)
         }
 
-        func matches(_ other: SourceStamp) -> Bool {
-            inode == other.inode && size == other.size && modified == other.modified
+        func matches(path: String) -> Bool {
+            var now = stat()
+            guard lstat(path, &now) == 0 else { return false }   // gone/unreadable: changed
+            return now.st_ino == inode && Int(clamping: now.st_size) == size
+                && Int(clamping: now.st_mtimespec.tv_sec) == modifiedSec
+                && Int(clamping: now.st_mtimespec.tv_nsec) == modifiedNsec
         }
     }
 
     private func unchanged(_ path: String, since stamp: SourceStamp?) -> Bool {
-        guard let stamp else { return true }   // nothing recorded → nothing to compare
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
-              let now = SourceStamp(attributes: attributes) else { return false }  // gone/unreadable: changed
-        return stamp.matches(now)
+        stamp?.matches(path: path) ?? true   // nothing recorded → nothing to compare
     }
 
     // At most 3 rounds of "changed during optimisation", then one error line; the watcher turns

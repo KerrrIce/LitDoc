@@ -148,6 +148,22 @@ if ! swiftc -O -swift-version 5 -o "$S/postdebug" "$ROOT/tests/postdebug.swift" 
   print "FAIL setup — postdebug build failed"; cat "$S/postdebug-build.err"; exit 1
 fi
 
+# The REAL Cloppy (com.lez.cloppy) has been installed and running for the user since J08.
+# Everything below must leave it exactly as it was: its pid (read-only launchctl print) and
+# its app/plist/cache must be identical at the end (I1/I3). When it is NOT installed, the
+# original nothing-real-exists checks apply instead.
+REAL_AGENT_PID=$(launchctl print "gui/$(id -u)/com.lez.cloppy" 2>/dev/null \
+  | sed -nE 's/^[[:space:]]*pid = ([0-9]+)$/\1/p' | head -1)
+REAL_INSTALLED=0
+[[ -n $REAL_AGENT_PID && -d $REAL_APP ]] && REAL_INSTALLED=1
+if (( REAL_INSTALLED )); then
+  REAL_APP_MTIME0=$(stat -f %m "$REAL_APP")
+  REAL_PLIST_MTIME0=$(stat -f %m "$REAL_PLIST")
+  print "info: real agent com.lez.cloppy pid=$REAL_AGENT_PID (must be unchanged at the end)"
+else
+  print "info: real agent not installed (the I1/I3 checks assert nothing real exists)"
+fi
+
 REF=$(echo "$FIX"/Screenshot\ 2026-10-07\ at\ 7.55.04*PM.png)
 [[ -f $REF ]] || { print "FAIL setup — reference fixture not found: $REF"; exit 1 }
 OTHER=""   # a second fixture over 50 KB for the "new file after resume" part
@@ -325,10 +341,18 @@ I1_C=0; grep -qF -- "--watch" <<< "$I1_OUT" && grep -qF "$HOME/Documents/ScreenS
 check I1-watch-arg $I1_C "--print shows --watch $HOME/Documents/ScreenShots"
 I1_D=0; grep -qF "$HOME/Library/Logs/cloppy.log" <<< "$I1_OUT" && I1_D=1
 check I1-log-path $I1_D "--print shows the real log path"
-I1_REAL=0
-[[ ! -e $REAL_APP && ! -e $REAL_PLIST ]] && I1_REAL=1
-check I1-nothing-installed $I1_REAL \
-  "after --print: no $REAL_APP, no real plist (nothing installed)"
+if (( REAL_INSTALLED )); then
+  # --print installed nothing: the LIVE app and plist are byte-for-byte where they were
+  I1_REAL=0
+  [[ $(stat -f %m "$REAL_APP") == $REAL_APP_MTIME0 && $(stat -f %m "$REAL_PLIST") == $REAL_PLIST_MTIME0 ]] && I1_REAL=1
+  check I1-real-install-untouched $I1_REAL \
+    "after --print: the live app + plist are untouched (mtimes $REAL_APP_MTIME0/$REAL_PLIST_MTIME0 — J08 installed them; --print installs nothing)"
+else
+  I1_REAL=0
+  [[ ! -e $REAL_APP && ! -e $REAL_PLIST ]] && I1_REAL=1
+  check I1-nothing-installed $I1_REAL \
+    "after --print: no $REAL_APP, no real plist (nothing installed)"
+fi
 
 # ================================================================ I2 test install under launchd
 
@@ -396,8 +420,10 @@ rm -rf "$FAKEHOME"
 mkdir -p "$FAKEHOME/Library/LaunchAgents" "$FAKEHOME/Library/Application Support" "$FAKEHOME/Documents"
 : > "$FAKEHOME/marker.txt"
 
-# (a) --prefix == the (fake) HOME -> refused, home intact
-I4A_OUT=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --uninstall --prefix "$FAKEHOME" 2>&1)
+# (a) --prefix == the (fake) HOME -> refused, home intact (J10: --label and --prefix go
+# together now, so the dangerous-target checks are reached with BOTH flags given)
+I4A_OUT=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --uninstall --label com.lez.cloppy.t \
+          --prefix "$FAKEHOME" 2>&1)
 I4A_RC=$?
 I4A_INTACT=0
 [[ -f $FAKEHOME/marker.txt && -d $FAKEHOME/Library && -d $FAKEHOME/Documents ]] && I4A_INTACT=1
@@ -405,7 +431,8 @@ check I4a-refuses-home $(( I4A_RC == 64 && I4A_INTACT )) \
   "--prefix \$HOME -> exit $I4A_RC, fake home intact ($(head -1 <<< "$I4A_OUT"))"
 
 # (a2) --prefix / -> refused
-I4A2_OUT=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --uninstall --prefix / 2>&1)
+I4A2_OUT=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --uninstall --label com.lez.cloppy.t \
+          --prefix / 2>&1)
 I4A2_RC=$?
 check I4a2-refuses-root $(( I4A2_RC == 64 )) "--prefix / -> exit $I4A2_RC ($(head -1 <<< "$I4A2_OUT"))"
 
@@ -460,14 +487,36 @@ fi
 
 # ================================================================ I3 + hygiene
 
-I3_A=$(launchctl list 2>/dev/null | grep -i cloppy)
-check I3-no-launchd-labels $(( ${#I3_A} == 0 )) "launchctl list | grep -i cloppy -> '${I3_A:-empty}'"
-I3_B=$(ls "$HOME/Library/LaunchAgents" 2>/dev/null | grep -i cloppy)
-check I3-no-launchagents-plist $(( ${#I3_B} == 0 )) "~/Library/LaunchAgents | grep -i cloppy -> '${I3_B:-empty}'"
-I3_C=0; [[ ! -e $REAL_APP ]] && I3_C=1
-check I3-no-app-support $I3_C "$REAL_APP does not exist"
-I3_D=0; [[ ! -e $REAL_CACHE ]] && I3_D=1
-check I3-no-cache $I3_D "$REAL_CACHE does not exist"
+if (( REAL_INSTALLED )); then
+  # With the live install present (since J08) the hygiene checks flip: nothing REAL may have
+  # been touched — only the live label/plist/app may exist, and the live agent must still be
+  # the same pid as at the start.
+  I3_A=$(launchctl list 2>/dev/null | awk '$3 ~ /cloppy/ && $3 != "com.lez.cloppy"')
+  check I3-no-test-labels $(( ${#I3_A} == 0 )) \
+    "launchctl list: no test cloppy labels left (only the live com.lez.cloppy; others: '${I3_A:-none}')"
+  I3_B=$(ls "$HOME/Library/LaunchAgents" 2>/dev/null | grep -i cloppy | grep -v '^com\.lez\.cloppy\.plist$')
+  check I3-no-test-plists $(( ${#I3_B} == 0 )) \
+    "~/Library/LaunchAgents: only the live com.lez.cloppy.plist (others: '${I3_B:-none}')"
+  I3_C=0
+  [[ $(stat -f %m "$REAL_APP") == $REAL_APP_MTIME0 && $(stat -f %m "$REAL_PLIST") == $REAL_PLIST_MTIME0 ]] && I3_C=1
+  check I3-live-install-untouched $I3_C \
+    "the live app + plist are untouched (mtimes still $REAL_APP_MTIME0/$REAL_PLIST_MTIME0)"
+  I3_D=0; [[ -d $REAL_CACHE ]] && I3_D=1
+  check I3-live-cache-intact $I3_D "the live cache $REAL_CACHE is still in place"
+  REAL_AGENT_AFTER=$(launchctl print "gui/$(id -u)/com.lez.cloppy" 2>/dev/null \
+    | sed -nE 's/^[[:space:]]*pid = ([0-9]+)$/\1/p' | head -1)
+  check I3-live-agent-same-pid $(( REAL_AGENT_AFTER == REAL_AGENT_PID )) \
+    "the live agent still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
+else
+  I3_A=$(launchctl list 2>/dev/null | grep -i cloppy)
+  check I3-no-launchd-labels $(( ${#I3_A} == 0 )) "launchctl list | grep -i cloppy -> '${I3_A:-empty}'"
+  I3_B=$(ls "$HOME/Library/LaunchAgents" 2>/dev/null | grep -i cloppy)
+  check I3-no-launchagents-plist $(( ${#I3_B} == 0 )) "~/Library/LaunchAgents | grep -i cloppy -> '${I3_B:-empty}'"
+  I3_C=0; [[ ! -e $REAL_APP ]] && I3_C=1
+  check I3-no-app-support $I3_C "$REAL_APP does not exist"
+  I3_D=0; [[ ! -e $REAL_CACHE ]] && I3_D=1
+  check I3-no-cache $I3_D "$REAL_CACHE does not exist"
+fi
 
 LEFT=0; LEFT_DETAIL=""
 for pid in "${APP_PIDS[@]}"; do

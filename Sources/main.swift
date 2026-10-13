@@ -12,6 +12,7 @@ let config = Config.parse(CommandLine.arguments)  // exits 0/64/66 for --help/--
 if let source = config.optimiseCopy {
     config.prepareFilesystem()
     Log.open(path: config.logFile)
+    PNGOptimizer.removeStaleTempCopies(in: config.optimizedDir)   // audit A02: startup sweep
     let outcome = PNGOptimizer(config: config)
         .optimiseSync(path: source, mode: .copy(to: config.optimizedDir))
     switch outcome {
@@ -32,6 +33,10 @@ if let source = config.optimiseCopy {
 config.prepareFilesystem()
 Log.open(path: config.logFile)
 SingleInstance.take(cacheDir: config.cacheDir)   // one Cloppy per cache dir (J07): exit 75 if taken
+// Audit A02 sweep — only AFTER the lock is ours (J10 round 2): a second instance that is
+// about to exit 75 must remove nothing, least of all a temp the running one is publishing.
+// Only temps over ten minutes old go anyway; see removeStaleTempCopies.
+PNGOptimizer.removeStaleTempCopies(in: config.optimizedDir)
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)  // no Dock icon; Info.plist has LSUIElement too

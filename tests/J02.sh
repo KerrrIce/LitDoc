@@ -445,8 +445,8 @@ T7D_UNTAGGED=0; [[ $(xattr -p com.lez.cloppy.optimised "$WATCH/nodir.png" 2>/dev
 check T7d-original-untagged $T7D_UNTAGGED "original carries NO marker after the failed write"
 T7D_NOCOPY=0; [[ ! -e "$S/opt2/nodir.png" ]] && T7D_NOCOPY=1
 check T7d-no-copy $T7D_NOCOPY "nothing written to opt2/"
-T7D_CANNOT=0; grep -qF "cannot write $S/opt2/nodir.png" "$LOG" && T7D_CANNOT=1
-check T7d-cannot-write $T7D_CANNOT "the error names the write failure"
+T7D_CANNOT=0; grep -qF "cannot write into $S/opt2" "$LOG" && T7D_CANNOT=1
+check T7d-cannot-write $T7D_CANNOT "the error names the write failure (J10: the copy is now staged in a hidden .cloppy-*.tmp inside the dir, so the error names the dir)"
 
 chmod 755 "$S/opt2"
 touch "$WATCH/nodir.png"   # changed: the failure memory releases it

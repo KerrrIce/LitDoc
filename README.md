@@ -61,13 +61,18 @@ OptimizedPics live there). Allow it — without it the app cannot read ScreenSho
 ### Test installs (what the tests use)
 
 ```sh
-./install.sh --label com.lez.cloppy.test --prefix /tmp/cloppy/inst --watch /tmp/cloppy/watch \
-             -- --optimized-dir /tmp/cloppy/opt --cache-dir /tmp/cloppy/cache --log /tmp/cloppy/cloppy.log
+./install.sh --label com.lez.cloppy.test --prefix /tmp/cloppy/inst --watch /tmp/cloppy/watch
 ./install.sh --uninstall --label com.lez.cloppy.test --prefix /tmp/cloppy/inst
 ```
 
 With `--prefix` everything (app, plist, agent output) lives under that folder; nothing is
-written to `~/Library`.
+written to `~/Library`. `--label` and `--prefix` are only accepted **together** (both or
+neither — never one alone), the label must then be `com.lez.cloppy.<something>` (never
+exactly `com.lez.cloppy`), `--watch` must be given and must not be `~/Documents/ScreenShots`,
+and any `--cache-dir`/`--log`/`--optimized-dir` not given as extra arguments is appended
+under the prefix (one pointing at the real cache/log/OptimizedPics is refused) — a test
+install never shares anything with the live one. All plist values are XML-escaped, and the
+new plist is written and `plutil -lint`ed **before** the old job is booted out.
 
 ## Logs
 
