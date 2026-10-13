@@ -13,6 +13,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03c share/QL placement, triple-click, Open button | `job/03c-share-anchor` | 021cbc39 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
 | J03d hand-off, tiny anchor, drag fix, immediate cards | `job/03d-share-handoff` | fcf97408 | 2026-10-12 | merged | pass, 2 rounds — user hand check pending |
 | J03e close button + share-target fix + click opens | `job/03e-close-localsend` | 0159fe56 | 2026-10-13 | merged | pass, 2 rounds — user hand check pending |
+| J02b screenshots → copy in OptimizedPics (+ LocalSend Open With) | `job/02b-copy-mode` | a6cc0015 | 2026-10-13 | running (round 2) | user decisions 2026-10-13 |
 | J09 cleanup: OptimizedPics + Cloppy caches | `job/09-optimizedpics` (screenshot-cleanup repo) | 6174a8a8 | 2026-10-13 | merged + installed | pass, 2 rounds (README claim) |
 
 <!-- Entry template, add below for each job:
@@ -234,4 +235,20 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   supervisor 116/116 (C40 click/real-click open, running/error click nothing; C38 ⓧ; C39 hand-off; C16 43.8 MB /
   +2.5 MB; J02 54/54). Snapshot `/tmp/cloppy-qc/J03e-hover2.png`: ⓧ + 3 centred buttons. Side effects none.
 - Merged: `e8fd397` on 2026-10-13.
+- LocalSend after J03e: log shows `yielded to …`, `shared`, `handed off to …`, `activated org.localsend.localsendApp`,
+  yet nothing appears → LocalSend's share extension doesn't deliver on this Mac. LocalSend.app declares document
+  types `public.data`/`public.content` (extensions `*`); user ran `open -a LocalSend <png>` → "opened LocalSend
+  instantly" → LocalSend item will open the file with LocalSend.app instead of the extension (queued after J02b).
+- Blip's "Loading items…" box = macOS's share-extension host sheet (not Blip's app, not Cloppy). Blip also declares
+  a Service "Blip…" (NSSendTypes public.content/url) → asked the user to try Finder → Services → Blip… .
+- User: Finder → Services → Blip… also shows "Loading items…" → the box is Blip's own UI, not the share sheet.
+  Blip stays on its share extension; nothing to change.
+- User confirmed `open -a LocalSend <png>` lists the screenshot in LocalSend, ready to send → brief
+  `/tmp/cloppy-qc/briefs/J02b-round2-localsend.md` queued for the J02b agent after round 1.
+- J02b round 1: folder mode = `.folderCopy` (original tagged, copy in --optimized-dir + on the pasteboard, no backups,
+  Restore = original to the clipboard), same-folder guard (exit 64). Worker J02 66/66, J03 117/117 (re-runs flapped only
+  on the general-pasteboard canaries while the user's demo/Safari copied). Review finding: the original is tagged
+  BEFORE the copy is written → a failed copy write (disk full / no OptimizedPics access) leaves the screenshot marked
+  done without a copy, never retried. → round 2: write copy, then tag original (delete copy if tagging fails); T7d;
+  plus LocalSend via Open With (brief J02b-round2-localsend).
 
