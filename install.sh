@@ -11,14 +11,24 @@
 #   ./install.sh --print      show the resolved paths, label and ProgramArguments; install
 #                             nothing, build nothing, touch nothing
 #
-# Test overrides (used by tests/J07.sh; with --prefix nothing is written outside the prefix
-# and the folders given after `--`):
-#   --label <label>   LaunchAgent label (default com.lez.cloppy)
-#   --prefix <dir>    app at <dir>/Cloppy.app AND plist at <dir>/<label>.plist, i.e. NOT in
-#                     ~/Library/LaunchAgents; the agent's stdout/stderr go to <dir>/launchd.out
+# Test overrides (used by tests/J07.sh and tests/J10.sh; audit A03/A10):
+#   --label <label>   LaunchAgent label — ONLY together with --prefix (both or neither;
+#                     exit 64 otherwise, before anything is touched). With --prefix the
+#                     label must be com.lez.cloppy.<something>, never exactly com.lez.cloppy.
+#   --prefix <dir>    test layout: app at <dir>/Cloppy.app AND plist at <dir>/<label>.plist
+#                     (i.e. NOT in ~/Library/LaunchAgents); the agent's stdout/stderr go to
+#                     <dir>/launchd.out. --watch must be given and must NOT resolve to
+#                     ~/Documents/ScreenShots; any --cache-dir/--log/--optimized-dir NOT
+#                     given is appended under <dir>, and one that resolves to the real
+#                     ~/Library/Caches/Cloppy, ~/Library/Logs/cloppy.log or
+#                     ~/Documents/OptimizedPics is refused — a test never shares anything
+#                     with the live install.
 #   --watch <dir>     watched folder (default ~/Documents/ScreenShots); must exist
-#   -- <args…>        extra app arguments appended after --watch (e.g. --optimized-dir …,
-#                     --cache-dir …, --log …, --debug-commands)
+#   -- <args…>        extra app arguments appended after --watch (e.g. --debug-commands)
+#
+# Every value that lands in the plist is XML-escaped (audit A10), and the new plist is
+# written to <plist>.tmp and `plutil -lint`ed BEFORE the old job is booted out — a plist
+# that does not lint changes nothing (the old agent keeps running).
 set -euo pipefail
 
 SRC_DIR=${0:A:h}
@@ -29,17 +39,21 @@ LAUNCHAGENTS="$HOME/Library/LaunchAgents"
 WATCH="$HOME/Documents/ScreenShots"
 LOG="$HOME/Library/Logs/cloppy.log"
 MODE=install          # install | uninstall | print
-TEST_LAYOUT=0         # 1 = --prefix given: app, plist and agent output live under $PREFIX
+TEST_LAYOUT=0         # 1 = --label+--prefix given: app, plist and agent output live under $PREFIX
+GAVE_LABEL=0
+GAVE_PREFIX=0
+GAVE_WATCH=0
 typeset -a EXTRA_ARGS
 
 usage() {
   cat <<'EOF'
-usage: ./install.sh [--print] [--uninstall] [--label <label>] [--prefix <dir>]
+usage: ./install.sh [--print] [--uninstall] [--label <label> --prefix <dir>]
                      [--watch <dir>] [-- <extra app arguments…>]
 
   --print            show the resolved paths/label/ProgramArguments; install nothing
   --uninstall        boot out the agent; remove the plist, the app and the cache
-  --label <label>    LaunchAgent label (default com.lez.cloppy)
+  --label <label>    LaunchAgent label — only WITH --prefix, and then it must be
+                     com.lez.cloppy.<something> (never exactly com.lez.cloppy)
   --prefix <dir>     test layout: app at <dir>/Cloppy.app, plist at <dir>/<label>.plist
                      (never ~/Library/LaunchAgents); agent output at <dir>/launchd.out
   --watch <dir>      watched folder (default ~/Documents/ScreenShots); must exist
@@ -53,13 +67,13 @@ while (( $# )); do
     --print) MODE=print; shift ;;
     --label)
       [[ $# -ge 2 ]] || { echo "install.sh: --label needs a value" >&2; exit 64; }
-      LABEL=$2; shift 2 ;;
+      LABEL=$2; GAVE_LABEL=1; shift 2 ;;
     --prefix)
       [[ $# -ge 2 ]] || { echo "install.sh: --prefix needs a value" >&2; exit 64; }
-      PREFIX=$2; TEST_LAYOUT=1; shift 2 ;;
+      PREFIX=$2; GAVE_PREFIX=1; shift 2 ;;
     --watch)
       [[ $# -ge 2 ]] || { echo "install.sh: --watch needs a value" >&2; exit 64; }
-      WATCH=$2; shift 2 ;;
+      WATCH=$2; GAVE_WATCH=1; shift 2 ;;
     --help|-h) usage; exit 0 ;;
     --) shift; EXTRA_ARGS=("$@"); break ;;
     *) echo "install.sh: unknown option: $1 (see --help)" >&2; exit 64 ;;
@@ -70,6 +84,15 @@ done
 PREFIX=${PREFIX/#\~\//$HOME\/}
 WATCH=${WATCH/#\~\//$HOME\/}
 LOG=${LOG/#\~\//$HOME\/}
+
+# (audit A03) --label and --prefix only together — checked FIRST, before any launchctl call
+# or deletion: --label alone would boot out / overwrite the LIVE agent while keeping the live
+# app and cache; --prefix alone would boot out the live agent while deleting a test app.
+if (( GAVE_LABEL != GAVE_PREFIX )); then
+  echo "install.sh: --label and --prefix must be given together (both or neither)" >&2
+  exit 64
+fi
+(( GAVE_LABEL && GAVE_PREFIX )) && TEST_LAYOUT=1
 
 # Lexical canonicalization (~ expanded, "."/".." folded, trailing "/" gone) — deliberately
 # NOT realpath, so both sides of the comparison below are spelled the same way even for
@@ -112,6 +135,14 @@ if [[ $LABEL != com.lez.cloppy* ]]; then
   echo "install.sh: refusing: --label must start with com.lez.cloppy (got: $LABEL)" >&2
   exit 64
 fi
+# (audit A03) the live label must never select a test layout — a test agent on
+# com.lez.cloppy would fight the real one over the same cache (and its plist would sit
+# outside ~/Library/LaunchAgents, where nobody would find it again).
+if (( TEST_LAYOUT )) && [[ $LABEL == com.lez.cloppy ]]; then
+  echo "install.sh: refusing: with --prefix, --label must not be exactly com.lez.cloppy (the live label)" >&2
+  echo "  use a test label like com.lez.cloppy.test" >&2
+  exit 64
+fi
 
 APP="$PREFIX/Cloppy.app"
 BIN="$APP/Contents/MacOS/Cloppy"
@@ -123,6 +154,59 @@ else
   STDOUT_LOG="$LOG"
 fi
 GUI="gui/$(id -u)"
+
+# (audit A03) A test layout never shares ANYTHING with the real install: its own watch
+# folder (never ~/Documents/ScreenShots), and cache/log/optimized dirs under the prefix
+# unless the caller isolates them elsewhere — never the real ones.
+REAL_WATCH="$HOME/Documents/ScreenShots"
+REAL_CACHE="$HOME/Library/Caches/Cloppy"
+REAL_LOG="$HOME/Library/Logs/cloppy.log"
+REAL_OPT="$HOME/Documents/OptimizedPics"
+
+# The value given to <flag> in EXTRA_ARGS ("--flag value"), empty when absent.
+extra_arg_value() {
+  local flag=$1 i
+  for (( i = 1; i <= ${#EXTRA_ARGS[@]}; i++ )); do
+    if [[ ${EXTRA_ARGS[i]} == $flag ]]; then
+      (( i + 1 <= ${#EXTRA_ARGS[@]} )) && print -r -- "${EXTRA_ARGS[i+1]}"
+      return 0
+    fi
+  done
+  return 0
+}
+
+# (install mode only: an uninstall takes no --watch and removes exactly what a previous
+# install created, whatever it was)
+if (( TEST_LAYOUT )) && [[ $MODE == install ]]; then
+  if (( ! GAVE_WATCH )); then
+    echo "install.sh: refusing: a test layout (--prefix) needs its own --watch folder (never the default)" >&2
+    exit 64
+  fi
+  if [[ $(resolved_path "$WATCH") == $(resolved_path "$REAL_WATCH") ]]; then
+    echo "install.sh: refusing: test --watch must not be $REAL_WATCH" >&2
+    exit 64
+  fi
+  ARG_CACHE=$(extra_arg_value --cache-dir)
+  ARG_LOG=$(extra_arg_value --log)
+  ARG_OPT=$(extra_arg_value --optimized-dir)
+  if [[ -n $ARG_CACHE && $(resolved_path "$ARG_CACHE") == $(resolved_path "$REAL_CACHE") ]]; then
+    echo "install.sh: refusing: test --cache-dir must not be $REAL_CACHE" >&2
+    exit 64
+  fi
+  if [[ -n $ARG_LOG && $(resolved_path "$ARG_LOG") == $(resolved_path "$REAL_LOG") ]]; then
+    echo "install.sh: refusing: test --log must not be $REAL_LOG" >&2
+    exit 64
+  fi
+  if [[ -n $ARG_OPT && $(resolved_path "$ARG_OPT") == $(resolved_path "$REAL_OPT") ]]; then
+    echo "install.sh: refusing: test --optimized-dir must not be $REAL_OPT" >&2
+    exit 64
+  fi
+  # Anything not given moves under the prefix, so a test agent never writes into the real
+  # cache/log/OptimizedPics either (append-only: given values are kept as they are).
+  [[ -z $ARG_CACHE ]] && EXTRA_ARGS+=(--cache-dir "$PREFIX/cache")
+  [[ -z $ARG_LOG ]] && EXTRA_ARGS+=(--log "$PREFIX/cloppy.log")
+  [[ -z $ARG_OPT ]] && EXTRA_ARGS+=(--optimized-dir "$PREFIX/opt")
+fi
 
 if [[ $MODE == print ]]; then
   print "Cloppy install plan (--print installs nothing):"
@@ -146,9 +230,8 @@ if [[ $MODE == install && ! -d $WATCH ]]; then
   exit 1
 fi
 
-launchctl bootout "$GUI/$LABEL" 2>/dev/null || true   # out with the old job, if any
-
 if [[ $MODE == uninstall ]]; then
+  launchctl bootout "$GUI/$LABEL" 2>/dev/null || true   # out with the old job, if any
   # Remove ONLY what install.sh created (J07 QC #1): the app bundle, the plist, the test
   # layout's launchd.out — then the prefix only if it is empty now. A wrong --prefix can
   # cost at most a Cloppy.app-shaped bundle, never the folder's other contents.
@@ -174,26 +257,41 @@ if [[ $MODE == uninstall ]]; then
   exit 0
 fi
 
+# MODE == install. Order (audit A10): build → write the NEW plist to a temp file → lint it
+# → only then boot out the old job → install the app → move the plist into place →
+# bootstrap. A plist that does not lint exits before anything is touched.
+
 print "Building $BUILD_APP …"
 "$SRC_DIR/build.sh" >/dev/null
 
-print "Installing app: $APP"
-mkdir -p "$PREFIX"
-rm -rf "$APP"
-ditto "$BUILD_APP" "$APP"
+# XML-escape a value that lands inside <string>…</string> (audit A10) — a path like
+# 'R&D <1> "q"' would otherwise produce a malformed plist AFTER the old agent was gone.
+xml_escape() {
+  local s=$1
+  s=${s//&/&amp;}
+  s=${s//</&lt;}
+  s=${s//>/&gt;}
+  s=${s//\"/&quot;}
+  s=${s//\'/&apos;}
+  print -r -- "$s"
+}
 
-ARGS_XML="    <string>$BIN</string>
+TMP_PLIST="$PLIST.tmp"
+mkdir -p "${PLIST:h}" "${STDOUT_LOG:h}"
+
+ARGS_XML="    <string>$(xml_escape "$BIN")</string>
     <string>--watch</string>
-    <string>$WATCH</string>"
-for arg in "${EXTRA_ARGS[@]}"; do ARGS_XML+=$'\n'"    <string>$arg</string>"; done
+    <string>$(xml_escape "$WATCH")</string>"
+for arg in "${EXTRA_ARGS[@]}"; do
+  ARGS_XML+=$'\n'"    <string>$(xml_escape "$arg")</string>"
+done
 
-mkdir -p "${STDOUT_LOG:h}"
-cat > "$PLIST" <<EOF
+cat > "$TMP_PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>$LABEL</string>
+  <key>Label</key><string>$(xml_escape "$LABEL")</string>
   <key>ProgramArguments</key>
   <array>
 $ARGS_XML
@@ -203,11 +301,27 @@ $ARGS_XML
   <dict>
     <key>SuccessfulExit</key><false/>
   </dict>
-  <key>StandardOutPath</key><string>$STDOUT_LOG</string>
-  <key>StandardErrorPath</key><string>$STDOUT_LOG</string>
+  <key>StandardOutPath</key><string>$(xml_escape "$STDOUT_LOG")</string>
+  <key>StandardErrorPath</key><string>$(xml_escape "$STDOUT_LOG")</string>
 </dict>
 </plist>
 EOF
+
+if ! plutil -lint "$TMP_PLIST" >/dev/null 2>&1; then
+  echo "install.sh: the generated plist does not lint — nothing was changed, the old job keeps running:" >&2
+  plutil -lint "$TMP_PLIST" >&2 || true
+  rm -f "$TMP_PLIST"
+  exit 65
+fi
+
+launchctl bootout "$GUI/$LABEL" 2>/dev/null || true   # only now is it safe to stop the old job
+
+print "Installing app: $APP"
+mkdir -p "$PREFIX"
+rm -rf "$APP"
+ditto "$BUILD_APP" "$APP"
+
+mv -f "$TMP_PLIST" "$PLIST"
 
 print "Installing LaunchAgent: $PLIST"
 launchctl bootstrap "$GUI" "$PLIST"
@@ -217,4 +331,4 @@ print "  app:            $APP"
 print "  plist:          $PLIST"
 print "  watch folder:   $WATCH"
 print "  agent stdout:   $STDOUT_LOG"
-plutil -p "$PLIST" >/dev/null   # the plist we just wrote must parse
+plutil -p "$PLIST" >/dev/null   # the plist we just moved must parse
