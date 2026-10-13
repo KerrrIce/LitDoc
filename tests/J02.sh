@@ -10,6 +10,9 @@
 # is not even created). New checks: T1' (original untouched + copy in opt/), T2' (5 copies,
 # originals untouched), T7' (unchanged copy, "Already optimal"), T7b (name clash " 2.png"),
 # T7c (--watch == --optimized-dir refused, exit 64).
+# J02b round 2: the copy is written BEFORE the original is tagged — a failed copy write
+# (T7d: unwritable opt dir) leaves the original unmarked and retryable; a failed original
+# tag removes the copy again. T7d covers the unwritable-dir case end to end.
 
 set -u
 
@@ -419,6 +422,44 @@ check T7c-trailing-slash $(( GUARD2_RC == 64 )) "trailing-slash + realpath'd var
   >/dev/null 2>&1
 GUARD3_RC=$?
 check T7c-different-ok $(( GUARD3_RC == 0 )) "different folders still accepted (exit $GUARD3_RC)"
+
+# ---------------------------------------------------------------- T7d unwritable opt dir (J02b r2)
+# When the copy cannot be written (no access to the optimized dir), the original must keep
+# NO marker and nothing may land in opt/; once the dir is writable again, the (touched, so
+# changed) file is retried and gets its copy plus the marker.
+
+stop_app_checked T7d-stop
+mkdir -p "$S/opt2"
+chmod 555 "$S/opt2"          # a FRESH opt dir the app cannot write into
+start_app --optimized-dir "$S/opt2"   # the last --optimized-dir wins
+wait_started 10
+cp "${BURST[2]}" "$WATCH/nodir.png"
+chmod u+w "$WATCH/nodir.png"
+if wait_for "error $WATCH/nodir.png" 15; then
+  check T7d-error-line 1 "error line: $(grep -F "error $WATCH/nodir.png" "$LOG" | tail -1 | sed 's/^[^ ]* //' | cut -c1-90)…"
+else
+  check T7d-error-line 0 "no error line for nodir.png within 15 s"
+fi
+sleep 1
+T7D_UNTAGGED=0; [[ $(xattr -p com.lez.cloppy.optimised "$WATCH/nodir.png" 2>/dev/null) != true ]] && T7D_UNTAGGED=1
+check T7d-original-untagged $T7D_UNTAGGED "original carries NO marker after the failed write"
+T7D_NOCOPY=0; [[ ! -e "$S/opt2/nodir.png" ]] && T7D_NOCOPY=1
+check T7d-no-copy $T7D_NOCOPY "nothing written to opt2/"
+T7D_CANNOT=0; grep -qF "cannot write $S/opt2/nodir.png" "$LOG" && T7D_CANNOT=1
+check T7d-cannot-write $T7D_CANNOT "the error names the write failure"
+
+chmod 755 "$S/opt2"
+touch "$WATCH/nodir.png"   # changed: the failure memory releases it
+if wait_for "optimised $S/opt2/nodir.png " 20; then
+  check T7d-retried 1 "nodir.png retried after the dir became writable"
+else
+  check T7d-retried 0 "nodir.png not retried within 20 s"
+fi
+sleep 0.5
+T7D_TAGGED=0; [[ $(xattr -p com.lez.cloppy.optimised "$WATCH/nodir.png" 2>/dev/null) == true ]] && T7D_TAGGED=1
+check T7d-original-tagged $T7D_TAGGED "original now carries the marker"
+T7D_COPY=0; [[ -f "$S/opt2/nodir.png" && $(xattr -p com.lez.cloppy.optimised "$S/opt2/nodir.png" 2>/dev/null) == true ]] && T7D_COPY=1
+check T7d-copy-there $T7D_COPY "copy in opt2/, tagged ($(stat -f %z "$S/opt2/nodir.png" 2>/dev/null) bytes)"
 
 # ---------------------------------------------------------------- T8 missing tools
 

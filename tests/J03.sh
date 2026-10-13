@@ -48,6 +48,9 @@
 # Share/drag paths and the pasteboard all name the copy, while error lines still name the
 # original in watch/. "Restore original" (C5) changes no file: it puts the untouched
 # watch-folder original on the pasteboard (log "restored <original> to the clipboard").
+# J02b round 2: LocalSend is no longer a share extension — its menu item opens the card's
+# file WITH LocalSend.app (C32 plan "open with …", C41 share-pick logs "would open" under
+# --debug-dry-open, share-finish refuses it); Blip keeps its extension hand-off exactly.
 # Snapshots: /tmp/cloppy-J03e/snap-final/hover (hovered done + running + error cards, the ⓧ
 # on light and dark faces).
 # Re-runnable: wipes the scratch folders (incl. snap-final) at the start.
@@ -672,10 +675,13 @@ C32_SYS=0
 check C32-system-services $C32_SYS \
   "AirDrop: ${P32A#*Z } | Mail: ${P32M#*Z }"
 C32_HAND=0
-[[ $P32B == *"activate yes, anchor key no, yield to net.blip.macos"* ]] \
-  && [[ $P32L == *"activate yes, anchor key no, yield to org.localsend.localsendApp"* ]] && C32_HAND=1
+[[ $P32B == *"activate yes, anchor key no, yield to net.blip.macos"* ]] && C32_HAND=1
 check C32-hand-off-services $C32_HAND \
-  "Blip: ${P32B#*Z } | LocalSend: ${P32L#*Z }"
+  "Blip: ${P32B#*Z }"
+C32_LS=0
+[[ $P32L == *"open with org.localsend.localsendApp"* ]] && C32_LS=1
+check C32-localsend-open-with $C32_LS \
+  "LocalSend: ${P32L#*Z } (opened as an app, no extension)"
 check C32-unknown-service $(( $(count_log "share-plan: unknown service: Nonsense") == 1 )) \
   "$(grep -F 'share-plan: unknown service: Nonsense' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 C32_PERFORMED=$(grep -cE 'Z share (AirDrop|Mail|Blip|LocalSend) ' "$LOG")
@@ -686,30 +692,32 @@ check C32-nothing-shared $(( C32_PERFORMED == 0 )) "$C32_PERFORMED share perform
 # anything (no UI, no activation), then the card's own sharingService(_:didShareItems:) or
 # (_:didFailToShareItems:error:) fires with a newly created NSSharingService — the way macOS
 # may hand the delegate a different object than perform() was called on, which is what lost
-# the associated ShareTarget and broke the Blip/LocalSend hand-off. LocalSend ok and Blip
-# cancel must end in the hand-off branch; AirDrop/Mail ok in the system branch. The ~1 s
-# explicit-activation check skips itself in this debug path, so no other app is ever
+# the associated ShareTarget and broke the Blip hand-off. Blip cancel must end in the
+# hand-off branch; AirDrop/Mail ok in the system branch. LocalSend REFUSES since J02b
+# round 2 — it shares nothing any more (its menu item opens the app, see C41) — and the
+# ~1 s explicit-activation check skips itself in this debug path, so no other app is ever
 # activated by an automated test.
 dump_now
 index_of_file "$NAME9"
-"$S/postdebug" "share-finish $INDEX LocalSend ok"
 "$S/postdebug" "share-finish $INDEX Blip cancel"
 "$S/postdebug" "share-finish $INDEX AirDrop ok"
 "$S/postdebug" "share-finish $INDEX Mail ok"
+"$S/postdebug" "share-finish $INDEX LocalSend ok"
 sleep 0.6
-C39_LS=$(count_log "share LocalSend: handed off to org.localsend.localsendApp")
 C39_BLIP=$(count_log "share Blip: handed off to net.blip.macos")
 C39_AIR=$(count_log "share AirDrop shared")
 C39_MAIL=$(count_log "share Mail shared")
-check C39-localsend-ok $(( C39_LS >= 1 )) \
-  "share-finish LocalSend ok -> $(grep -F 'share LocalSend: handed off' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 check C39-blip-cancel $(( C39_BLIP >= 1 )) \
   "share-finish Blip cancel -> $(grep -F 'share Blip: handed off' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 check C39-system-services $(( C39_AIR >= 1 && C39_MAIL >= 1 )) \
   "AirDrop: $(grep -F 'share AirDrop shared' "$LOG" | tail -1 | sed 's/^[^ ]* //') | Mail: $(grep -F 'share Mail shared' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+C39_LS_REFUSED=$(count_log "share-finish: LocalSend is not a sharing service")
+C39_LS_LEFT=$(grep -cE 'Z share LocalSend: (handed off|opened with)' "$LOG")
+check C39-localsend-refused $(( C39_LS_REFUSED == 1 && C39_LS_LEFT == 0 )) \
+  "share-finish LocalSend: refused ($C39_LS_REFUSED), no extension hand-off/open ($C39_LS_LEFT) — LocalSend goes through its menu item only (C41)"
 C39_SKIP=$(count_log "activation check skipped (debug)")
-check C39-activation-check-skipped $(( C39_SKIP >= 2 )) \
-  "$C39_SKIP 'activation check skipped (debug)' line(s) for the hand-off services (need >= 2)"
+check C39-activation-check-skipped $(( C39_SKIP >= 1 )) \
+  "$C39_SKIP 'activation check skipped (debug)' line(s) for Blip (need >= 1)"
 C39_ACT=$(grep -cE 'Z share [A-Za-z]+: activated ' "$LOG")
 check C39-nothing-activated $(( C39_ACT == 0 )) "$C39_ACT explicit-activation line(s) in the log (need 0)"
 
@@ -742,6 +750,26 @@ sleep 0.6
 O40E2=$(count_log "open $WATCH/$NAME15 with default app")
 check C40-error-click-nothing $(( O40E2 == O40E )) \
   "click on the error card: $O40E -> $O40E2 open line(s) (need 0 new)"
+
+# C41 (J02b r2): `share-pick <i> LocalSend` runs exactly the Share-menu item's action —
+# opening the card's file WITH LocalSend.app. With --debug-dry-open (always on here) that
+# only logs "would open" naming the COPY; no real open ever happens in a test, and the
+# sharing services are refused (they would show real share UI).
+dump_now
+index_of_file "$NAME9"
+"$S/postdebug" "share-pick $INDEX LocalSend"
+wait_for "share LocalSend: would open $OPT/$NAME9 with org.localsend.localsendApp" 5
+W41=$?
+check C41-localsend-would-open $(( W41 == 0 )) \
+  "share-pick LocalSend -> $(grep -F 'share LocalSend: would open' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+"$S/postdebug" "share-pick $INDEX AirDrop"
+"$S/postdebug" "share-pick $INDEX Mail"
+"$S/postdebug" "share-pick $INDEX Blip"
+sleep 0.4
+C41_REFUSED=$(grep -c 'share-pick: .* refused' "$LOG")
+C41_OPENED=$(count_log "share LocalSend: opened with")
+check C41-others-refused $(( C41_REFUSED == 3 && C41_OPENED == 0 )) \
+  "AirDrop/Mail/Blip refused ($C41_REFUSED/3), $C41_OPENED real LocalSend open(s) (need 0)"
 
 # C25 (J03e): a drag in ANY direction is the file drag-out — the drag-to-close gesture is
 # gone (the ⓧ replaces it), so even a long rightward drag never moves the panel and never

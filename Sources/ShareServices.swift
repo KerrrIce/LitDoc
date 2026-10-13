@@ -1,16 +1,21 @@
 // The Share menu's fixed service list (PLAN.md §5.4, job J03b): exactly AirDrop, Mail, Blip
-// and LocalSend, in this order. AirDrop and Mail are the named system services; Blip and
-// LocalSend are third-party share extensions installed on this Mac (verified 2026-10-12 via
+// and LocalSend, in this order. AirDrop and Mail are the named system services; Blip is a
+// third-party share extension installed on this Mac (verified 2026-10-12 via
 // `pluginkit -m -v -p com.apple.share-services`), found among the services the system offers
-// for the card's file and identified by their extension identifiers.
-// J03d: Blip and LocalSend are hand-off services — their extensions have no UI of their own
-// (Blip's NSExtensionPrincipalClass hands the file straight to the app; LocalSend's ditto),
-// so Cloppy yields activation to their app (net.blip.macos / org.localsend.localsendApp)
-// instead of pulling focus back; see Card.share(with:) in ResultCards.swift.
+// for the card's file and identified by its extension identifier.
+// J02b round 2 (2026-10-13): LocalSend is NO sharing service any more — its share extension
+// never delivers the file on this Mac (Cloppy yields and even activates the app; nothing
+// happens for the user), while `open -a LocalSend <file>` works instantly (the app declares
+// it opens any file). The menu item hands the card's file to LocalSend.app directly via
+// NSWorkspace open (see Card.openWithLocalSend in ResultCards.swift); if LocalSend.app is
+// not installed, the item is left out.
+// J03d: Blip is a hand-off service — its extension has no UI of its own (the
+// NSExtensionPrincipalClass hands the file straight to the app), so Cloppy yields activation
+// to net.blip.macos instead of pulling focus back; see Card.share(with:).
 // J03d round 2: the share anchor is a tiny 2×2 pt point at the screen's centre — macOS dims
 // a share's source window while its picker is up, and a full-size anchor showed up as a grey
-// 480×361 pt rectangle behind the AirDrop picker. Blip/LocalSend windows are placed by their
-// own apps (user: let the app decide); the anchor never becomes the key window.
+// 480×361 pt rectangle behind the AirDrop picker. Blip windows are placed by the Blip app
+// (user: let the app decide); the anchor never becomes the key window.
 
 import AppKit
 
@@ -18,7 +23,15 @@ enum ShareTarget: CaseIterable {
     case airDrop
     case mail
     case blip        // net.blip.macos.share (/Applications/Utilities/Blip.app)
-    case localSend   // org.localsend.localsendApp.ShareExtension (/Applications/LocalSend.app)
+    case localSend   // opened AS AN APP (org.localsend.localsendApp), no share extension
+
+    // LocalSend.app's bundle id — the app the menu item opens the file with (J02b round 2).
+    static let localSendBundleID = "org.localsend.localsendApp"
+
+    // LocalSend.app's URL, or nil when it is not installed (the menu item is left out then).
+    var localSendAppURL: URL? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: ShareTarget.localSendBundleID)
+    }
 
     // The name in log lines ("share AirDrop <path>", "share: Blip not available").
     var canonicalName: String {
@@ -30,35 +43,37 @@ enum ShareTarget: CaseIterable {
         }
     }
 
-    // Blip and LocalSend run as out-of-process share extensions and only show their sheet when
-    // the caller is active; AirDrop's picker and Mail's compose window anchor themselves to the
-    // source window on their own — so Cloppy activates itself only for the two extensions
-    // ("activate Cloppy only if a service needs it to show its UI", J03b).
+    // Blip runs as an out-of-process share extension and only shows its sheet when the
+    // caller is active; AirDrop's picker and Mail's compose window anchor themselves to the
+    // source window on their own — so Cloppy activates itself only for Blip
+    // ("activate Cloppy only if a service needs it to show its UI", J03b). LocalSend no
+    // longer needs it: it is opened as an app, and NSWorkspace open activates it directly.
     var needsCallerActive: Bool {
-        self == .blip || self == .localSend
+        self == .blip
     }
 
-    // The app a hand-off service's extension forwards the file to (J03d): Blip → the Blip
-    // app, LocalSend → the LocalSend app. That app — not Cloppy — owns the focus once the
-    // share runs, so Cloppy yields activation to it (macOS cooperative activation: it cannot
-    // come to the front while Cloppy, freshly activated so the extension's sheet appears,
-    // holds the focus) and never returns focus afterwards. nil for the system services,
-    // whose pickers/composers are their own UI and anchor to the share anchor as before.
+    // The app Blip's extension forwards the file to (J03d): the Blip app — not Cloppy — owns
+    // the focus once the share runs, so Cloppy yields activation to it (macOS cooperative
+    // activation: it cannot come to the front while Cloppy, freshly activated so the
+    // extension's sheet appears, holds the focus) and never returns focus afterwards. nil
+    // for the system services and LocalSend (whose yield goes through its own open path).
     var handOffBundleID: String? {
         switch self {
-        case .airDrop, .mail: return nil
+        case .airDrop, .mail, .localSend: return nil
         case .blip: return "net.blip.macos"
-        case .localSend: return "org.localsend.localsendApp"
         }
     }
 
-    // The steps share(with:) performs for this target, exactly as the `share-plan` debug
-    // command logs them (J03d, focus return dropped in J03e r2 — nothing returns focus any
-    // more): Cloppy activates itself only for the two extensions (their sheets need an
-    // active caller) and yields activation only to a hand-off service's app. The anchor is
-    // never made key (J03d r2: the apps place their own windows).
+    // The steps the card takes for this target, exactly as the `share-plan` debug command
+    // logs them. LocalSend (J02b round 2) is a plain open-with-app — no extension, no
+    // anchor; the others: Cloppy activates itself only for the Blip extension (its sheet
+    // needs an active caller) and yields activation only to a hand-off service's app. The
+    // anchor is never made key (J03d r2: the apps place their own windows).
     var sharePlan: String {
-        [
+        if self == .localSend {
+            return "open with \(ShareTarget.localSendBundleID)"
+        }
+        return [
             "activate \(needsCallerActive ? "yes" : "no")",
             "anchor key no",
             handOffBundleID.map { "yield to \($0)" } ?? "yield none",
@@ -72,30 +87,33 @@ enum ShareTarget: CaseIterable {
         self = match
     }
 
-    // Finds this target's service: the named system service for AirDrop/Mail, or — among the
-    // services the system offers for the file — the one whose extension identifier matches,
-    // falling back to its localized title if that identifier is ever unavailable.
+    // Finds this target's NSSharingService: the named system service for AirDrop/Mail, or —
+    // among the services the system offers for the file — the one whose extension identifier
+    // matches, falling back to its localized title if that identifier is ever unavailable.
+    // nil for LocalSend (J02b round 2: opened as an app, not shared through a service).
     func service(offered: [NSSharingService]) -> NSSharingService? {
         switch self {
         case .airDrop:
             return NSSharingService(named: .sendViaAirDrop)
         case .mail:
             return NSSharingService(named: .composeEmail)
-        case .blip, .localSend:
+        case .blip:
             return offered.first { sharingServiceIdentifier($0) == serviceIdentifier }
                 ?? offered.first { $0.title == canonicalName }
+        case .localSend:
+            return nil
         }
     }
 
-    // The service's ObjC "name" — the extension identifier for the two third-party services,
-    // the system's service names for AirDrop/Mail. Also the key init?(matching:) resolves a
-    // delegate's service object by (J03e).
-    var serviceIdentifier: String {
+    // The service's ObjC "name" — the extension identifier for Blip, the system's service
+    // names for AirDrop/Mail. Also the key init?(matching:) resolves a delegate's service
+    // object by (J03e). nil for LocalSend, which no longer belongs to the sharing machinery.
+    var serviceIdentifier: String? {
         switch self {
         case .airDrop: return "com.apple.share.AirDrop.send"
         case .mail: return "com.apple.share.Mail.compose"
         case .blip: return "net.blip.macos.share"
-        case .localSend: return "org.localsend.localsendApp.ShareExtension"
+        case .localSend: return nil
         }
     }
 
@@ -103,11 +121,13 @@ enum ShareTarget: CaseIterable {
     // by localized title (J03e). Only the FALLBACK in Card.finishShare, for a callback that
     // arrives without an active share remembered on the card — the normal path reads what
     // share(with:) remembered, because the delegate's service object is not always the
-    // instance the share was resolved for.
+    // instance the share was resolved for. LocalSend never matches: it shares nothing any
+    // more (J02b round 2).
     init?(matching service: NSSharingService) {
         let identifier = sharingServiceIdentifier(service)
-        let match = ShareTarget.allCases.first { $0.serviceIdentifier == identifier }
-            ?? ShareTarget.allCases.first { $0.canonicalName == service.title }
+        let sharingTargets = ShareTarget.allCases.filter { $0.serviceIdentifier != nil }
+        let match = sharingTargets.first { $0.serviceIdentifier == identifier }
+            ?? sharingTargets.first { $0.canonicalName == service.title }
         guard let match else { return nil }
         self = match
     }
@@ -119,6 +139,18 @@ enum ShareTarget: CaseIterable {
             Log.write("share: \(canonicalName) not available")
         }
     }
+}
+
+// One Share-menu entry (J02b round 2): an NSSharingService for AirDrop/Mail/Blip — shared
+// through the system machinery with the anchor and the delegate — or, for LocalSend, the
+// app URL to open the card's file with (its share extension never delivers files on this
+// Mac, PLAN.md §5.4). Title and icon come from the service, or from LocalSend.app itself.
+struct ShareMenuItem {
+    let target: ShareTarget
+    let service: NSSharingService?   // nil for LocalSend
+    let title: String                // the service's title, or "LocalSend"
+    let image: NSImage?              // the service's icon, or LocalSend.app's own icon
+    let appURL: URL?                 // LocalSend.app's URL; nil for the sharing services
 }
 
 // The invisible window share UIs anchor to (J03c; tiny since J03d round 2). Anchoring a

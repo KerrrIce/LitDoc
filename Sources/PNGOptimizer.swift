@@ -186,19 +186,50 @@ final class PNGOptimizer {
             let result = improved ? data : (fm.contents(atPath: sourcePath) ?? data)
 
             if case .folderCopy = mode {
-                // Folder mode (§5.2, J02b): the original in the watched folder is never
-                // modified — same bytes, same dates, same xattrs. Cloppy adds only its marker
-                // xattr, so the file is never processed twice. Tag FIRST: when the marker
-                // cannot be set (a read-only file) the run fails before anything is written
-                // to the optimized dir, and the watcher's failure memory prevents repeats.
-                // And the source must still be the file the work copy was made of — if it
-                // changed while the tools ran, discard the result and let the watcher retry.
+                // Folder mode (§5.2, J02b): the source must still be the file the work copy was
+                // made of — if someone rewrote it while the tools ran, discard the result and
+                // let the watcher retry (up to 3 rounds).
                 guard unchanged(sourcePath, since: sourceStamp) else { return retryChanged(sourcePath) }
+            }
+            // Write the copy FIRST (J02b round 2): when the write fails (disk full, no access
+            // to the optimized dir yet right after an install) the original keeps NO marker,
+            // so a changed file or an app restart retries it — the watcher's failure memory
+            // holds the retry loop off until then. Nothing is logged and nothing goes on the
+            // clipboard yet: those follow only once every step of the mode has succeeded.
+            let written = writeCopy(source: sourcePath, dir: dir(of: mode), data: result)
+            guard let target = written.target else {
+                return fail(sourcePath, written.error ?? "cannot write copy")
+            }
+            if case .folderCopy = mode {
+                // Only now, with the copy safely in the optimized dir, mark the original as
+                // handled: it is never modified, this only adds the marker xattr (§5.2). When
+                // the marker cannot be set (a read-only file), remove the copy again —
+                // nothing may be left in the optimized dir — and fail exactly as before.
                 if let reason = Xattr.set(PNGOptimizer.tag, path: sourcePath) {
+                    try? FileManager.default.removeItem(atPath: target)
                     return fail(sourcePath, "cannot set xattr \(PNGOptimizer.tag): \(reason)")
                 }
             }
-            return finishCopy(source: sourcePath, mode: mode, data: result, before: before, changed: improved)
+            // Both steps succeeded: the grep-able log (folder mode: "source <original>"
+            // before the result line naming the copy), the clipboard, the card event.
+            let folder: Bool
+            if case .folderCopy = mode { folder = true } else { folder = false }
+            if folder { Log.write("source \(sourcePath)") }
+            if improved {
+                Log.write("optimised \(target) \(before) -> \(result.count) bytes "
+                          + "(\(percent(before, result.count))) [\(folder ? "folder" : "copy")]")
+                if folder { putOnPasteboard(path: target, data: result) }
+                emit(ResultEvent(kind: .folder, path: target,
+                                 status: PNGOptimizer.statusLine(before: before, after: result.count),
+                                 source: folder ? sourcePath : nil,
+                                 original: folder ? sourcePath : nil))
+                return .optimised(before: before, after: result.count, output: target)
+            }
+            Log.write("already optimal \(target) [\(folder ? "folder" : "copy")]")
+            if folder { putOnPasteboard(path: target, data: result) }
+            emit(ResultEvent(kind: .folder, path: target, status: "Already optimal",
+                             source: folder ? sourcePath : nil, original: nil))
+            return .alreadyOptimal(output: target, size: result.count)
         } catch {
             return fail(sourcePath, "\(error)")
         }
@@ -206,56 +237,36 @@ final class PNGOptimizer {
 
     // MARK: - output modes (§5.2)
 
-    // Both modes end here: write <name>.png into the target dir (clash → "<name> 2.png", the
-    // folder created if missing) and tag the copy. Folder mode adds the two-line log (the
-    // "source <original>" line before the result line naming the copy), puts the copy on the
-    // pasteboard, and its card event remembers the original so "Restore original" can put it
-    // on the clipboard later — unless the result was already optimal, where nothing was
-    // changed anywhere and Restore stays greyed out.
-    private func finishCopy(source: String, mode: Mode, data: Data, before: Int, changed: Bool) -> Outcome {
-        let dir: String
-        var folder = false
+    private func dir(of mode: Mode) -> String {
         switch mode {
-        case .copy(let target): dir = target
-        case .folderCopy(let target): dir = target; folder = true
+        case .copy(let dir), .folderCopy(let dir): return dir
         }
+    }
+
+    // Writes <name>.png into dir (clash → "<name> 2.png", the folder created if missing) and
+    // tags the copy — nothing else (J02b round 2): the caller logs, puts the copy on the
+    // pasteboard and emits the card only once every step of its mode has succeeded. On
+    // failure target is nil and error carries the message for the error card/log line.
+    private func writeCopy(source: String, dir: String, data: Data) -> (target: String?, error: String?) {
         let fm = FileManager.default
         do {
             try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
         } catch {
-            return fail(source, "cannot create \(dir): \(error)")
+            return (nil, "cannot create \(dir): \(error)")
         }
         let base = ((source as NSString).deletingPathExtension as NSString).lastPathComponent
         guard let target = firstFreeName(dir: dir, base: base) else {
-            return fail(source, "cannot pick a free name in \(dir)")
+            return (nil, "cannot pick a free name in \(dir)")
         }
         do {
             try data.write(to: URL(fileURLWithPath: target), options: .atomic)
         } catch {
-            return fail(source, "cannot write \(target): \(error)")
+            return (nil, "cannot write \(target): \(error)")
         }
         if let reason = Xattr.set(PNGOptimizer.tag, path: target) {
-            return fail(source, "cannot set xattr \(PNGOptimizer.tag) on \(target): \(reason)")
+            return (nil, "cannot set xattr \(PNGOptimizer.tag) on \(target): \(reason)")
         }
-
-        if folder {
-            Log.write("source \(source)")
-        }
-        if changed {
-            Log.write("optimised \(target) \(before) -> \(data.count) bytes "
-                      + "(\(percent(before, data.count))) [\(folder ? "folder" : "copy")]")
-            if folder { putOnPasteboard(path: target, data: data) }
-            emit(ResultEvent(kind: .folder, path: target,
-                             status: PNGOptimizer.statusLine(before: before, after: data.count),
-                             source: folder ? source : nil,
-                             original: folder ? source : nil))
-            return .optimised(before: before, after: data.count, output: target)
-        }
-        Log.write("already optimal \(target) [\(folder ? "folder" : "copy")]")
-        if folder { putOnPasteboard(path: target, data: data) }
-        emit(ResultEvent(kind: .folder, path: target, status: "Already optimal",
-                         source: folder ? source : nil, original: nil))
-        return .alreadyOptimal(output: target, size: data.count)
+        return (target, nil)
     }
 
     // "<name>.png", "<name> 2.png", "<name> 3.png", … (§5.2 drop-zone naming).
