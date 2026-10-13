@@ -241,4 +241,6 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   instantly" → LocalSend item will open the file with LocalSend.app instead of the extension (queued after J02b).
 - Blip's "Loading items…" box = macOS's share-extension host sheet (not Blip's app, not Cloppy). Blip also declares
   a Service "Blip…" (NSSendTypes public.content/url) → asked the user to try Finder → Services → Blip… .
+- User: Finder → Services → Blip… also shows "Loading items…" → the box is Blip's own UI, not the share sheet.
+  Blip stays on its share extension; nothing to change.
 

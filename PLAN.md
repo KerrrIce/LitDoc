@@ -152,7 +152,8 @@ card instead of failing silently.
   **LocalSend** (2026-10-13): its share extension never delivers the file on this Mac (Cloppy yields and even
   activates the app; nothing happens), but `open -a LocalSend <file>` works instantly (the app declares it opens
   any file) → the menu item hands the file to LocalSend.app directly (NSWorkspace open with that app), no share
-  extension. Blip's and LocalSend's own windows: **that app places them (user: let the app decide, 2026-10-12)**; Cloppy must let that app come to the front (cooperative activation)
+  extension. Blip shows its own "Loading items…" box (also via its Service) — Blip's UI, left as is. Blip's and
+  LocalSend's own windows: **that app places them (user: let the app decide, 2026-10-12)**; Cloppy must let that app come to the front (cooperative activation)
   and must not pull focus back afterwards. The share anchor is a tiny point at the screen's centre: macOS dims the
   share's source window while a picker is up, and a full-size anchor showed up as a grey rectangle behind AirDrop.
 - **Card appears immediately** (user, 2026-10-12): as soon as a new screenshot is accepted (the first event for
