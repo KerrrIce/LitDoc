@@ -15,7 +15,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 | J03e close button + share-target fix + click opens | `job/03e-close-localsend` | 0159fe56 | 2026-10-13 | merged | pass, 2 rounds — user hand check pending |
 | J02b screenshots → copy in OptimizedPics (+ LocalSend Open With) | `job/02b-copy-mode` | a6cc0015 | 2026-10-13 | merged | pass, 2 rounds — user hand check pending |
 | J04 clipboard watcher | `job/04-clipboard` | 8823c9fd | 2026-10-13 | **deferred, stopped** | user: screenshots only for now |
-| J07 menu bar + install.sh + README | `job/07-menubar-install` | eb638cd5 | 2026-10-13 | running | user: install screenshots first |
+| J07 menu bar + install.sh + README | `job/07-menubar-install` | eb638cd5 | 2026-10-13 | merged | pass, 2 rounds (unsafe rm -rf prefix; README cut-over) |
 | J09 cleanup: OptimizedPics + Cloppy caches | `job/09-optimizedpics` (screenshot-cleanup repo) | 6174a8a8 | 2026-10-13 | merged + installed | pass, 2 rounds (README claim) |
 
 <!-- Entry template, add below for each job:
@@ -285,4 +285,11 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - 2026-10-13: **Clop is not running** (`ClopCLI settings get` → "Clop is not running"); its ScreenShots automation
   (`optimise -> copyToClipboard(format: imageData)`) is still attached, so the user's screenshots are currently not
   optimised by anyone, and Clop would optimise originals in place again when restarted → J08 must detach it.
+- J07 round 2: uninstall removes only Cloppy.app/plist/launchd.out + rmdir if empty; guard refuses /, $HOME, ~/Library,
+  ~/Documents, foreign labels (I4 under a fake HOME); README cut-over = detach ScreenShots only. Worker 60/60.
+  Supervisor: `./install.sh --print` shows the real plan (app ~/Library/Application Support/Cloppy/Cloppy.app, plist
+  ~/Library/LaunchAgents/com.lez.cloppy.plist, args = binary + --watch /Users/lez/Documents/ScreenShots, log
+  ~/Library/Logs/cloppy.log); `tests/J07.sh` 60/60 (M2 pause semantics, L1 lock exit 75, I2 launchd test label:
+  running, kill -9 → restarted, quit → stays quit, uninstall clean; I4; J02 75/75; J03 120/120; I3 nothing left).
+- Merged: `3473388` on 2026-10-13.
 
