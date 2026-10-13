@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var watcher: FolderWatcher?
     private var optimizer: PNGOptimizer?
     private var cards: ResultCards?
+    private var menuBar: MenuBar?
     private var debugCommands: DebugCommands?
     private var signalSources: [DispatchSourceSignal] = []  // kept alive, or their handlers never fire
 
@@ -38,11 +39,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.cards = cards
         optimizer.onResult = { [weak cards] event in cards?.show(event) }
         optimizer.onStage = { [weak cards] path, stage in cards?.setStage(path: path, stage: stage) }
+        let menuBar = MenuBar(config: config)   // J07: status icon + pause/open-log/quit
+        self.menuBar = menuBar
         if config.debugCommands {
-            debugCommands = DebugCommands(cards: cards)
+            debugCommands = DebugCommands(cards: cards, menuBar: menuBar)
         }
         if let watch = config.watch {
-            let watcher = FolderWatcher(folder: watch, config: config, optimizer: optimizer)
+            // The pause item gates the watcher: paused = accept nothing new (in-flight
+            // files finish); files added during a pause stay skipped after Resume too.
+            let watcher = FolderWatcher(folder: watch, config: config, optimizer: optimizer,
+                                        pause: menuBar.pause)
             watcher.onAccepted = { [weak cards] path in cards?.showRunning(path: path) }
             watcher.onRetry = { [weak cards] path in cards?.retryRunning(path: path) }
             watcher.start()

@@ -36,6 +36,8 @@ final class FolderWatcher {
     private let folder: String          // realpath'd (Config), like dmg-watch: FSEvents reports /private/…
     private let config: Config
     private let optimizer: PNGOptimizer
+    private let pause: PauseState        // J07: while paused nothing new is accepted; files
+                                        // added inside a pause window stay skipped after Resume
     private let eventQueue = DispatchQueue(label: "com.lez.cloppy.watcher")  // serial; owns everything below
     private var pending = Set<String>() // queued or being waited on or being optimised
     private var stream: FSEventStreamRef?
@@ -59,10 +61,11 @@ final class FolderWatcher {
     }
     private var failures: [String: FailureRecord] = [:]
 
-    init(folder: String, config: Config, optimizer: PNGOptimizer) {
+    init(folder: String, config: Config, optimizer: PNGOptimizer, pause: PauseState) {
         self.folder = folder
         self.config = config
         self.optimizer = optimizer
+        self.pause = pause
     }
 
     // J03d round 2 UI callbacks, delivered on the main thread: the card appears the moment a
@@ -116,6 +119,12 @@ final class FolderWatcher {
               !failedUnchanged(path),
               isCandidate(path, logIgnored: true)
         else { return false }
+        // J07: while paused, no new screenshot is touched. The pause window also keeps the
+        // rescans off it after Resume, so this event is simply dropped (one line, once).
+        if pause.isPaused {
+            Log.write("ignored \(path): paused")
+            return false
+        }
         acceptPending(path)
         return false
     }
@@ -290,23 +299,26 @@ final class FolderWatcher {
 
     // Untagged candidates added to the folder in the last 10 minutes ("date added" resource
     // value, falling back to the creation date) that are not already pending. Catches files
-    // whose FSEvents event never arrived.
+    // whose FSEvents event never arrived. Files whose "date added" falls inside a pause
+    // window are skipped, silently: they arrived while Cloppy was paused and stay untouched
+    // after Resume too (J07) — logging would echo them on every rescan for 10 minutes.
     private func rescan() {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder) else { return }
         for name in names.sorted() {
             guard name.lowercased().hasSuffix(".png"), !name.hasPrefix(".") else { continue }
             let path = (folder as NSString).appendingPathComponent(name)
             guard !pending.contains(path), !failedUnchanged(path) else { continue }
-            guard isCandidate(path, logIgnored: false), addedRecently(path) else { continue }
+            guard isCandidate(path, logIgnored: false), let added = addedOn(path),
+                  Date().timeIntervalSince(added) <= FolderWatcher.recentWindow,
+                  !pause.covers(added) else { continue }
             Log.write("found by rescan \(path)")
             acceptPending(path)
         }
     }
 
-    private func addedRecently(_ path: String) -> Bool {
+    private func addedOn(_ path: String) -> Date? {
         let keys: Set<URLResourceKey> = [.addedToDirectoryDateKey, .creationDateKey]
-        guard let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: keys) else { return false }
-        let added = values.addedToDirectoryDate ?? values.creationDate ?? .distantPast
-        return Date().timeIntervalSince(added) <= FolderWatcher.recentWindow
+        guard let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: keys) else { return nil }
+        return values.addedToDirectoryDate ?? values.creationDate
     }
 }
