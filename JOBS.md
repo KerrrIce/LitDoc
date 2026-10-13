@@ -329,3 +329,11 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Not in scope: A07, A08, A11, A12 (Low), A13 (rejected).
 - J08 note: the user allowed the Documents access; the live log shows `watching /Users/lez/Documents/ScreenShots`
   at 13:46:06Z. Still waiting for a test screenshot.
+- J10 round 1 (6 commits `3b18208`…`41d8c67`): worker J10 77/0, J02 75/0, J03 120/0, J07 61/0; failing-first output in
+  `/tmp/cloppy-J10-unfixed-final.txt` (e.g. N1 target 133,748→133,724; N4 21–23 distinct/24; N9 50,990,172-char error).
+  Supervisor: build zero warnings; own runs J10 77/0, J02 75/0, J03 120/0, J07 61/0 (`/tmp/cloppy-qc/J10/`); real agent
+  pid 62668 unchanged, only `com.lez.cloppy` loaded; A01 repro (`audit-verify/a01-j10.sh`) → `not a regular file
+  (symbolic link)`, target unchanged, nothing written. Diff review: the startup sweep of `.cloppy-*.tmp` ignores age
+  and runs before the single-instance lock (a 2nd instance or a concurrent one-shot can delete an in-flight temp);
+  `--print` in test layout omits the appended args → round 2. J07 I1/I3 were stale after J08 (asserted nothing
+  installed) → now assert the live install is left untouched (accepted).
