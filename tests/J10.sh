@@ -327,12 +327,19 @@ check N6-tag-original-source-unchanged $N6O_SRC_OK \
   "original byte-identical after the failed tag"
 stop_app_checked N6-stop
 
-# ---------------------------------------------------------------- N7 stale temp files removed at startup (A02)
+# ---------------------------------------------------------------- N7/N7b/N7c stale temps at startup (A02)
+# Only temps left over by an interrupted run (mtime > 10 min ago) are swept: a FRESH
+# .cloppy-*.tmp belongs to a run in progress (maybe another process) and must survive; and
+# the sweep runs only after the single-instance lock is taken, so an instance about to exit
+# 75 (another Cloppy owns the cache) removes nothing at all.
 
+OLD_TS=$(date -v-1H +%Y%m%d%H%M.%S)   # one hour ago, for `touch -t`
 N7=$S/n7
 rm -rf "$N7"; mkdir -p "$N7/watch" "$N7/opt" "$N7/cache"
 printf 'stale one' > "$N7/opt/.cloppy-x.tmp"
 printf 'stale two' > "$N7/opt/.cloppy-6C9E2E11-1111-4222-8333-444455556666.tmp"
+printf 'fresh run' > "$N7/opt/.cloppy-new.tmp"   # mtime now: an in-flight temp must survive
+touch -t "$OLD_TS" "$N7/opt/.cloppy-x.tmp" "$N7/opt/.cloppy-6C9E2E11-1111-4222-8333-444455556666.tmp"
 printf 'not cloppy' > "$N7/opt/.cloppy-keep.tmpx"   # wrong suffix: must survive
 printf 'keep me'    > "$N7/opt/keep.txt"
 cp "${FIXTURES[3]}" "$N7/opt/real.png"
@@ -341,15 +348,43 @@ start_app
 wait_started 15
 sleep 1.5   # the startup cleanup runs before the first watch log line settles
 N7_REMOVED=$(count_log "removed leftover temp")
-N7_STALE_LEFT=$(( $(ls -A "$N7/opt" | grep -c '^\.cloppy-.*\.tmp$') ))
+N7_OLD_GONE=0
+[[ ! -e "$N7/opt/.cloppy-x.tmp" && ! -e "$N7/opt/.cloppy-6C9E2E11-1111-4222-8333-444455556666.tmp" ]] && N7_OLD_GONE=1
 N7_OTHER_OK=0
 [[ $(cat "$N7/opt/.cloppy-keep.tmpx" 2>/dev/null) == "not cloppy" \
    && $(cat "$N7/opt/keep.txt" 2>/dev/null) == "keep me" \
    && -f "$N7/opt/real.png" ]] && N7_OTHER_OK=1
-check N7-stale-removed $(( N7_REMOVED == 2 && N7_STALE_LEFT == 0 )) \
-  "$N7_REMOVED 'removed leftover temp' lines, $N7_STALE_LEFT stale temps left (need 2 removed, 0 left)"
+check N7-stale-removed $(( N7_REMOVED == 2 && N7_OLD_GONE )) \
+  "$N7_REMOVED 'removed leftover temp' lines, the two OLD temps gone=$N7_OLD_GONE (need exactly the 2 old ones removed)"
+N7B_FRESH=0; [[ $(cat "$N7/opt/.cloppy-new.tmp" 2>/dev/null) == "fresh run" ]] && N7B_FRESH=1
+check N7b-fresh-survives $N7B_FRESH \
+  "the fresh .cloppy-new.tmp (mtime now — a run in progress) is untouched"
 check N7-others-untouched $N7_OTHER_OK ".cloppy-keep.tmpx, keep.txt and real.png all untouched"
 stop_app_checked N7-stop
+
+# N7c: a second instance on the SAME cache exits 75 and sweeps nothing (plant the temp
+# only after the first instance is running, so the exiting one is the only possible sweeper)
+N7C=$S/n7c
+rm -rf "$N7C"; mkdir -p "$N7C/watch" "$N7C/opt"
+WATCH=$(realpath "$N7C/watch"); OPT=$N7C/opt; TAG=n7c
+start_app
+wait_started 15
+printf 'old temp' > "$N7C/opt/.cloppy-old.tmp"
+touch -t "$OLD_TS" "$N7C/opt/.cloppy-old.tmp"
+"$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache-n7c" --log "$LOG" \
+  --optimized-dir "$OPT" --pasteboard "$PBNAME" --rescan-interval 5 \
+  > "$N7C/second-out.txt" 2> "$N7C/second-err.txt" &
+N7C_PID=$!
+APP_PIDS+=($N7C_PID)
+wait $N7C_PID
+N7C_RC=$?
+N7C_MSG=0; grep -q "another Cloppy is running on $S/cache-n7c" "$N7C/second-err.txt" && N7C_MSG=1
+check N7c-second-exits75 $(( N7C_RC == 75 && N7C_MSG )) \
+  "second instance on the same cache: exit $N7C_RC, stderr: $(head -1 "$N7C/second-err.txt" | cut -c1-80)"
+N7C_KEPT=0; [[ $(cat "$N7C/opt/.cloppy-old.tmp" 2>/dev/null) == "old temp" ]] && N7C_KEPT=1
+check N7c-sweeps-nothing $N7C_KEPT \
+  "the old .cloppy-old.tmp is still there — an instance about to exit 75 removes nothing"
+stop_app_checked N7c-stop
 
 # ---------------------------------------------------------------- N8 hung tool (A04)
 # Fake tools dir: its pngquant execs the real one unless the hang flag exists (then it
@@ -606,6 +641,25 @@ check N15-unlintable-refused $(( N15B_RC != 0 && N15B_RC != 64 && $(shim_is_empt
   "unlintable plist (invalid UTF-8 arg): exit $N15B_RC, $(head -1 <<< "$N15B_OUT" | cut -c1-90); the old job was never booted out (shim log empty)"
 check N15-unlintable-nothing-left $N15B_OK \
   "no final plist and no app left in $P15B ($(ls -A "$P15B" 2>/dev/null | tr '\n' ' '))"
+
+# N17: --print in a test layout shows exactly the plan an install would run (the appended
+# --cache-dir/--log/--optimized-dir), and refuses real paths in print mode too
+P17=$S/inst17; L17=com.lez.cloppy.J17
+mkdir -p "$S/watch17"
+N17_OUT=$(run_install "$P17/$L17.plist" --label "$L17" --prefix "$P17" --watch "$S/watch17" --print 2>&1)
+N17_RC=$?
+N17_ARGS=0
+grep -qF -- "--cache-dir" <<< "$N17_OUT" && grep -qF "$P17/cache" <<< "$N17_OUT" \
+  && grep -qF -- "--log" <<< "$N17_OUT" && grep -qF "$P17/cloppy.log" <<< "$N17_OUT" \
+  && grep -qF -- "--optimized-dir" <<< "$N17_OUT" && grep -qF "$P17/opt" <<< "$N17_OUT" \
+  && N17_ARGS=1
+check N17-print-shows-plan $(( N17_RC == 0 && N17_ARGS && $(shim_is_empty) == 1 )) \
+  "--print (rc=$N17_RC) lists the args install would run: $(grep -E '^    --' <<< "$N17_OUT" | tr '\n' ' ')"
+N17B_OUT=$(run_install "$S/inst17b/$L17.plist" --label "$L17" --prefix "$S/inst17b" --watch "$S/watch17" \
+           --print -- --cache-dir "$FAKEHOME/Library/Caches/Cloppy" 2>&1)
+N17B_RC=$?
+check N17-print-refuses $(( N17B_RC == 64 && $(shim_is_empty) == 1 )) \
+  "--print with a real --cache-dir: exit $N17B_RC ($(head -1 <<< "$N17B_OUT" | cut -c1-80)); no launchctl call either"
 
 # ---------------------------------------------------------------- N16 screen change with no cards
 
