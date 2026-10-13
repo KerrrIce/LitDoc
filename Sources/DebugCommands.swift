@@ -51,6 +51,9 @@
 //   menu pause|resume             the Pause item's action (MenuBar.swift, J07)
 //   menu open-log                 the Open-log item's action (log-only with --debug-dry-open)
 //   menu quit                     the Quit item's action: logs "stopped (quit)" and exit 0
+//   screen-change [drop]          post the display-parameter change notification the system
+//                                 sends; `drop` first forgets the stack's screen like a real
+//                                 disconnect would (J10: with no cards, nothing happens)
 // Removed in J03e round 2 with the interactions they drove: select, keys (⌘C/Space/Quick
 // Look), doubleclick and clicks (Preview), `action open/copy`.
 // There is deliberately no `action <i> share …`: tests must never actually share anything;
