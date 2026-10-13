@@ -10,8 +10,8 @@ Replace Clop's image/PDF work for the user's own needs, without Clop's 5-files-p
 1. **PNG, automatic** — same behaviour as the current Clop setup (`notes/clop-current-config.md`):
    - new PNGs in `~/Documents/ScreenShots` → an optimised **copy** in `~/Documents/OptimizedPics` (the original
      stays in ScreenShots, unchanged — user, 2026-10-13) → the copy is put on the clipboard → result card;
-   - PNGs copied to the clipboard (image data, or PNG files copied in Finder) → optimised → the clipboard
-     is **replaced** with the optimised image → result card. Finder originals are never modified.
+   - ~~PNGs copied to the clipboard~~ — **deferred (user, 2026-10-13: "for now only monitor screenshots")**; the
+     clipboard design is kept in §5.2 for later.
 2. **Drop zone** — while the user drags a PNG or PDF file anywhere on screen, a **"Drag to optimize"**
    area appears in the card corner:
    - a dropped **PNG** → optimised copy saved in **`~/Documents/OptimizedPics`** (original untouched) and
@@ -32,7 +32,7 @@ optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboa
 | PNG metadata | Strip EXIF/text, **keep `pHYs`** (144 dpi Retina marker) — never `pngquant --strip`. |
 | PNG resolution | **Never changed** (same as Clop: no DPI target for PNGs, pixels kept). |
 | Folder watch | `~/Documents/ScreenShots`; **(2026-10-13) the original stays untouched there, the optimised copy goes to `~/Documents/OptimizedPics`** and onto the clipboard (was: replace in place). |
-| Clipboard | Copied PNGs are optimised and the clipboard is **replaced** with the optimised version. **Latest only** — no accumulation (Clop's `copyConsecutiveClipboardImages` is not carried over). **(2026-10-13) The optimised image is also saved in OptimizedPics.** |
+| Clipboard | Copied PNGs are optimised and the clipboard is **replaced** with the optimised version. **Latest only** — no accumulation (Clop's `copyConsecutiveClipboardImages` is not carried over). **(2026-10-13) The optimised image is also saved in OptimizedPics.** **Deferred 2026-10-13: Cloppy watches screenshots only for now.** |
 | Result card | Floating card, **bottom-right**, auto-hides after **8 s**, stays while hovered. |
 | Card actions | (2026-10-13) **Clop-like** card: picture as background, buttons float on it on hover — red ⓧ close (top-left), Restore original, Show in Finder, Share (AirDrop, Mail, Blip, LocalSend); **click = open** in the default app; drag = file drag-out. Removed: ⌘C, Space/Quick Look, double-click, selection, Open button, drag-right-to-close. "Already optimal" keeps a greyed-out Restore; error cards keep the technical message. |
 | Full-screen screenshots | (2026-10-12) ⌘⇧3 saves one file per display (macOS behaviour; no setting limits it to the pointer's display). **Left as is**: Cloppy optimises every file macOS saves; for one display use ⌘⇧5 → Capture Entire Screen → click the display, or ⌘⇧4. |
@@ -48,7 +48,11 @@ optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboa
 
 ## 3. Open questions
 
-None — all settled on 2026-10-11. New questions that come up while building go here.
+All settled on 2026-10-11. New questions that come up while building go here.
+
+- (2026-10-13) Clipboard watching is deferred. At the cut-over (§7): should **Clop's own clipboard optimiser
+  stay on** (it keeps optimising copied images, within its 5-files-per-session limit) or be switched off too?
+  Ask before J08.
 
 ## 4. Architecture
 
@@ -95,7 +99,8 @@ card instead of failing silently.
   created if missing; the copy is tagged too) and that copy goes on the clipboard. Not smaller → the copy is
   written unchanged ("Already optimal"), so OptimizedPics always holds every screenshot. No backups are needed:
   the original itself is the backup. (Superseded: in-place overwrite with a backup in the cache.)
-- **Clipboard** (updated 2026-10-13: the user wants optimised clipboard images **also saved in OptimizedPics**) —
+- **Clipboard** — **deferred (2026-10-13, user: "for now only monitor screenshots"); design kept for later**
+  (updated 2026-10-13: the user wants optimised clipboard images **also saved in OptimizedPics**) —
   latest only: each new copy replaces the previous one. The optimised version is written to
   `~/Documents/OptimizedPics` (image data, e.g. ⌘⌃⇧4 to clipboard or "Copy Image": `Clipboard <yyyy-MM-dd> at
   <HH.mm.ss>.png`; a PNG copied in Finder: its own name; clash → `<name> 2.png`) and that file replaces the clipboard
@@ -210,7 +215,7 @@ must not both handle the ScreenShots folder or the clipboard, or both pop up a d
    C=/Applications/Clop.app/Contents/SharedSupport/ClopCLI
    $C pipeline detach --source ~/Documents/ScreenShots --type image --all
    $C pipeline detach --source clipboard --type image --all
-   $C settings set enableClipboardOptimiser false
+   $C settings set enableClipboardOptimiser false   # only if the user says so (§3: clipboard is deferred)
    $C settings set enableDragAndDrop false
    ```
    Verify with `$C pipeline list`, `defaults read com.lowtechguys.Clop imageDirs` (empty) and `videoDirs`
@@ -279,7 +284,7 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J01 | 1 | Project skeleton: `Sources/`, `build.sh` (swiftc → unsigned/ad-hoc signed `.app` in `build/`), `Log` | builds clean; app launches and logs | — |
 | J02 | 1 | `PNGOptimizer` (§5.1, three output modes) + `FolderWatcher` (§4) on a scratch folder given as argument; headless | PNG quality + PNG folder tests that don't need UI (sizes, `pHYs`, pixel size, creation date, xattrs, no re-processing, burst of 5, ignored files, safety rescan) | — |
 | J03 | 2 | `ResultCards` (§5.4) incl. a debug flag `--show-in-screenshots` so QC can capture them | card position/stacking/hover/8 s/drag-out; Restore for folder PNGs | **show user** |
-| J04 | 3 | `ClipboardWatcher` (§5.2) | PNG clipboard tests | warn user: clipboard prompt |
+| J04 | 3 | `ClipboardWatcher` (§5.2) | PNG clipboard tests | **deferred 2026-10-13** (user: screenshots only for now; started and stopped before any code) |
 | J05 | 4 | `DragMonitor` + `DropZone` (§5.5) + OptimizedPics output | drop zone tests | — |
 | J06 | 4 | `PDFCompressor` (Clop adaptive DPI + recipe) + `RenderCheck` (§5.3) | PDF tests incl. the known-bad warning | **show user** |
 | J07 | 5 | `MenuBar` + `install.sh` (`--uninstall`) + LaunchAgent plist + README | install/uninstall into a **test** label and scratch folder first | — |
