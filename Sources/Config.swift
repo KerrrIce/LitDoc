@@ -18,6 +18,7 @@ struct Config {
     let debugNoFSEvents: Bool     // tests: no FSEvents stream, rescans only (simulates a missed event)
     let debugCommands: Bool       // tests/QC: accept com.lez.cloppy.debug commands (job J03)
     let debugSlowTools: Double    // tests: sleep this long before each tool run (running-card checks)
+    let debugDryOpen: Bool        // tests: a card click logs the open without opening anything (J03e r2)
     let optimiseCopy: String?     // one-shot: optimise a copy of this file into --optimized-dir, then exit
 
     private static let usage = [
@@ -43,8 +44,10 @@ struct Config {
         "  --debug-no-fsevents         don't start the FSEvents stream; rely on rescans (tests)",
         "  --debug-commands            accept com.lez.cloppy.debug distributed notifications that", 
         "                              drive the result cards (tests/QC; dump/snapshot/action/",
-        "                              hover/drag/select/click/doubleclick-dry/keys/swipe/",
-        "                              share-menu)",
+        "                              hover/drag/click/click-real/close-click/share-menu/",
+        "                              share-finish)",
+        "  --debug-dry-open             a card click logs the default-app open without opening",
+        "                              anything (tests)",
         "  --debug-slow-tools <secs>   sleep <secs> before each pngquant/oxipng run, so the",
         "                              running card's progress ring can be observed (tests)",
         "  --print-config              print the resolved settings and exit",
@@ -65,6 +68,7 @@ struct Config {
         var showInScreenshots = false
         var debugNoFSEvents = false
         var debugCommands = false
+        var debugDryOpen = false
         var debugSlowTools: Double?
         var printConfig = false
 
@@ -107,6 +111,9 @@ struct Config {
             case "--debug-commands":
                 debugCommands = true
                 i += 1
+            case "--debug-dry-open":
+                debugDryOpen = true
+                i += 1
             case "--print-config":
                 printConfig = true
                 i += 1
@@ -131,6 +138,7 @@ struct Config {
             debugNoFSEvents: debugNoFSEvents,
             debugCommands: debugCommands,
             debugSlowTools: debugSlowTools ?? 0,
+            debugDryOpen: debugDryOpen,
             optimiseCopy: optimiseCopy
         )
         if printConfig {  // resolved settings only: nothing is created, nothing is logged
@@ -145,6 +153,7 @@ struct Config {
             print("debugNoFSEvents: \(debugNoFSEvents)")
             print("debugCommands: \(debugCommands)")
             print("debugSlowTools: \(debugSlowTools ?? 0)")
+            print("debugDryOpen: \(debugDryOpen)")
             print("optimiseCopy: \(optimiseCopy ?? "none")")
             exit(0)
         }
