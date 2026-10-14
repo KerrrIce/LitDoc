@@ -384,9 +384,13 @@ final class WatchManager {
     private var states: [String: String] = [:]            // STORE spelling → state (dump/window)
     private var initialFolders: Set<String> = []          // canonical, present at launch:
                                                           // 10-min rescan lookback applies
-    private var addedAt: [String: Date] = [:]             // canonical → runtime add time:
-                                                          // their rescans ignore files that
-                                                          // were already in the folder
+    private var knownFolders: Set<String> = []            // canonical, in the monitored list
+                                                          // at the LAST evaluate — entries/
+                                                          // exits are detected against it
+    private var addedAt: [String: Date] = [:]             // canonical → the time it LAST
+                                                          // entered the list at runtime; their
+                                                          // rescans ignore files that were
+                                                          // already in the folder then
     private var timer: DispatchSourceTimer?
 
     /// Main thread; the Settings window refreshes its rows.
@@ -403,6 +407,7 @@ final class WatchManager {
 
     func start() {
         initialFolders = Set(settings.monitored.map { Config.resolving($0) })
+        knownFolders = initialFolders
         evaluate()
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + config.rescanInterval, repeating: config.rescanInterval)
@@ -423,13 +428,22 @@ final class WatchManager {
         let canonical = monitored.map { Config.resolving($0) }
         let live = Set(canonical)
 
-        // Watchers for folders that are no longer monitored stop (in-flight files finish
-        // normally — the optimiser runs on its own queue). The doomed keys are collected
-        // first: a Swift dictionary must not be mutated while it is being iterated.
-        let stale = watchers.keys.filter { !live.contains($0) }
-        for folder in stale {
+        // Membership transitions against the LAST evaluate (the dictionaries are not
+        // mutated while iterated — keys are collected first):
+        // - a folder that LEFT the monitored list loses its watcher (in-flight files
+        //   finish normally — the optimiser runs on its own queue) AND its add time;
+        // - a folder that (RE-)ENTERED the list at runtime records a FRESH add time —
+        //   a re-add must not inherit the first add time, or the rescan would pick up
+        //   PNGs that arrived while the folder was not monitored (§5.6, S13).
+        let gone = knownFolders.subtracting(live)
+        for folder in gone {
             watchers.removeValue(forKey: folder)?.stop()
+            addedAt.removeValue(forKey: folder)
         }
+        for folder in live where !knownFolders.contains(folder) && !initialFolders.contains(folder) {
+            addedAt[folder] = Date()
+        }
+        knownFolders = live
 
         var newStates: [String: String] = [:]
         for (path, canon) in zip(monitored, canonical) {
@@ -446,13 +460,11 @@ final class WatchManager {
                 && isDirectory.boolValue
             if exists {
                 if watchers[canon] == nil {
-                    // A folder added at runtime only handles PNGs arriving AFTER the add:
-                    // FSEvents starts since-now and the rescan ignores older "date added".
-                    // Folders present at launch keep the 10-minute lookback (J02's safety
-                    // rescan for events missed before the app started).
-                    if !initialFolders.contains(canon), addedAt[canon] == nil {
-                        addedAt[canon] = Date()
-                    }
+                    // A folder added at runtime only handles PNGs arriving AFTER the add
+                    // (addedAt was recorded when it entered the list, above): FSEvents
+                    // starts since-now and the rescan ignores older "date added". Folders
+                    // present at launch keep the 10-minute lookback (J02's safety rescan
+                    // for events missed before the app started).
                     let watcher = FolderWatcher(folder: canon, config: config, optimizer: optimizer,
                                                 pause: pause, settings: settings,
                                                 since: addedAt[canon])

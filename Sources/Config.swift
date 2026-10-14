@@ -47,6 +47,7 @@ struct Config {
         "  --optimized-dir <folder>    where the optimised copies are written (command-line",
         "                              mode; the installed app uses the Settings window);",
         "                              must NOT be the --watch folder",
+        "                              (default: ~/Documents/CloppyBk)",
         "  --pdf-dir <folder>          PDF output folder (command-line mode only; defaults to",
         "                              --optimized-dir; stored and shown until job J06 uses it)",
         "  --settings-file <path>      the settings store (default:",
@@ -211,7 +212,9 @@ struct Config {
 
         let config = Config(
             watch: watch,
-            optimizedDir: optimizedDir ?? expand("~/Documents/OptimizedPics"),
+            optimizedDir: optimizedDir ?? expand("~/Documents/CloppyBk"),   // PLAN §1/§6:
+                                                                           // the user renamed
+                                                                           // OptimizedPics
             cacheDir: cacheDir ?? expand("~/Library/Caches/Cloppy"),
             logFile: logFile ?? expand("~/Library/Logs/cloppy.log"),
             showInScreenshots: showInScreenshots,

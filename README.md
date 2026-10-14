@@ -68,7 +68,7 @@ everything (the window then shows the folders read-only, "set by the command lin
 | LaunchAgent `com.lez.cloppy` | Runs the app at login; `KeepAlive {SuccessfulExit: false}` restarts crashes but not Quit. |
 | `tests/J02.sh`, `tests/J03.sh`, `tests/J05.sh`, `tests/J07.sh`, `tests/J10.sh`, `tests/J11.sh` | The PNG/folder tests, the card tests, the drop-zone tests, the menu-bar/install tests, the audit-fix tests and the settings tests (all against scratch folders under `/tmp`). |
 
-`~/Customization/screenshot-cleanup` trashes ScreenShots and OptimizedPics files older than
+`~/Customization/screenshot-cleanup` trashes ScreenShots and CloppyBk files older than
 30 days at every login and empties Cloppy's caches.
 
 ## Install / update / uninstall
@@ -87,8 +87,8 @@ are set in Cloppy's Settings window now. Re-run `./install.sh` after any change 
 `Sources/`. Uninstall keeps the log, `~/Documents/CloppyBk` and the settings file
 (`settings.json`); it removes `~/Library/Caches/Cloppy`.
 
-**First run:** macOS asks for access to the **Documents** folder (the watched folder and
-OptimizedPics live there). Allow it — without it the app cannot read ScreenShots.
+**First run:** macOS asks for access to the **Documents** folder (the monitored folders
+and CloppyBk live there). Allow it — without it the app cannot read ScreenShots.
 
 ### Test installs (what the tests use)
 
@@ -114,7 +114,7 @@ new plist is written and `plutil -lint`ed **before** the old job is booted out.
 ```
 2026-10-13T08:01:02Z started Cloppy 0.1.0 pid=1234 watch=/Users/lez/Documents/ScreenShots …
 2026-10-13T08:01:14Z source /Users/lez/Documents/ScreenShots/Screenshot ….png
-2026-10-13T08:01:15Z optimised /Users/lez/Documents/OptimizedPics/Screenshot ….png 486642 -> 133724 bytes (-73%) [folder]
+2026-10-13T08:01:15Z optimised /Users/lez/Documents/CloppyBk/Screenshot ….png 486642 -> 133724 bytes (-73%) [folder]
 2026-10-13T08:03:00Z paused
 2026-10-13T08:04:00Z resumed
 2026-10-13T08:05:00Z stopped (quit)

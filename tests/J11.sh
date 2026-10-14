@@ -41,6 +41,9 @@
 #       exit 64; --uninstall keeps a planted settings.json
 #   S12 Pause covers every monitored folder: paused → PNGs arriving in both folders
 #       untouched, also after Resume
+#   S13 remove → re-add gets a FRESH add time: a PNG that arrived while the folder was
+#       not monitored stays untouched after the re-add (§5.6 "only PNGs that arrive after
+#       it was added" — the rescan must not use the folder's FIRST add time)
 # Re-runnable: wipes the scratch folder at the start.
 
 set -u
@@ -135,18 +138,21 @@ stop_app_checked() {  # stop_app_checked <id> — SIGTERM: exit 0 + a new "stopp
   check "$id-sigterm-stopped-line" $(( after > before )) "stopped line logged (before=$before after=$after)"
 }
 
-wait_started() {  # the NEXT "started Cloppy" line (the before-count comes from start_app)
+wait_started() {  # the NEXT "started Cloppy" line AND its debug observer: every instance
+  # here runs --debug-commands, and a pid exists before its observer is registered — a
+  # command posted in between is silently lost (AGENTS.md lesson, J11 round 2).
   local before=$STARTED_AT_COUNT after
   local timeout=${1:-15}
   local waited=0
   while (( waited < timeout )); do
     after=$(grep -c 'started Cloppy' "$LOG")
-    (( after > before )) && return 0
+    (( after > before )) && break
     sleep 0.25
     waited=$(( waited + 0.25 ))
   done
   after=$(grep -c 'started Cloppy' "$LOG")
-  (( after > before ))
+  (( after > before )) || return 1
+  wait_for "debug commands enabled" 5
 }
 
 # Any exit path stops every instance THIS test started (J05's rule: an orphaned instance
@@ -484,7 +490,8 @@ S8_NEW=$S/s8/never.json
 mkdir -p $S/s8
 "$APP_BIN" --watch "$(realpath $W2/dir2)" --optimized-dir $W2/out \
   --cache-dir $S/cache2 --log "$LOG" --pasteboard "$PBNAME" --debug-commands \
-  --debug-dry-open --debug-no-activate --settings-file "$S8_NEW" --rescan-interval 5 \
+  --debug-dry-open --debug-no-drag-monitor --debug-no-activate --settings-file "$S8_NEW" \
+  --rescan-interval 5 \
   >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
 S8A_PID=$!
 APP_PIDS+=($S8A_PID)
@@ -714,6 +721,50 @@ check S12-new-file-processed $(( $(stat -f %z $W12/out/after-resume.png 2>/dev/n
   "a file arriving after the Resume IS processed (133724 bytes)"
 stop_app_checked S12-stop
 
+# ================================================================ S13 remove → re-add (fresh add time)
+
+W13=$S/s13; mkdir -p $W13/dir $W13/again $W13/out
+SETTINGS=$W13/settings.json
+SETTINGS_JSON=$(cat <<JSON
+{
+  "pdfOutputFolder" : "$W13/out",
+  "monitoredFolders" : [
+    "$W13/dir"
+  ],
+  "pngOutputFolder" : "$W13/out",
+  "version" : 1
+}
+JSON
+)
+print -r -- "$SETTINGS_JSON" > $SETTINGS
+RESCAN=2
+start_app
+wait_started 15 || check S13-start 0 "app did not start"
+wait_for "Z watching $(realpath $W13/dir)" 5
+DIR13=$(realpath $W13/again)
+settings_cmd "add-folder $W13/again"
+wait_for "Z watching $DIR13" 5
+settings_cmd "remove-folder $W13/again"
+wait_for "no longer watching $DIR13" 5
+# a PNG arrives while the folder is NOT monitored …
+cp "$REF" $W13/again/stale.png; chmod u+w $W13/again/stale.png
+sleep 2
+# … and the folder is added again: the re-add must record a FRESH add time, so the
+# rescan (2 s interval) must keep skipping stale.png over the next rescans.
+settings_cmd "add-folder $W13/again"
+wait_for_count "Z watching $DIR13" 2 8
+sleep 6   # ≥ 2 rescans at 2 s after the re-add
+S13_LINES=$(( $(count_log "source $DIR13/stale.png") + $(count_log "error $DIR13/stale.png") ))
+S13_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised $W13/again/stale.png 2>/dev/null) != true ]] && S13_TAG=1
+S13_NOCOPY=0; [[ ! -e $W13/out/stale.png ]] && S13_NOCOPY=1
+check S13-stale-untouched $(( S13_LINES == 0 && S13_TAG && S13_NOCOPY )) \
+  "PNG from the un-monitored gap untouched after the re-add ($S13_LINES result lines, marker kept off=$S13_TAG, no copy=$S13_NOCOPY)"
+cp "$REF2" $W13/again/fresh13.png; chmod u+w $W13/again/fresh13.png
+wait_for "optimised $W13/out/fresh13.png " 20
+check S13-arriving-optimised $(( $(stat -f %z $W13/out/fresh13.png 2>/dev/null || echo 0) == 229464 )) \
+  "a PNG arriving after the re-add IS optimised ($(stat -f %z $W13/out/fresh13.png 2>/dev/null) bytes)"
+stop_app_checked S13-stop
+
 # ================================================================ hygiene
 
 REAL_AGENT_AFTER=$(agent_pid_of "$REAL_LABEL")
@@ -745,6 +796,8 @@ TMP_LEFT2=$(ls -A "$S/first-start" "$S/s2" "$S/s6" "$S/s9" "$S/s10" 2>/dev/null 
 check Z-no-temp-left $(( TMP_LEFT == 0 && TMP_LEFT2 == 0 )) "no .settings.json.tmp-* left behind anywhere"
 BADLINES=$(grep -cvE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z ' "$LOG")
 check Z-log-format $(( BADLINES == 0 )) "$BADLINES malformed log line(s) (every line: ISO-8601 UTC prefix)"
+check Z-no-drag-monitor $(( $(count_log "drag monitor started (pasteboard=drag)") == 0 )) \
+  "$(count_log 'drag monitor started (pasteboard=drag)') real drag-monitor line(s) (every instance runs --debug-no-drag-monitor)"
 
 # ---------------------------------------------------------------- summary
 

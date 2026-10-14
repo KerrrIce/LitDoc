@@ -168,18 +168,21 @@ stop_app_checked() {  # stop_app_checked <id> — SIGTERM: exit 0 + a new "stopp
   check "$id-sigterm-stopped-line" $(( after > before )) "stopped line logged (before=$before after=$after)"
 }
 
-wait_started() {  # the NEXT "started Cloppy" line (the before-count comes from start_app)
+wait_started() {  # the NEXT "started Cloppy" line AND its debug observer: every instance
+  # here runs --debug-commands, and a pid exists before its observer is registered — a
+  # command posted in between is silently lost (AGENTS.md lesson, J11 round 2).
   local before=$STARTED_AT_COUNT after
   local timeout=${1:-15}
   local waited=0
   while (( waited < timeout )); do
     after=$(grep -c 'started Cloppy' "$LOG")
-    (( after > before )) && return 0
+    (( after > before )) && break
     sleep 0.25
     waited=$(( waited + 0.25 ))
   done
   after=$(grep -c 'started Cloppy' "$LOG")
-  (( after > before ))
+  (( after > before )) || return 1
+  wait_for "debug commands enabled" 5
 }
 
 # ---------------------------------------------------------------- debug-channel helpers
@@ -818,6 +821,9 @@ STDERR_LEFT=$(grep -v '^sandbox_extension_consume failed: 1 (Operation not permi
                "$S/app-stderr.log" | wc -c | tr -d ' ')
 check Z-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \
   "app wrote $STDOUT_LEFT bytes to stdout, $STDERR_LEFT to stderr besides the pasteboard-server noise (should be none)"
+
+check Z-no-drag-monitor $(( $(grep -cF 'drag monitor started (pasteboard=drag)' "$LOG") == 0 )) \
+  "$(grep -cF 'drag monitor started (pasteboard=drag)' "$LOG") real drag-monitor line(s) — every instance runs --debug-no-drag-monitor"
 
 cd "$FIX"
 if shasum -a 256 -c ../png-sha256.txt > "$S/z-fixtures.out" 2>&1; then

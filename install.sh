@@ -23,12 +23,14 @@
 #                     ~/Documents/ScreenShots; any --cache-dir/--log/--optimized-dir NOT
 #                     given is appended under <dir>, and one that resolves to the real
 #                     ~/Library/Caches/Cloppy, ~/Library/Logs/cloppy.log or
-#                     ~/Documents/OptimizedPics is refused — a test never shares anything
+#                     ~/Documents/CloppyBk is refused — a test never shares anything
 #                     with the live install. --print shows (and checks) exactly the same
 #                     plan, appended arguments included.
 #   --watch <dir>     watched folder — TEST LAYOUTS ONLY (with --label/--prefix; must
 #                     exist); without them it is refused: folders are set in Cloppy's
-#                     Settings window now (settings.json, job J11)
+#                     Settings window now (settings.json, job J11). Any --cache-dir/
+#                     --log/--optimized-dir not given lands under the prefix; one pointing
+#                     at the real cache, log, CloppyBk or ScreenShots is refused
 #   -- <args…>        extra app arguments appended after the fixed ones (a test layout's
 #                     --debug-commands follows --watch <dir>)
 #
@@ -178,7 +180,7 @@ GUI="gui/$(id -u)"
 REAL_WATCH="$HOME/Documents/ScreenShots"
 REAL_CACHE="$HOME/Library/Caches/Cloppy"
 REAL_LOG="$HOME/Library/Logs/cloppy.log"
-REAL_OPT="$HOME/Documents/OptimizedPics"
+REAL_OPT="$HOME/Documents/CloppyBk"   # the user renamed OptimizedPics (PLAN §1/§6)
 
 # The value given to <flag> in EXTRA_ARGS ("--flag value"), empty when absent.
 extra_arg_value() {
@@ -216,11 +218,11 @@ if (( TEST_LAYOUT )) && [[ $MODE == install || $MODE == print ]]; then
     exit 64
   fi
   if [[ -n $ARG_OPT && $(resolved_path "$ARG_OPT") == $(resolved_path "$REAL_OPT") ]]; then
-    echo "install.sh: refusing: test --optimized-dir must not be $REAL_OPT" >&2
+    echo "install.sh: refusing: test --optimized-dir must not be the real output folder $REAL_OPT" >&2
     exit 64
   fi
   # Anything not given moves under the prefix, so a test agent never writes into the real
-  # cache/log/OptimizedPics either (append-only: given values are kept as they are).
+  # cache/log/CloppyBk either (append-only: given values are kept as they are).
   [[ -z $ARG_CACHE ]] && EXTRA_ARGS+=(--cache-dir "$PREFIX/cache")
   [[ -z $ARG_LOG ]] && EXTRA_ARGS+=(--log "$PREFIX/cloppy.log")
   [[ -z $ARG_OPT ]] && EXTRA_ARGS+=(--optimized-dir "$PREFIX/opt")

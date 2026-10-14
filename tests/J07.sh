@@ -65,23 +65,26 @@ wait_new_re() {  # wait_new_re <ERE> <timeout> — waits for a NEW line matching
 
 count_log() { grep -cF -- "$1" "$LOG" }   # 0 when absent (grep prints 0, exit 1 — fine)
 
-wait_started() {  # the NEXT "started Cloppy" line, not an earlier run's
+wait_started() {  # the NEXT "started Cloppy" line AND its debug observer: every instance
+  # here runs --debug-commands, and a pid exists before its observer is registered — a
+  # command posted in between is silently lost (AGENTS.md lesson, J11 round 2).
   local timeout=${1:-15} before after waited=0
   before=$(grep -c 'started Cloppy' "$LOG")
   while (( waited < timeout )); do
     after=$(grep -c 'started Cloppy' "$LOG")
-    (( after > before )) && return 0
+    (( after > before )) && break
     sleep 0.25
     waited=$(( waited + 0.25 ))
   done
   after=$(grep -c 'started Cloppy' "$LOG")
-  (( after > before ))
+  (( after > before )) || return 1
+  wait_for "debug commands enabled" 5
 }
 
 start_app() {  # start_app [extra args…] — manual instance, all paths under $S
   "$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache" --log "$LOG" \
     --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 \
-    --debug-commands --debug-dry-open "$@" \
+    --debug-commands --debug-dry-open --debug-no-drag-monitor "$@" \
     >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
   APP_PID=$!
   APP_PIDS+=($APP_PID)
@@ -306,7 +309,7 @@ wait_started 15 || { check L1-start 0 "first instance did not start"; print "J07
 STARTED_BEFORE=$(grep -c 'started Cloppy' "$LOG")
 "$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache" --log "$LOG" \
   --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 \
-  > "$S/second-stdout.log" 2> "$S/second-stderr.log" &
+  --debug-no-drag-monitor > "$S/second-stdout.log" 2> "$S/second-stderr.log" &
 SECOND_PID=$!
 APP_PIDS+=($SECOND_PID)
 wait $SECOND_PID 2>/dev/null
@@ -321,7 +324,7 @@ check L1-second-never-started $(( $(grep -c 'started Cloppy' "$LOG") == STARTED_
 
 "$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache2" --log "$LOG" \
   --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 \
-  >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
+  --debug-commands --debug-no-drag-monitor >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
 THIRD_PID=$!
 APP_PIDS+=($THIRD_PID)
 if wait_started 15; then
@@ -364,7 +367,7 @@ fi
 rm -f "$WATCH"/fresh-b.png "$WATCH"/i2-shot.png   # a clean watch folder for the launchd runs
 I2_INSTALL=$(cd "$ROOT" && ./install.sh --label "$LABEL" --prefix "$PREFIX_DIR" --watch "$WATCH" -- \
   --optimized-dir "$S/opt" --cache-dir "$S/cache" --log "$LOG" --pasteboard "$PBNAME" \
-  --debug-commands --debug-dry-open --rescan-interval 5 2>&1)
+  --debug-commands --debug-dry-open --debug-no-drag-monitor --rescan-interval 5 2>&1)
 I2_RC=$?
 check I2-installed $(( I2_RC == 0 && $(grep -c 'Installed and started' <<< "$I2_INSTALL") == 1 )) \
   "install.sh (rc=$I2_RC): $(grep -E '^(  label|  app|  plist|  watch)' <<< "$I2_INSTALL" | tr '\n' ' ')"
@@ -397,6 +400,25 @@ done
 I2_RESTART=0; [[ -n $I2_NEWPID && $I2_NEWPID != $I2_PID ]] && I2_RESTART=1
 check I2-restart-after-kill $I2_RESTART \
   "kill -9 $I2_PID -> launchd restarted it (new pid ${I2_NEWPID:-none} within 15 s)"
+
+# The RESTARTED instance must register its debug observer before `menu quit` is posted —
+# a pid exists long before the observer, and a command posted in between is silently lost
+# (the I2-quit-stays-quit flake, J11 round 2 / AGENTS.md lesson). The wait is anchored to
+# the restarted instance's OWN "started Cloppy" line (a count would race: the observer
+# line can land before the new pid is even observed).
+I2_START_LINE=$(grep -n 'Z started Cloppy' "$LOG" | tail -1 | cut -d: -f1)
+I2_OBS=0
+I2_DEBUG_WAITED=0
+while (( I2_DEBUG_WAITED < 20 )); do
+  if sed -n "$(( I2_START_LINE + 1 )),\$p" "$LOG" | grep -q 'Z debug commands enabled'; then
+    I2_OBS=1
+    break
+  fi
+  sleep 0.5
+  I2_DEBUG_WAITED=$(( I2_DEBUG_WAITED + 0.5 ))
+done
+check I2-restart-observer $I2_OBS \
+  "the restarted instance registered its debug observer (${I2_DEBUG_WAITED}s after its started line)"
 
 menu quit   # exit 0 — Quit stays quit (KeepAlive SuccessfulExit=false)
 wait_new_re 'Z stopped \(quit\)' 10
@@ -448,7 +470,8 @@ check I4c-refuses-foreign-label $(( I4C_RC == 64 )) "--label org.other -> exit $
 
 # (b) a test install PLUS an unrelated file: uninstall removes only Cloppy's own bits
 I4B_INSTALL=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --label "$LABEL" --prefix "$S/inst2" --watch "$WATCH" -- \
-  --optimized-dir "$S/opt" --cache-dir "$S/cache" --log "$LOG" --pasteboard "$PBNAME" --rescan-interval 5 2>&1)
+  --optimized-dir "$S/opt" --cache-dir "$S/cache" --log "$LOG" --pasteboard "$PBNAME" \
+  --debug-no-drag-monitor --rescan-interval 5 2>&1)
 I4B_INSTOK=$(( $? == 0 && $(grep -c 'Installed and started' <<< "$I4B_INSTALL") == 1 ))
 check I4b-installed $I4B_INSTOK "test install into inst2 under the fake HOME"
 : > "$S/inst2/keep.txt"   # the unrelated file that must survive the uninstall
@@ -535,6 +558,8 @@ STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
 STDERR_LEFT=$(wc -c < "$S/app-stderr.log" | tr -d ' ')
 check I3-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \
   "manual instances wrote $STDOUT_LEFT bytes to stdout, $STDERR_LEFT to stderr (should be none)"
+check I3-no-drag-monitor $(( $(grep -cF 'drag monitor started (pasteboard=drag)' "$LOG") == 0 )) \
+  "$(grep -cF 'drag monitor started (pasteboard=drag)' "$LOG") real drag-monitor line(s) — every instance (incl. the I2 agent) runs --debug-no-drag-monitor"
 
 # ---------------------------------------------------------------- summary
 
