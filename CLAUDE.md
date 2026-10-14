@@ -32,6 +32,8 @@ lessons — read it too. `notes/` holds the research. `JOBS.md` is the job log y
   report failures plainly, with numbers.
 - Ask before outward-facing actions (pushing, creating repos) unless asked in that message.
 - Don't delete outputs the user may want to inspect without asking first.
+- (2026-10-15) When the user is away or says "you may make your decisions": decide, and record every question +
+  decision + reason in `DECISIONS.md` (with the hand checks still waiting), instead of waiting for answers.
 
 ## What you do and don't do
 

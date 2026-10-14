@@ -1,0 +1,96 @@
+# Decisions to review
+
+The user (2026-10-15): "I'll do hand check later. You may make your decisions but record these questions and
+your decisions in a markdown file." This file lists every question the supervisor (Claude) settled **without** an
+explicit answer from the user, with the reason, so the user can review and overturn any of them. Decisions the
+user made themselves are in `PLAN.md` §2 and `JOBS.md`; they are not repeated here. Newest last within each part.
+
+Format: **Question** → **Decision** (job, date). *Why.* — how to change it if you disagree.
+
+## Output files
+
+1. **What is a compressed PDF's file name in CloppyBk?** → `<name>.pdf`, clash → `<name> 2.pdf`, like PNG copies
+   (was `<name>-optimised.pdf` next to the original) (J06, 2026-10-14). *One naming rule for the whole folder; the
+   folder itself says "optimised".* — Change: ask for the `-optimised` suffix back.
+2. **A PDF that Ghostscript cannot make smaller?** → no copy, card "Already optimal", nothing on the clipboard
+   (J06). *PNG copies are always written so CloppyBk holds every screenshot; duplicating a large unchanged PDF has
+   no such purpose.* — Change: "write an unchanged PDF copy too".
+3. **PDF metadata: Producer cannot be blanked** (Ghostscript ≥ 10.08 always stamps its name) → accepted; dates are
+   blanked, Author/Title kept (J06). *Clop's own output carries the same stamp (your TNG.pdf shows it); blanking it
+   would need a new tool (qpdf).* — Change: ask for a qpdf post-pass.
+4. **Dropped originals** → never modified and get **no** marker xattr (unlike screenshots, which get the marker so
+   they are never processed twice) (J05). *A dropped file can live anywhere; leaving it completely untouched is
+   the safest default.* — Change: "mark dropped originals too".
+5. **The 50 MB ceiling** (Clop's watcher limit) is checked again just before optimising, for **every** PNG —
+   so a dropped PNG over 50 MB is refused with an error card (J10, audit A09). PDFs have no size limit. *Protects
+   memory and time; screenshots never come near it.* — Change: "no limit for dropped PNGs".
+
+## Drop zone
+
+6. **Drags that start from a Cloppy card** (drag-out) → never show the zone (J05). *Otherwise you could drop a
+   result straight back in.*
+7. **Pause and the drop zone** → Pause does not block drops (J05). *Pause is for automatic work; a drop is a
+   deliberate action.* — Change: "Pause blocks drops too".
+8. **Where and when the zone shows/hides** → on the pointer's screen, above the card stack, card width × 120 pt;
+   hides on mouse-up elsewhere, after a drop, and after 2 s without drag movement and no button held (J05).
+
+## Settings window
+
+9. **A folder added to "Monitored folders"** → only PNGs arriving after it was added are handled, nothing already
+   inside; the same after removing and re-adding a folder (J11). *Adding Downloads must not suddenly optimise
+   everything already in it.*
+10. **A monitored folder that disappears** → logged once, shown as "missing", picked up again when it reappears;
+    Cloppy keeps running (J11).
+11. **Uninstall** keeps `settings.json` (J11). *A reinstall then keeps your folders.* — Change: "uninstall removes
+    it too".
+12. **"Copy results to the clipboard"** → one checkbox for screenshots, dropped PNGs and PDFs together (not
+    separate ones) (J06 r2). *You asked for "the switch"; one is simpler.* — Change: ask for separate switches.
+
+## Clipboard
+
+13. **What does a PDF result put on the clipboard?** → a file item like Finder's copy: file URL + absolute path +
+    Cloppy's marker type, **no PDF data** (J06 r2). *Pasting gives the file; some apps would otherwise paste the
+    first page as a picture.* — Change: "include the PDF data".
+14. **Mixed PNG + PDF drop** → the clipboard ends with whichever result finished last (J06 r2).
+
+## Cards
+
+15. **Text legibility** → a dark band behind every card's bottom text; PDF cards show sizes on line 1 and
+    "−NN % · DPI" on line 2, a page warning on line 3 (J06 r2). *White text was unreadable on white pages and light
+    screenshots.*
+
+## Robustness (from the first audit)
+
+16. **Tool time limits** → pngquant/oxipng 120 s each, Ghostscript and the render check 10 min each; a run that
+    exceeds it is stopped and that file gets an error card (J10, J06).
+17. **Pause across a restart** → the paused state and the last 10 minutes of pause windows survive a restart or
+    crash; if Cloppy was paused, it starts paused (J12, audit A07). *Otherwise a crash-restart would silently resume
+    and could optimise screenshots taken during the pause.* — Change: "always start un-paused".
+18. **Audit A11** (restart loop if a second Cloppy holds the lock) → no code change: since J10 the installer cannot
+    create a second agent that shares the real cache (J12). *The remaining case needs a hand-started second copy.*
+19. **Leftover temp files** in the output folder are removed at startup only when older than 10 minutes (J10).
+
+## Process
+
+20. **Clop's drop zone** → left on, as the user said ("Leave clop as-is", 2026-10-15) — recorded here because the
+    original plan (§7) said to switch it off. If you open Clop for videos, its zone can appear next to Cloppy's.
+21. **The 3 am audit** → `codex/gpt-6-astra` with its default thinking level "high", default sandbox; it audits the
+    final `main` in its own worktree and writes `notes/audit-2026-10-15-gpt-6-astra.md`; it never touches the
+    installed app. Brief: `/tmp/cloppy-qc/briefs/AUDIT2.md`.
+
+## Hand checks waiting for the user
+
+From J06 (not yet installed — needs `./install.sh`):
+- [ ] Drop a PDF (e.g. from `~/Academía`) → card with sizes + DPI, copy in CloppyBk, ⌘V in Finder pastes the file.
+- [ ] Mixed PNG + PDF drop → two cards; clipboard holds the last result.
+- [ ] Re-drop a CloppyBk file → "Already optimised by Cloppy", nothing new written.
+- [ ] Settings → untick "Copy results to the clipboard" → drop something → copy + card, clipboard untouched; tick back.
+- [ ] Your Alfred clipboard panel lists PNG and PDF results; a "Restore original" shows as restored, not optimised.
+- [ ] Cards readable over white pages / light screenshots.
+From J11 (installed):
+- [ ] Settings window: + / − on monitored folders (how do the − button and row selection look?), "Choose…" for outputs,
+      the refusal when an output is a monitored folder.
+From J12 (after the next install):
+- [ ] Pause, quit Cloppy from its menu, log out/in (or wait for a restart) → it comes back paused.
+From J09c (needs the cleanup's `./install.sh` in `~/Customization/screenshot-cleanup`):
+- [ ] Nothing to see — the next login's cleanup log should look as before.
