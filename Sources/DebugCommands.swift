@@ -2,6 +2,12 @@
 // notifications named com.lez.cloppy.debug whose object is a command string, and runs them on
 // the main thread through the same code paths the UI uses. Without the flag nothing is
 // registered at all. Commands (tests/J03.sh posts them via tests/postdebug.swift):
+//   settings                      one "settings mode=…" line: the store's mode/file, every
+//                                 monitored folder with its state (watching|missing|conflict),
+//                                 the PNG/PDF outputs, the last refusal, window=0|1 (J11)
+//   settings add-folder <path>    exactly what the window's + does after its open panel
+//                                 returns <path> (remove-folder, png-out, pdf-out likewise;
+//                                 open/close drive the window)
 //   dump                          one "card …" line per card (top to bottom) + "cards <count>";
 //                                 each line also carries state=<running|done> and the running
 //                                 card's progress=0.00–1.00 (J03d r2)
@@ -92,16 +98,19 @@ final class DebugCommands {
     private let menuBar: MenuBar
     private let dragMonitor: DragMonitor
     private let dropZone: DropZone
+    private let settings: SettingsUI   // J11: the settings window + its adapters
     private var observer: NSObjectProtocol?
 
-    init(cards: ResultCards, menuBar: MenuBar, dragMonitor: DragMonitor, dropZone: DropZone) {
+    init(cards: ResultCards, menuBar: MenuBar, dragMonitor: DragMonitor, dropZone: DropZone,
+         settings: SettingsUI) {
         self.cards = cards
         self.menuBar = menuBar
         self.dragMonitor = dragMonitor
         self.dropZone = dropZone
+        self.settings = settings
         observer = DistributedNotificationCenter.default().addObserver(
             forName: DebugCommands.notificationName, object: nil, queue: .main
-        ) { [weak cards, weak menuBar, weak dragMonitor, weak dropZone] note in
+        ) { [weak cards, weak menuBar, weak dragMonitor, weak dropZone, weak settings] note in
             guard let command = note.object as? String else { return }
             Log.write("debug \(command)")
             // `menu …` drives the menu bar (J07), the drag/drop commands drive the drop zone
@@ -122,12 +131,17 @@ final class DebugCommands {
             } else if command.hasPrefix("drop-update ") {
                 let count = command.split(separator: " ").dropFirst().first.flatMap { Int($0) } ?? 0
                 dropZone?.debugDropUpdate(count: count)
+            } else if command == "settings" || command.hasPrefix("settings ") {
+                // J11: the settings store and its window (dump/open/close/add-folder/
+                // remove-folder/png-out/pdf-out — thin adapters over the window's actions)
+                settings?.handle(command)
             } else if command == "dump" {
                 cards?.handle(command)
                 Log.write(dropZone?.dumpLine() ?? "zone absent")
             } else if command.hasPrefix("snapshot "), let folder = command.split(separator: " ").last {
                 cards?.handle(command)
                 dropZone?.debugSnapshot(to: String(folder))
+                settings?.debugSnapshot(to: String(folder))   // settings.png when the window is open
             } else {
                 cards?.handle(command)
             }

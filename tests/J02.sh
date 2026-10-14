@@ -76,7 +76,8 @@ parse_result() {  # parse_result <path>  → BEFORE/AFTER/PCT/MODE (0/empty when
 
 start_app() {  # start_app [extra args…]
   "$APP_BIN" --watch "$S/watch" --cache-dir "$S/cache" --log "$LOG" \
-    --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 "$@" \
+    --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 \
+    --debug-no-drag-monitor "$@" \
     >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
   APP_PID=$!
   APP_PIDS+=($APP_PID)   # J03d r2: tests stop only what they started — no blanket kills
@@ -564,6 +565,8 @@ BADLINES=$(grep -cvE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z ' 
 TOTALLINES=$(wc -l < "$LOG" | tr -d ' ')
 check T13-log-format $(( BADLINES == 0 )) \
   "$BADLINES malformed line(s) out of $TOTALLINES (every line: ISO-8601 UTC prefix, single line)"
+check T15-no-drag-monitor $(( $(grep -cF 'drag monitor started (pasteboard=drag)' "$LOG") == 0 )) \
+  "$(grep -cF 'drag monitor started (pasteboard=drag)' "$LOG") real drag-monitor line(s) — every instance runs --debug-no-drag-monitor"
 
 # ---------------------------------------------------------------- T14 echo noise
 

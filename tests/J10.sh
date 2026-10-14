@@ -80,7 +80,8 @@ start_app() {  # start_app [extra args…] — manual instance; $WATCH/$OPT/$TAG
   # than any count taken after it, which would make wait_started wait for a line already there.
   STARTED_AT_COUNT=$(grep -c 'started Cloppy' "$LOG")
   "$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache-$TAG" --log "$LOG" \
-    --optimized-dir "$OPT" --pasteboard "$PBNAME" --rescan-interval 5 "$@" \
+    --optimized-dir "$OPT" --pasteboard "$PBNAME" --rescan-interval 5 \
+    --debug-no-drag-monitor "$@" \
     >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
   APP_PID=$!
   APP_PIDS+=($APP_PID)
@@ -373,7 +374,7 @@ printf 'old temp' > "$N7C/opt/.cloppy-old.tmp"
 touch -t "$OLD_TS" "$N7C/opt/.cloppy-old.tmp"
 "$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache-n7c" --log "$LOG" \
   --optimized-dir "$OPT" --pasteboard "$PBNAME" --rescan-interval 5 \
-  > "$N7C/second-out.txt" 2> "$N7C/second-err.txt" &
+  --debug-no-drag-monitor > "$N7C/second-out.txt" 2> "$N7C/second-err.txt" &
 N7C_PID=$!
 APP_PIDS+=($N7C_PID)
 wait $N7C_PID
@@ -412,16 +413,25 @@ touch "$S/hang"
 cp "${FIXTURES[1]}" "$N8/watch/hang1.png"
 chmod u+w "$N8/watch/hang1.png"   # fixtures are read-only; the tag step needs write access
 T0=$SECONDS
+# The pid file only appears once the watcher has accepted the file and handed it over —
+# under load the stability wait can delay that well past 5 s, so wait up to 20 s for it
+# and time the kill FROM THERE (what the check proves is the kill after --tool-timeout,
+# not the pipeline's latency).
 N8_PIDFILE_WAIT=0
-for i in {1..20}; do [[ -f $S/hang.pid ]] && { N8_PIDFILE_WAIT=1; break; }; sleep 0.25; done
+N8_PIDFILE_AT=0
+for i in {1..80}; do
+  [[ -f $S/hang.pid ]] && { N8_PIDFILE_WAIT=1; N8_PIDFILE_AT=$i; break; }; sleep 0.25
+done
 if wait_for "pngquant timed out after 2 s" 10; then
-  N8_ELAPSED=$(( SECONDS - T0 ))
+  N8_HANG_AT=$(( T0 + N8_PIDFILE_AT / 4 ))
+  N8_ELAPSED=$(( SECONDS - N8_HANG_AT ))
   check N8-timeout-line 1 "error line: $(grep -F 'pngquant timed out after 2 s' "$LOG" | tail -1 | sed 's/^[^ ]* //' | cut -c1-100)"
-  check N8-within-6s $(( N8_ELAPSED <= 6 )) "error appeared after ~${N8_ELAPSED}s (pid file seen=$N8_PIDFILE_WAIT; need <= 6 s)"
+  check N8-within-6s $(( N8_ELAPSED <= 6 )) \
+    "kill ${N8_ELAPSED}s after the hang started (pid file seen=$N8_PIDFILE_WAIT after $(( N8_PIDFILE_AT / 4 ))s; need <= 6 s)"
 else
   N8_ELAPSED=$(( SECONDS - T0 ))
   check N8-timeout-line 0 "no 'pngquant timed out after 2 s' line within 10 s"
-  check N8-within-6s 0 "no timeout observed (elapsed ${N8_ELAPSED}s)"
+  check N8-within-6s 0 "no timeout observed (elapsed ${N8_ELAPSED}s, pid file seen=$N8_PIDFILE_WAIT)"
 fi
 sleep 1   # let the kill fully land before checking the recorded pid
 HANG_PID=none; [[ -f $S/hang.pid ]] && HANG_PID=$(<"$S/hang.pid")
@@ -521,7 +531,7 @@ FAKEHOME=$S/fakehome
 SHIMLOG=$S/launchctl-calls.log
 mkdir -p "$SHIMDIR" "$FAKEHOME/Library/LaunchAgents" "$FAKEHOME/Library/Application Support" \
          "$FAKEHOME/Library/Caches" "$FAKEHOME/Library/Logs" "$FAKEHOME/Documents/ScreenShots" \
-         "$FAKEHOME/Documents/OptimizedPics"
+         "$FAKEHOME/Documents/CloppyBk"
 cat > "$SHIMDIR/launchctl" <<'SHIM'
 #!/bin/zsh
 # J10 launchctl shim — records the call plus whether the final plist exists yet; does nothing
@@ -608,7 +618,7 @@ for i in 1 2 3 4 5; do
     2) DESC="--watch real";     ARGS=(--label com.lez.cloppy.J10r --prefix "$S/inst14r$i" --watch "$FAKEHOME/Documents/ScreenShots") ;;
     3) DESC="--cache-dir real"; ARGS=(--label com.lez.cloppy.J10r --prefix "$S/inst14r$i" --watch "$W14" -- --cache-dir "$FAKEHOME/Library/Caches/Cloppy") ;;
     4) DESC="--log real";       ARGS=(--label com.lez.cloppy.J10r --prefix "$S/inst14r$i" --watch "$W14" -- --log "$FAKEHOME/Library/Logs/cloppy.log") ;;
-    5) DESC="--optimized real"; ARGS=(--label com.lez.cloppy.J10r --prefix "$S/inst14r$i" --watch "$W14" -- --optimized-dir "$FAKEHOME/Documents/OptimizedPics") ;;
+    5) DESC="--optimized real"; ARGS=(--label com.lez.cloppy.J10r --prefix "$S/inst14r$i" --watch "$W14" -- --optimized-dir "$FAKEHOME/Documents/CloppyBk") ;;
   esac
   OUT_R=$(run_install "$S/inst14r$i/com.lez.cloppy.J10r.plist" "${ARGS[@]}" 2>&1)
   RC_R=$?
@@ -721,6 +731,8 @@ check Z-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \
 HANG_LEFT=0
 [[ $HANG_PID != none ]] && kill -0 $HANG_PID 2>/dev/null && HANG_LEFT=1
 check Z-hang-tool-gone $(( HANG_LEFT == 0 )) "the fake hung pngquant left nothing running"
+check Z-no-drag-monitor $(( $(grep -cF 'drag monitor started (pasteboard=drag)' "$LOG") == 0 )) \
+  "$(grep -cF 'drag monitor started (pasteboard=drag)' "$LOG") real drag-monitor line(s) — every instance runs --debug-no-drag-monitor"
 
 # ---------------------------------------------------------------- summary
 

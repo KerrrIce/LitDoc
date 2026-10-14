@@ -65,23 +65,26 @@ wait_new_re() {  # wait_new_re <ERE> <timeout> — waits for a NEW line matching
 
 count_log() { grep -cF -- "$1" "$LOG" }   # 0 when absent (grep prints 0, exit 1 — fine)
 
-wait_started() {  # the NEXT "started Cloppy" line, not an earlier run's
+wait_started() {  # the NEXT "started Cloppy" line AND its debug observer: every instance
+  # here runs --debug-commands, and a pid exists before its observer is registered — a
+  # command posted in between is silently lost (AGENTS.md lesson, J11 round 2).
   local timeout=${1:-15} before after waited=0
   before=$(grep -c 'started Cloppy' "$LOG")
   while (( waited < timeout )); do
     after=$(grep -c 'started Cloppy' "$LOG")
-    (( after > before )) && return 0
+    (( after > before )) && break
     sleep 0.25
     waited=$(( waited + 0.25 ))
   done
   after=$(grep -c 'started Cloppy' "$LOG")
-  (( after > before ))
+  (( after > before )) || return 1
+  wait_for "debug commands enabled" 5
 }
 
 start_app() {  # start_app [extra args…] — manual instance, all paths under $S
   "$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache" --log "$LOG" \
     --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 \
-    --debug-commands --debug-dry-open "$@" \
+    --debug-commands --debug-dry-open --debug-no-drag-monitor "$@" \
     >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
   APP_PID=$!
   APP_PIDS+=($APP_PID)
@@ -193,12 +196,14 @@ wait_for "menu icon=" 5
 ICON=$(menu_line 'icon=' | sed -nE 's/.*Z menu icon=([A-Za-z0-9.-]+) .*/\1/p')
 M1_ICON=0; [[ -n $ICON ]] && M1_ICON=1
 check M1-icon $M1_ICON "menu dump reports an icon: '$ICON'"
-wait_for 'menu item 0 title="Pause automatic optimisation"' 5
-check M1-item-pause $(( $? == 0 )) "item 0: $(menu_line 'item 0' | sed 's/^[^ ]* //')"
-wait_for 'menu item 1 title="Open log"' 5
-check M1-item-openlog $(( $? == 0 )) "item 1: $(menu_line 'item 1' | sed 's/^[^ ]* //')"
-wait_for 'menu item 2 title="Quit Cloppy"' 5
-check M1-item-quit $(( $? == 0 )) "item 2: $(menu_line 'item 2' | sed 's/^[^ ]* //')"
+wait_for 'menu item 0 title="Settings…"' 5
+check M1-item-settings $(( $? == 0 )) "item 0: $(menu_line 'item 0' | sed 's/^[^ ]* //')"
+wait_for 'menu item 1 title="Pause automatic optimisation"' 5
+check M1-item-pause $(( $? == 0 )) "item 1: $(menu_line 'item 1' | sed 's/^[^ ]* //')"
+wait_for 'menu item 2 title="Open log"' 5
+check M1-item-openlog $(( $? == 0 )) "item 2: $(menu_line 'item 2' | sed 's/^[^ ]* //')"
+wait_for 'menu item 3 title="Quit Cloppy"' 5
+check M1-item-quit $(( $? == 0 )) "item 3: $(menu_line 'item 3' | sed 's/^[^ ]* //')"
 check M1-not-paused $(( $(menu_line 'icon=' | grep -c 'paused=no') == 1 )) \
   "state at start: $(menu_line 'icon=' | sed 's/^[^ ]* //')"
 
@@ -209,11 +214,11 @@ wait_for "Z paused" 3
 check M2-paused-line $(( $? == 0 )) "log line: $(grep -F 'Z paused' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 menu_now
 M2_ICON=$(menu_line 'icon=' | sed -nE 's/.*Z menu icon=([A-Za-z0-9.-]+) .*/\1/p')
-M2_TITLE=$(menu_line 'item 0' | sed -nE 's/.*title="([^"]*)".*/\1/p')
+M2_TITLE=$(menu_line 'item 1' | sed -nE 's/.*title="([^"]*)".*/\1/p')
 M2_APP=0
 [[ -n $M2_ICON && $M2_ICON != $ICON && $M2_TITLE == "Resume automatic optimisation" ]] && M2_APP=1
 check M2-paused-appearance $M2_APP \
-  "while paused: icon '$ICON' -> '$M2_ICON', item 0 now '$M2_TITLE'"
+  "while paused: icon '$ICON' -> '$M2_ICON', item 1 now '$M2_TITLE'"
 
 cp "$REF" "$WATCH/paused-a.png"; chmod u+w "$WATCH/paused-a.png"
 sleep 7   # rescan every 5 s: at least one rescan must have seen (and skipped) it
@@ -304,7 +309,7 @@ wait_started 15 || { check L1-start 0 "first instance did not start"; print "J07
 STARTED_BEFORE=$(grep -c 'started Cloppy' "$LOG")
 "$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache" --log "$LOG" \
   --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 \
-  > "$S/second-stdout.log" 2> "$S/second-stderr.log" &
+  --debug-no-drag-monitor > "$S/second-stdout.log" 2> "$S/second-stderr.log" &
 SECOND_PID=$!
 APP_PIDS+=($SECOND_PID)
 wait $SECOND_PID 2>/dev/null
@@ -319,7 +324,7 @@ check L1-second-never-started $(( $(grep -c 'started Cloppy' "$LOG") == STARTED_
 
 "$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache2" --log "$LOG" \
   --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 \
-  >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
+  --debug-commands --debug-no-drag-monitor >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
 THIRD_PID=$!
 APP_PIDS+=($THIRD_PID)
 if wait_started 15; then
@@ -337,8 +342,11 @@ I1_A=0; grep -qF "$REAL_APP" <<< "$I1_OUT" && I1_A=1
 check I1-app-path $I1_A "--print shows the real app path ($REAL_APP)"
 I1_B=0; grep -qF "$REAL_PLIST" <<< "$I1_OUT" && I1_B=1
 check I1-plist-path $I1_B "--print shows the real plist path ($REAL_PLIST)"
-I1_C=0; grep -qF -- "--watch" <<< "$I1_OUT" && grep -qF "$HOME/Documents/ScreenShots" <<< "$I1_OUT" && I1_C=1
-check I1-watch-arg $I1_C "--print shows --watch $HOME/Documents/ScreenShots"
+# J11: the real layout passes no --watch — the app reads its folders from settings.json
+I1_C=0; grep -qF "$HOME/Library/Application Support/Cloppy/settings.json" <<< "$I1_OUT" && I1_C=1
+check I1-settings-path $I1_C "--print shows the settings file path (no --watch any more)"
+I1_E=1; grep -qF -- "--watch" <<< "$I1_OUT" && I1_E=0
+check I1-no-watch-arg $I1_E "--print shows NO --watch (folders are set in the Settings window)"
 I1_D=0; grep -qF "$HOME/Library/Logs/cloppy.log" <<< "$I1_OUT" && I1_D=1
 check I1-log-path $I1_D "--print shows the real log path"
 if (( REAL_INSTALLED )); then
@@ -359,7 +367,7 @@ fi
 rm -f "$WATCH"/fresh-b.png "$WATCH"/i2-shot.png   # a clean watch folder for the launchd runs
 I2_INSTALL=$(cd "$ROOT" && ./install.sh --label "$LABEL" --prefix "$PREFIX_DIR" --watch "$WATCH" -- \
   --optimized-dir "$S/opt" --cache-dir "$S/cache" --log "$LOG" --pasteboard "$PBNAME" \
-  --debug-commands --debug-dry-open --rescan-interval 5 2>&1)
+  --debug-commands --debug-dry-open --debug-no-drag-monitor --rescan-interval 5 2>&1)
 I2_RC=$?
 check I2-installed $(( I2_RC == 0 && $(grep -c 'Installed and started' <<< "$I2_INSTALL") == 1 )) \
   "install.sh (rc=$I2_RC): $(grep -E '^(  label|  app|  plist|  watch)' <<< "$I2_INSTALL" | tr '\n' ' ')"
@@ -392,6 +400,25 @@ done
 I2_RESTART=0; [[ -n $I2_NEWPID && $I2_NEWPID != $I2_PID ]] && I2_RESTART=1
 check I2-restart-after-kill $I2_RESTART \
   "kill -9 $I2_PID -> launchd restarted it (new pid ${I2_NEWPID:-none} within 15 s)"
+
+# The RESTARTED instance must register its debug observer before `menu quit` is posted —
+# a pid exists long before the observer, and a command posted in between is silently lost
+# (the I2-quit-stays-quit flake, J11 round 2 / AGENTS.md lesson). The wait is anchored to
+# the restarted instance's OWN "started Cloppy" line (a count would race: the observer
+# line can land before the new pid is even observed).
+I2_START_LINE=$(grep -n 'Z started Cloppy' "$LOG" | tail -1 | cut -d: -f1)
+I2_OBS=0
+I2_DEBUG_WAITED=0
+while (( I2_DEBUG_WAITED < 20 )); do
+  if sed -n "$(( I2_START_LINE + 1 )),\$p" "$LOG" | grep -q 'Z debug commands enabled'; then
+    I2_OBS=1
+    break
+  fi
+  sleep 0.5
+  I2_DEBUG_WAITED=$(( I2_DEBUG_WAITED + 0.5 ))
+done
+check I2-restart-observer $I2_OBS \
+  "the restarted instance registered its debug observer (${I2_DEBUG_WAITED}s after its started line)"
 
 menu quit   # exit 0 — Quit stays quit (KeepAlive SuccessfulExit=false)
 wait_new_re 'Z stopped \(quit\)' 10
@@ -443,7 +470,8 @@ check I4c-refuses-foreign-label $(( I4C_RC == 64 )) "--label org.other -> exit $
 
 # (b) a test install PLUS an unrelated file: uninstall removes only Cloppy's own bits
 I4B_INSTALL=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --label "$LABEL" --prefix "$S/inst2" --watch "$WATCH" -- \
-  --optimized-dir "$S/opt" --cache-dir "$S/cache" --log "$LOG" --pasteboard "$PBNAME" --rescan-interval 5 2>&1)
+  --optimized-dir "$S/opt" --cache-dir "$S/cache" --log "$LOG" --pasteboard "$PBNAME" \
+  --debug-no-drag-monitor --rescan-interval 5 2>&1)
 I4B_INSTOK=$(( $? == 0 && $(grep -c 'Installed and started' <<< "$I4B_INSTALL") == 1 ))
 check I4b-installed $I4B_INSTOK "test install into inst2 under the fake HOME"
 : > "$S/inst2/keep.txt"   # the unrelated file that must survive the uninstall
@@ -530,6 +558,8 @@ STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
 STDERR_LEFT=$(wc -c < "$S/app-stderr.log" | tr -d ' ')
 check I3-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \
   "manual instances wrote $STDOUT_LEFT bytes to stdout, $STDERR_LEFT to stderr (should be none)"
+check I3-no-drag-monitor $(( $(grep -cF 'drag monitor started (pasteboard=drag)' "$LOG") == 0 )) \
+  "$(grep -cF 'drag monitor started (pasteboard=drag)' "$LOG") real drag-monitor line(s) — every instance (incl. the I2 agent) runs --debug-no-drag-monitor"
 
 # ---------------------------------------------------------------- summary
 

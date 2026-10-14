@@ -2,12 +2,14 @@
 # Builds Cloppy (build.sh), installs the app plus a LaunchAgent, and starts it (PLAN.md §6).
 #
 #   ./install.sh              real install: app in ~/Library/Application Support/Cloppy/,
-#                             agent com.lez.cloppy in ~/Library/LaunchAgents, watching
-#                             ~/Documents/ScreenShots; log ~/Library/Logs/cloppy.log
+#                             agent com.lez.cloppy in ~/Library/LaunchAgents, no --watch:
+#                             the app reads its monitored/output folders from settings.json
+#                             (the Settings window, Cmd-,); log ~/Library/Logs/cloppy.log
 #   ./install.sh --uninstall  boot the agent out and remove ONLY what install.sh created
 #                             (the app bundle, the plist, the test layout's launchd.out; the
 #                             prefix only if empty then) plus the fixed cache path
-#                             ~/Library/Caches/Cloppy; keeps the log and OptimizedPics
+#                             ~/Library/Caches/Cloppy; keeps the log, CloppyBk and
+#                             settings.json ("kept settings: …")
 #   ./install.sh --print      show the resolved paths, label and ProgramArguments; install
 #                             nothing, build nothing, touch nothing
 #
@@ -21,11 +23,16 @@
 #                     ~/Documents/ScreenShots; any --cache-dir/--log/--optimized-dir NOT
 #                     given is appended under <dir>, and one that resolves to the real
 #                     ~/Library/Caches/Cloppy, ~/Library/Logs/cloppy.log or
-#                     ~/Documents/OptimizedPics is refused — a test never shares anything
+#                     ~/Documents/CloppyBk is refused — a test never shares anything
 #                     with the live install. --print shows (and checks) exactly the same
 #                     plan, appended arguments included.
-#   --watch <dir>     watched folder (default ~/Documents/ScreenShots); must exist
-#   -- <args…>        extra app arguments appended after --watch (e.g. --debug-commands)
+#   --watch <dir>     watched folder — TEST LAYOUTS ONLY (with --label/--prefix; must
+#                     exist); without them it is refused: folders are set in Cloppy's
+#                     Settings window now (settings.json, job J11). Any --cache-dir/
+#                     --log/--optimized-dir not given lands under the prefix; one pointing
+#                     at the real cache, log, CloppyBk or ScreenShots is refused
+#   -- <args…>        extra app arguments appended after the fixed ones (a test layout's
+#                     --debug-commands follows --watch <dir>)
 #
 # Every value that lands in the plist is XML-escaped (audit A10), and the new plist is
 # written to <plist>.tmp and `plutil -lint`ed BEFORE the old job is booted out — a plist
@@ -57,8 +64,10 @@ usage: ./install.sh [--print] [--uninstall] [--label <label> --prefix <dir>]
                      com.lez.cloppy.<something> (never exactly com.lez.cloppy)
   --prefix <dir>     test layout: app at <dir>/Cloppy.app, plist at <dir>/<label>.plist
                      (never ~/Library/LaunchAgents); agent output at <dir>/launchd.out
-  --watch <dir>      watched folder (default ~/Documents/ScreenShots); must exist
-  -- <args…>         extra app arguments appended after --watch
+  --watch <dir>      watched folder — test layouts only (with --label/--prefix);
+                     the real layout passes no --watch: Cloppy's folders live in
+                     settings.json (the Settings window, Cmd-,)
+  -- <args…>         extra app arguments appended after the fixed ones
 EOF
 }
 
@@ -94,6 +103,15 @@ if (( GAVE_LABEL != GAVE_PREFIX )); then
   exit 64
 fi
 (( GAVE_LABEL && GAVE_PREFIX )) && TEST_LAYOUT=1
+
+# J11: the real layout no longer passes --watch — the monitored and output folders are
+# configured in Cloppy's Settings window (settings.json). --watch stays a test-layout
+# requirement (the test agent must never watch the user's real folders or read/write the
+# real settings file).
+if (( GAVE_WATCH )) && (( ! TEST_LAYOUT )); then
+  echo "install.sh: --watch is only for test layouts (--label/--prefix); folders are set in Cloppy's Settings window now" >&2
+  exit 64
+fi
 
 # Lexical canonicalization (~ expanded, "."/".." folded, trailing "/" gone) — deliberately
 # NOT realpath, so both sides of the comparison below are spelled the same way even for
@@ -131,7 +149,7 @@ check_target() {  # check_target <flag name> <value>
   done
 }
 check_target --prefix "$PREFIX"
-check_target --watch "$WATCH"
+(( GAVE_WATCH )) && check_target --watch "$WATCH"
 if [[ $LABEL != com.lez.cloppy* ]]; then
   echo "install.sh: refusing: --label must start with com.lez.cloppy (got: $LABEL)" >&2
   exit 64
@@ -162,7 +180,7 @@ GUI="gui/$(id -u)"
 REAL_WATCH="$HOME/Documents/ScreenShots"
 REAL_CACHE="$HOME/Library/Caches/Cloppy"
 REAL_LOG="$HOME/Library/Logs/cloppy.log"
-REAL_OPT="$HOME/Documents/OptimizedPics"
+REAL_OPT="$HOME/Documents/CloppyBk"   # the user renamed OptimizedPics (PLAN §1/§6)
 
 # The value given to <flag> in EXTRA_ARGS ("--flag value"), empty when absent.
 extra_arg_value() {
@@ -200,11 +218,11 @@ if (( TEST_LAYOUT )) && [[ $MODE == install || $MODE == print ]]; then
     exit 64
   fi
   if [[ -n $ARG_OPT && $(resolved_path "$ARG_OPT") == $(resolved_path "$REAL_OPT") ]]; then
-    echo "install.sh: refusing: test --optimized-dir must not be $REAL_OPT" >&2
+    echo "install.sh: refusing: test --optimized-dir must not be the real output folder $REAL_OPT" >&2
     exit 64
   fi
   # Anything not given moves under the prefix, so a test agent never writes into the real
-  # cache/log/OptimizedPics either (append-only: given values are kept as they are).
+  # cache/log/CloppyBk either (append-only: given values are kept as they are).
   [[ -z $ARG_CACHE ]] && EXTRA_ARGS+=(--cache-dir "$PREFIX/cache")
   [[ -z $ARG_LOG ]] && EXTRA_ARGS+=(--log "$PREFIX/cloppy.log")
   [[ -z $ARG_OPT ]] && EXTRA_ARGS+=(--optimized-dir "$PREFIX/opt")
@@ -215,19 +233,25 @@ if [[ $MODE == print ]]; then
   print "  label:          $LABEL"
   print "  app:            $APP"
   print "  plist:          $PLIST"
-  print "  watch folder:   $WATCH"
+  if (( TEST_LAYOUT )); then
+    print "  watch folder:   $WATCH (test layout: --watch stays)"
+  else
+    print "  settings file:  $PREFIX/settings.json (Cloppy's Settings window, Cmd-,)"
+  fi
   print "  agent stdout:   $STDOUT_LOG (the app's own log defaults to ~/Library/Logs/cloppy.log)"
   print "  program arguments:"
   print "    $BIN"
-  print "    --watch"
-  print "    $WATCH"
+  if (( TEST_LAYOUT )); then
+    print "    --watch"
+    print "    $WATCH"
+  fi
   for arg in "${EXTRA_ARGS[@]}"; do print "    $arg"; done
   exit 0
 fi
 
-if [[ $MODE == install && ! -d $WATCH ]]; then
+if (( TEST_LAYOUT )) && [[ $MODE == install && ! -d $WATCH ]]; then
   # A missing watched folder would make the app exit 66 in a launchd restart loop — refuse
-  # before touching any running job.
+  # before touching any running job (real layouts pass no --watch at all any more).
   echo "install.sh: refusing to install: --watch folder does not exist: $WATCH" >&2
   exit 1
 fi
@@ -255,7 +279,11 @@ if [[ $MODE == uninstall ]]; then
     print "  removed $PREFIX (was empty)"
   fi
   (( TEST_LAYOUT )) || print "  removed ~/Library/Caches/Cloppy"
-  print "  kept: the log ($HOME/Library/Logs/cloppy.log) and ~/Documents/OptimizedPics"
+  print "  kept: the log ($HOME/Library/Logs/cloppy.log) and ~/Documents/CloppyBk"
+  # J11: the settings (monitored/output folders) survive an uninstall — reinstalling
+  # picks them up again. The file sits in $PREFIX, which the rmdir above spares whenever
+  # it is not empty.
+  print "  kept settings: $PREFIX/settings.json"
   exit 0
 fi
 
@@ -281,9 +309,13 @@ xml_escape() {
 TMP_PLIST="$PLIST.tmp"
 mkdir -p "${PLIST:h}" "${STDOUT_LOG:h}"
 
-ARGS_XML="    <string>$(xml_escape "$BIN")</string>
-    <string>--watch</string>
-    <string>$(xml_escape "$WATCH")</string>"
+# J11: the real layout runs the binary alone — the app reads settings.json (Settings
+# window). A test layout keeps --watch <dir> so the test agent never touches the real
+# settings file, and appends the auto-isolated cache/log/optimized dirs below.
+ARGS_XML="    <string>$(xml_escape "$BIN")</string>"
+if (( TEST_LAYOUT )); then
+  ARGS_XML+=$'\n'"    <string>--watch</string>"$'\n'"    <string>$(xml_escape "$WATCH")</string>"
+fi
 for arg in "${EXTRA_ARGS[@]}"; do
   ARGS_XML+=$'\n'"    <string>$(xml_escape "$arg")</string>"
 done
@@ -331,6 +363,10 @@ print "Installed and started:"
 print "  label:          $LABEL (RunAtLoad; KeepAlive restarts crashes, Quit stays quit)"
 print "  app:            $APP"
 print "  plist:          $PLIST"
-print "  watch folder:   $WATCH"
+if (( TEST_LAYOUT )); then
+  print "  watch folder:   $WATCH"
+else
+  print "  settings file:  $PREFIX/settings.json (Cloppy's Settings window, Cmd-,)"
+fi
 print "  agent stdout:   $STDOUT_LOG"
 plutil -p "$PLIST" >/dev/null   # the plist we just moved must parse

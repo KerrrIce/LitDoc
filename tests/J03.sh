@@ -74,6 +74,10 @@ FAIL=0
 APP_PID=
 typeset -a APP_PIDS    # every instance THIS test started (J03d r2: no pattern-based kills)
 
+log_epoch() {  # log_epoch "<2026-10-14T08:01:02Z>" → epoch seconds (the log's own clock)
+  date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s
+}
+
 check() {  # check <id> <ok(0/1)> <detail with numbers>
   if (( $2 )); then
     print "PASS $1 — $3"
@@ -98,10 +102,13 @@ count_log() { grep -cF -- "$1" "$LOG" }
 sha() { shasum -a 256 -- "$1" | awk '{print $1}' }
 pbfield() { print -r -- "$1" | sed -n "s/^$2=//p" | head -1 }
 
+# Every instance runs --debug-commands; the debug line in each "debug …" echo below is the
+# APP-SIDE moment a command was received — the C3/C4 clocks are measured from those.
+
 start_app() {  # start_app [extra args…]
   "$APP_BIN" --watch "$S/watch" --cache-dir "$S/cache" --log "$LOG" \
     --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 --debug-commands \
-    --debug-dry-open "$@" \
+    --debug-dry-open --debug-no-drag-monitor "$@" \
     >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
   APP_PID=$!
   APP_PIDS+=($APP_PID)
@@ -128,17 +135,21 @@ stop_app_checked() {  # stop_app_checked <id> — SIGTERM: exit 0 + a new "stopp
   check "$id-sigterm-stopped-line" $(( after > before )) "stopped line logged (before=$before after=$after)"
 }
 
-wait_started() {  # wait_started [timeout] — the NEXT "started Cloppy" line, not an earlier
-  local timeout=${1:-15} before after waited=0   # run's (the log spans the whole suite)
+wait_started() {  # wait_started [timeout] — the NEXT "started Cloppy" line AND its
+  # "debug commands enabled" line: every instance here runs --debug-commands, and a pid
+  # exists before its observer is registered — a command posted in between is lost
+  # (AGENTS.md lesson, found as the J07 I2 quit flake in J11 round 2).
+  local timeout=${1:-15} before after waited=0   # the log spans the whole suite
   before=$(grep -c 'started Cloppy' "$LOG")
   while (( waited < timeout )); do
     after=$(grep -c 'started Cloppy' "$LOG")
-    (( after > before )) && return 0
+    (( after > before )) && break
     sleep 0.25
     waited=$(( waited + 0.25 ))
   done
   after=$(grep -c 'started Cloppy' "$LOG")
-  (( after > before ))
+  (( after > before )) || return 1
+  wait_for "debug commands enabled" 5
 }
 
 # ---------------------------------------------------------------- debug-channel helpers
@@ -159,6 +170,36 @@ dump_now() {
     /^debug dump$/ { buf = ""; go = 1; next }
     go { buf = buf $0 "\n"; if ($0 ~ /^cards [0-9]+$/) { go = 0; last = buf } }
     END { printf "%s", last }')
+  DUMP_EPOCH=$(log_epoch "$(grep -E '^[0-9T:-]+Z cards [0-9]+$' "$LOG" | tail -1 | cut -d' ' -f1)")
+}
+
+# hide_window <file-name> <t0-epoch> — samples dumps (~1 Hz) until the card is gone.
+# Everything is measured on the APP'S clock: each dump carries its own timestamp (age =
+# dump − t0) and the card's hidesIn (seconds until its scheduled hide), so
+#   HIDE_AT  = age of the LAST dump that listed the card + that dump's hidesIn
+#              — the app-side moment the card is scheduled to hide;
+#   ABSENT_AT = age of the FIRST dump without the card (999 when it never left).
+# A busy machine can only widen the sampling gaps, never fake the numbers (J11 round 2).
+hide_window() {
+  local name=$1 t0=$2 waited=0 age hin
+  HIDE_AT=; ABSENT_AT=999
+  while (( waited < 20 )); do
+    dump_now
+    index_of_file "$name"
+    age=$(( DUMP_EPOCH - t0 ))
+    if [[ -n $INDEX ]]; then
+      hin=$(card_field $INDEX hidesIn)
+      if [[ $hin != paused && $hin != running ]]; then   # a number ("7.4"): the clock runs
+        HIDE_AT=$(( age + hin ))
+        HIDE_AT=$(printf '%.1f' $HIDE_AT)
+      fi
+    else
+      ABSENT_AT=$age
+      return
+    fi
+    sleep 1
+    waited=$(( waited + 1 ))
+  done
 }
 
 card_line() { print -r -- "$DUMP" | grep -F "card $1 kind=" }   # indexes 0..4 only (max 5 cards)
@@ -348,15 +389,16 @@ check C2-eviction $EVICT_OK "oldest two (${ORDER[1]}, ${ORDER[2]}) gone; newest 
 
 fresh_copy "${OTHERS[1]}"; NAME3=$REPLY
 wait_for "optimised $OPT/$NAME3 " 25   # the card appears right after this line; hides at +8 s
-sleep 7
-dump_now
-index_of_file "$NAME3"
-check C3-visible-at-7s $(( ${#INDEX} > 0 )) \
-  "at ~7 s: card for $NAME3 still listed (index ${INDEX:-none}, hidesIn=$(card_field ${INDEX:-0} hidesIn))"
-sleep 2.5
-dump_now
-index_of_file "$NAME3"
-check C3-gone-at-9.5s $(( ${#INDEX} == 0 )) "at ~9.5 s: card gone (index=${INDEX:-none})"
+# C3's clock is the LOG's own timestamp of the result line (when the card went done), not
+# the test's wall clock — a busy machine can delay every sleep+dump sample (J11 round 2).
+C3_T0=$(log_epoch "$(grep -F "Z optimised $OPT/$NAME3 " "$LOG" | tail -1 | cut -d' ' -f1)")
+hide_window "$NAME3" $C3_T0
+C3_STILL=0; [[ -n $HIDE_AT ]] && (( HIDE_AT >= 6 )) && C3_STILL=1
+check C3-still-at-7s $C3_STILL \
+  "card for $NAME3 scheduled to hide ${HIDE_AT:-?}s after its result line (8 s timer; need ≥ 6 s)"
+C3_GONE=0; [[ -n $HIDE_AT ]] && (( HIDE_AT <= 9.5 )) && (( ABSENT_AT < 999 )) && C3_GONE=1
+check C3-gone-by-9.5s $C3_GONE \
+  "card really gone: scheduled ${HIDE_AT:-?}s, first missed ${ABSENT_AT}s (need schedule ≤ 9.5 s and gone)"
 
 # ---------------------------------------------------------------- C4 hover pauses the hide
 
@@ -371,15 +413,24 @@ index_of_file "$NAME4"
   "after 12 s hovered: index=${INDEX:-none} hidesIn=$(card_field ${INDEX:-none} hidesIn)"
 dump_now
 index_of_file "$NAME4"
+# The clock starts when the APP receives the hover-off (its own "debug hover … off" echo),
+# and the hide is measured from the dumps' timestamps — not from the test's sleeps.
+C4_BEFORE=$(grep -cE 'Z debug hover [0-9]+ off' "$LOG")
 "$S/postdebug" "hover $INDEX off"
-sleep 7
-dump_now
-index_of_file "$NAME4"
-check C4-still-at-7s $(( ${#INDEX} > 0 )) "7 s after hover off: still listed"
-sleep 2.5
-dump_now
-index_of_file "$NAME4"
-check C4-gone-at-9.5s $(( ${#INDEX} == 0 )) "9.5 s after hover off: gone"
+C4_WAITED=0
+while (( C4_WAITED < 5 )); do
+  (( $(grep -cE 'Z debug hover [0-9]+ off' "$LOG") > C4_BEFORE )) && break
+  sleep 0.1
+  C4_WAITED=$(( C4_WAITED + 0.1 ))
+done
+C4_T0=$(log_epoch "$(grep -E 'Z debug hover [0-9]+ off' "$LOG" | tail -1 | cut -d' ' -f1)")
+hide_window "$NAME4" $C4_T0
+C4_STILL=0; [[ -n $HIDE_AT ]] && (( HIDE_AT >= 6 )) && C4_STILL=1
+check C4-still-at-7s $C4_STILL \
+  "hide clock restarted at hover off: scheduled ${HIDE_AT:-?}s later (need ≥ 6 s)"
+C4_GONE=0; [[ -n $HIDE_AT ]] && (( HIDE_AT <= 9.5 )) && (( ABSENT_AT < 999 )) && C4_GONE=1
+check C4-gone-by-9.5s $C4_GONE \
+  "card really gone: scheduled ${HIDE_AT:-?}s, first missed ${ABSENT_AT}s (need schedule ≤ 9.5 s and gone)"
 
 # ---------------------------------------------------------------- C5 restore (J02b: original → clipboard)
 
@@ -1265,6 +1316,9 @@ else
   check C14-j02-regression 0 "tests/J02.sh: $J02_SUMMARY"
   print -r -- "$J02OUT" | grep '^FAIL'
 fi
+
+check Z15-no-drag-monitor $(( $(grep -cF 'drag monitor started (pasteboard=drag)' "$LOG") == 0 )) \
+  "$(grep -cF 'drag monitor started (pasteboard=drag)' "$LOG") real drag-monitor line(s) — every instance runs --debug-no-drag-monitor"
 
 # ---------------------------------------------------------------- summary
 

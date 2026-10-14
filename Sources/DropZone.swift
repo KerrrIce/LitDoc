@@ -185,6 +185,7 @@ final class DropZone {
     private let config: Config
     private let optimizer: PNGOptimizer
     private let cards: ResultCards
+    private let settings: Settings      // J11: the PNG output folder, read per drop
     let panel: NSPanel
     let view: DropZoneView
     private let model = DropZoneModel()
@@ -199,10 +200,11 @@ final class DropZone {
                                             // per drag (J05 r2) — draggingUpdated must not
                                             // re-read the pasteboard at ~60 Hz while hovering
 
-    init(config: Config, optimizer: PNGOptimizer, cards: ResultCards) {
+    init(config: Config, optimizer: PNGOptimizer, cards: ResultCards, settings: Settings) {
         self.config = config
         self.optimizer = optimizer
         self.cards = cards
+        self.settings = settings
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: DropZone.width, height: DropZone.height),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
@@ -259,13 +261,23 @@ final class DropZone {
         let generation = fadeGeneration
         model.highlighted = false
         dropInProgress = false
+        // The fade-out's completion can be LOST when the main thread stalls right
+        // through the animation (seen once under heavy load, J11 round 2: "zone hidden"
+        // logged, the panel nevertheless visible forever and every later dump reporting
+        // it) — so the same guarded orderOut also runs unconditionally shortly after the
+        // fade should have ended. Normally the completion has already done it (orderOut
+        // is idempotent); a re-shown zone bumped fadeGeneration and both no-op.
+        let fadeDone = { [weak self] in
+            guard let self, self.fadeGeneration == generation else { return }
+            self.panel.orderOut(nil)
+        }
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = DropZone.fadeDuration
             panel.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            guard let self, self.fadeGeneration == generation else { return }
-            self.panel.orderOut(nil)
-        })
+        }, completionHandler: fadeDone)
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + DropZone.fadeDuration + 0.15, execute: fadeDone
+        )
         Log.write("zone hidden (\(reason))")
     }
 
@@ -390,7 +402,8 @@ final class DropZone {
         Log.write("dropped \(urls.count) file(s)")
         for url in urls {
             cards.showRunning(path: url.path)
-            optimizer.optimise(path: url.path, mode: .copy(to: config.optimizedDir, forDrop: true)) { _ in }
+            // J11: the PNG output folder comes from the Settings store at drop time.
+            optimizer.optimise(path: url.path, mode: .copy(to: settings.pngOutput, forDrop: true)) { _ in }
         }
     }
 
