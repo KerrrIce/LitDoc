@@ -452,3 +452,30 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 ## J06 — PDFs on the drop zone (started 2026-10-14)
 - User: "The drop zone only accept png, no .pdf." → asked; "Start J06 now" + re-drop "Skip it". PLAN §5.3 steps 6–7,
   §5.5 skip rule, §9 naming updated first.
+- Brief `/tmp/cloppy-qc/briefs/J06.md`; worker `pi/zai/glm-5.3` (max), worktree `job/06-pdf` from `497aadd`.
+  Port of Clop's adaptive DPI + full gs recipe, RenderCheck (10 %/page), publishing like PNG copies to the PDF
+  output folder, own PDF queue, gs time limit 10 min, PDF card with DPI and page warning, zone accepts PDFs,
+  re-drop skip (marker xattr). Tests P1–P11 on copies of the four research PDFs.
+- Note: `~/Academía/TNG.pdf` is now 4,223,333 bytes (13.12 MB in the research) → its −92 % expectation dropped.
+  sha256 of the four originals saved to `/tmp/cloppy-qc/J06/academia-before.sha` for the side-effect check.
+- User (2026-10-14), after asking whether Cloppy puts results on the clipboard by itself: "Yes, add the switch to
+  the setting window but keep the current setting as default." → PLAN §5.6 checkbox "Copy results to the
+  clipboard" (on by default). To be built in J06 round 2 (same files; one reinstall).
+- User (2026-10-14) pasted requirements for their Alfred workflow's clipboard panel ("cbp"): marker
+  `com.lez.cloppy.optimised = true` on PNG and PDF results, file complete + marked before copying, the clipboard
+  names the exact file, normal paste preserved, no dependency on cbp. Checked: PNG side already satisfied (xattr
+  value "true"; tag on temp → publish → pasteboard; item = public.png + file-url + path string + marker type).
+  Gaps: PDFs were specified off the clipboard; Restore original wrote the optimised marker type for an unmarked
+  original. Asked: PDFs on the clipboard → "Yes, like PNGs". PLAN §5.7 clipboard contract written; Restore gets
+  `com.lez.cloppy.restored`. Both go into J06 round 2 with the switch (`/tmp/cloppy-qc/briefs/J06-r2-clipboard-switch.md`).
+- User: the cbp requirements were written against an older Cloppy; PDF-on-clipboard is covered by J06 round 2.
+  Confirmed: "Restore original should stop labelling the untouched original as an optimised file" (round-2 item 6).
+- J06 round 1 (`2ba2c9b`, `d7c173a`, `72bc2f1`): worker J06 85/0 and all suites pass (J02 76, J03 121, J05 85, J07 65,
+  J10 85, J11 88); DPI exactly as the research: paper 300 (−26 %), tng 150 (−74 %, file now 4.2 MB), thesis 150
+  (−51 %), manual 100 (−65 %); known-bad warns pages 9, 33; ~/Academía sha OK (supervisor re-checked). TNG.pdf was
+  rewritten by Clop's gs 10.09 (kMDItemEncodingApplications) — explains its size. Producer can't be blanked (gs
+  stamps it; Clop's output has the same) → PLAN §2 PDF metadata note. ebook15 debug recipe uses the research's
+  failure-#2 variant (LeaveColorUnchanged) — plain /ebook@1.5 lost nothing.
+  Supervisor snapshot review: card text is barely legible on light pictures (PDF pages, light screenshots): white
+  status text over a weak gradient; the PDF status wraps ("· 300 dpi" on its own line); the orange warning nearly
+  invisible on white. → round 2 together with the clipboard switch + §5.7 contract + Restore marker.
