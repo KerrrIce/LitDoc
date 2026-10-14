@@ -75,7 +75,7 @@ menu-bar icon, started at login by a LaunchAgent. Same build/install pattern as
 | `PDFCompressor` | Clop's adaptive DPI (`notes/clop-adaptive-dpi.swift`) + Clop's Ghostscript recipe, render check, writes the `-optimised` copy. |
 | `RenderCheck` | Port of `notes/pdf-render-check.swift` (validated; warn above 10 % ink lost per page). |
 | `ResultCards` | Floating cards (§5.4). |
-| `MenuBar` | Status icon with: Pause automatic optimisation, Open log, Quit. Pause (2026-10-13): while paused no new screenshot is touched, and screenshots added during the pause stay untouched after Resume (rescans skip them); the icon shows the paused state. |
+| `MenuBar` | Status icon with: Pause automatic optimisation, Open log, Quit. (2026-10-14: plus Settings…, §5.6.) Pause (2026-10-13): while paused no new screenshot is touched, and screenshots added during the pause stay untouched after Resume (rescans skip them); the icon shows the paused state. |
 | Single instance | (2026-10-13) One Cloppy per cache folder: a lock in the cache dir; a second instance on the same cache refuses to start (exit 75, logged). The demo and tests use their own cache dirs. |
 | `Log` | One line per event to `~/Library/Logs/cloppy.log`, ISO-8601 UTC like the sibling projects. |
 
@@ -219,6 +219,32 @@ writing the same name at the same moment; when anything fails, nothing is left i
   - Hides on mouse-up anywhere unless a drop is in progress, after a drop, and as a safety net when no drag
     event arrived for 2 s and no mouse button is pressed.
 
+### 5.6 Settings window (2026-10-14)
+
+User: "I want a minimalistic gui where i can configure where the optimized files go, what folder(s) to monitor.
+Different file types can go to different folders." Asked further: monitored folders pick up **PNGs only** (PDFs
+stay drop-zone only); the login cleanup keeps cleaning **only ~/Documents/CloppyBk** (other output folders are
+never cleaned).
+
+- Menu-bar item **Settings…** (⌘,) opens one small window (SwiftUI in a normal titled, closable window; Cloppy
+  comes to the front while it is open; still no Dock icon). Minimal, three parts:
+  - **Monitored folders** — a list with + (folder picker) and − (remove the selected one). Default:
+    `~/Documents/ScreenShots`. An empty list is allowed (then only the drop zone works).
+  - **PNG output** — a folder with "Choose…". Default `~/Documents/CloppyBk`. Screenshot copies and dropped PNGs.
+  - **PDF output** — a folder with "Choose…". Default `~/Documents/CloppyBk`. Used once J06 exists.
+- Rules: an output folder can never be a monitored folder (refused with a short inline message; the setting
+  stays as it was). A monitored folder that is missing (at start or later) is shown as missing in the window and
+  logged once; Cloppy keeps running, and picks the folder up again once it exists. Output folders are created
+  when first needed, as now.
+- Changes apply at once: a newly added monitored folder handles only PNGs that arrive **after** it was added
+  (nothing already in it is touched); a removed one is no longer watched; a new output folder is used from the
+  next file on (existing copies are not moved).
+- Stored in `~/Library/Application Support/Cloppy/settings.json` (human-readable; created with the defaults on
+  first start). The LaunchAgent no longer passes `--watch`; `--watch`/`--optimized-dir` remain as command-line
+  overrides for tests (the window then shows the folders read-only, "set by the command line"), and tests use
+  `--settings-file <path>` so they never read or write the real file.
+- Monitoring a folder outside Documents (e.g. Desktop, Downloads) makes macOS ask once for that folder.
+
 ## 6. Paths and identifiers
 
 | Thing | Value |
@@ -322,6 +348,7 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J09 | 5 | `~/Customization/screenshot-cleanup` changes (§8), in that repo | cleanup tests | **done early 2026-10-13 (user OK); installed** |
 | J09b | 5 | `~/Customization/screenshot-cleanup`: OptimizedPics → `~/Documents/CloppyBk` (2026-10-14; PDFs included, same 30-day rule) | cleanup tests | reinstall: **user OK first** |
 | J10 | 5 | Audit fixes (AUDIT-1: A01–A06, A09, A10; §5.1 Safety rules, §6 installer row) before J05 | failing-first tests per finding; J02/J03/J07 all pass | **merged 2026-10-14**; reinstalling the live app: **user OK first** |
+| J11 | 5 | Settings window (§5.6): monitored folders, PNG/PDF output folders, settings.json, LaunchAgent without --watch; default output ~/Documents/CloppyBk | settings tests; all suites pass | after J05; live install: **user OK first** |
 
 Jobs may be split further if a worker struggles; record that in `JOBS.md`. Pushing / creating the GitHub
 repo only when the user asks.
