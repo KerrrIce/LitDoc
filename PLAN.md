@@ -75,7 +75,7 @@ menu-bar icon, started at login by a LaunchAgent. Same build/install pattern as
 | `PDFCompressor` | Clop's adaptive DPI (`notes/clop-adaptive-dpi.swift`) + Clop's Ghostscript recipe, render check, writes the `-optimised` copy. |
 | `RenderCheck` | Port of `notes/pdf-render-check.swift` (validated; warn above 10 % ink lost per page). |
 | `ResultCards` | Floating cards (§5.4). |
-| `MenuBar` | Status icon with: Pause automatic optimisation, Open log, Quit. (2026-10-14: plus Settings…, §5.6.) Pause (2026-10-13): while paused no new screenshot is touched, and screenshots added during the pause stay untouched after Resume (rescans skip them); the icon shows the paused state. |
+| `MenuBar` | Status icon with: Pause automatic optimisation, Open log, Quit. (2026-10-14: plus Settings…, §5.6.) (2026-10-15, audit A07: the paused state and the pause windows of the last 10 minutes survive a restart — stored in the cache folder — and a screenshot whose "date added" falls inside a pause window is skipped even when its FSEvents event arrives after Resume.) Pause (2026-10-13): while paused no new screenshot is touched, and screenshots added during the pause stay untouched after Resume (rescans skip them); the icon shows the paused state. |
 | Single instance | (2026-10-13) One Cloppy per cache folder: a lock in the cache dir; a second instance on the same cache refuses to start (exit 75, logged). The demo and tests use their own cache dirs. |
 | `Log` | One line per event to `~/Library/Logs/cloppy.log`, ISO-8601 UTC like the sibling projects. |
 
@@ -387,6 +387,7 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J09b | 5 | `~/Customization/screenshot-cleanup`: OptimizedPics → `~/Documents/CloppyBk` (2026-10-14; PDFs included, same 30-day rule) | cleanup tests | reinstall: **user OK first** |
 | J10 | 5 | Audit fixes (AUDIT-1: A01–A06, A09, A10; §5.1 Safety rules, §6 installer row) before J05 | failing-first tests per finding; J02/J03/J07 all pass | **merged 2026-10-14**; reinstalling the live app: **user OK first** |
 | J11 | 5 | Settings window (§5.6): monitored folders, PNG/PDF output folders, settings.json, LaunchAgent without --watch; default output ~/Documents/CloppyBk | settings tests; all suites pass | **merged 2026-10-14** (`c7867fc`); live install: **user OK first** |
+| J12 | 5 | Audit leftovers: A07 (pause: event path + survives restart), A12 (failure memory pruned); A08 in screenshot-cleanup as J09c; A11 mitigated by J10 (install.sh pairing/isolation) | failing-first tests; all suites pass | live install: user |
 
 Jobs may be split further if a worker struggles; record that in `JOBS.md`. Pushing / creating the GitHub
 repo only when the user asks.
