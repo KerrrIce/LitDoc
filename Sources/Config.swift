@@ -34,6 +34,8 @@ struct Config {
                                   // output folder, print path/dpi/check, exit
     let settingsFile: String      // J11: the settings store (file mode only)
     let debugDefaultRoot: String? // J11 tests: build the store defaults under this root, not ~
+    let noClipboard: Bool         // J06 r2: command-line mode's clipboard switch off (§5.6);
+                                  // file mode ignores this and reads the store
     let debugNoActivate: Bool     // J11 tests: show windows without activating Cloppy
     let settingsFromCommandLine: Bool  // J11: --watch/--optimized-dir given → the store is
                                        // neither read nor written; folders come from the flags
@@ -107,6 +109,8 @@ struct Config {
         "                              output folders) under <dir> instead of the home folder",
         "  --debug-no-activate         tests: bring Cloppy's windows to the front WITHOUT",
         "                              activating the app or touching the user's front app",
+        "  --no-clipboard              command-line mode: the 'Copy results to the clipboard'",
+        "                              switch starts OFF (file mode reads it from settings.json)",
         "  --print-config              print the resolved settings and exit",
         "  --help                      show this help and exit",
     ].joined(separator: "\n")
@@ -138,6 +142,7 @@ struct Config {
         var settingsFile: String?
         var debugDefaultRoot: String?
         var debugNoActivate = false
+        var noClipboard = false
         var gsTimeout: Double?
         var debugPdfRecipe: String?
         var compressPdf: String?
@@ -227,6 +232,9 @@ struct Config {
             case "--debug-no-activate":
                 debugNoActivate = true
                 i += 1
+            case "--no-clipboard":
+                noClipboard = true
+                i += 1
             case "--print-config":
                 printConfig = true
                 i += 1
@@ -267,6 +275,7 @@ struct Config {
             compressPdf: compressPdf,
             settingsFile: settingsFile ?? expand("~/Library/Application Support/Cloppy/settings.json"),
             debugDefaultRoot: debugDefaultRoot,
+            noClipboard: noClipboard,
             debugNoActivate: debugNoActivate,
             settingsFromCommandLine: watch != nil || gaveOptimizedDir
         )
@@ -306,6 +315,7 @@ struct Config {
             print("debugPdfRecipe: \(debugPdfRecipe ?? "none")")
             print("compressPdf: \(compressPdf ?? "none")")
             print("debugNoActivate: \(debugNoActivate)")
+            print("clipboard: \(noClipboard ? "off (--no-clipboard)" : "on")")
             // J11: the settings the app would run with (read-only — nothing is created)
             let preview = Settings.peek(config: config)
             print("settingsMode: \(preview.mode)")

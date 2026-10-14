@@ -55,6 +55,10 @@ final class PDFCompressor {
     // document's page count once known (0 before) so the ring's estimate can scale by it.
     var onStage: ((String, Stage, Int) -> Void)?
 
+    // J06 r2 (§5.6/§5.7): the "Copy results to the clipboard" switch, read when a result
+    // is ready — the published copy then goes on the clipboard as a file item (§5.7).
+    var clipboardEnabled: () -> Bool = { true }
+
     init(config: Config, pdfOutput: @escaping () -> String) {
         self.config = config
         self.pdfOutput = pdfOutput
@@ -237,9 +241,21 @@ final class PDFCompressor {
         }
         Log.write(line)
         let status = PDFCompressor.statusLine(before: before, after: result.count)
-            + " · \(dpi) dpi"
+            + "\n\(PDFCompressor.percentText(before, result.count)) · \(dpi) dpi"
         emit(ResultEvent(kind: .pdf, path: target, status: status,
                          source: forDrop ? sourcePath : nil, original: nil, warning: warning))
+        // §5.7 (user 2026-10-14: "Yes, like PNGs"): the published copy goes on the
+        // clipboard as a FILE item (URL + path + marker, no PDF data) — only after the
+        // publish (the marker was set on the temp before the exclusive rename), only for
+        // drops (the one-shot has no pasteboard side effects) and only with the switch on.
+        if forDrop, clipboardEnabled() {
+            let name = config.pasteboardName
+            DispatchQueue.main.async {
+                if !PNGOptimizer.Pasteboard.writeFileItem(path: target, name: name) {
+                    Log.write("error \(target): pasteboard write failed")
+                }
+            }
+        }
         return .compressed(before: before, after: result.count, dpi: dpi, output: target,
                            warning: warning)
     }
@@ -551,13 +567,25 @@ final class PDFCompressor {
 
     // MARK: - helpers
 
-    // "23.3 MB → 17.4 MB (−25 %)" — the PNG card's exact formatter, true minus sign (§5.4).
+    // "23.3 → 17.3 MB" on line 1 — the CARD's status is two lines (J06 r2: on a 196 pt
+    // card the one-line "23.3 MB → 17.3 MB (−26 %) · 300 dpi" wrapped mid-phrase), with
+    // "−26 % · 300 dpi" on line 2; ByteCountFormatter .file style (the unit named once,
+    // from the second value), true minus sign (§5.4).
     static func statusLine(before: Int, after: Int) -> String {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .file
+        func parts(_ count: Int) -> (value: String, unit: String) {
+            let pieces = formatter.string(fromByteCount: Int64(count)).split(separator: " ")
+            return (String(pieces.first ?? ""), pieces.count > 1 ? String(pieces[1]) : "")
+        }
+        let afterParts = parts(after)
+        return "\(parts(before).value) → \(afterParts.value) \(afterParts.unit)"
+    }
+
+    // "−26 %" with the true minus sign, matching the PNG cards.
+    static func percentText(_ before: Int, _ after: Int) -> String {
         let percent = before > 0 ? Int((Double(before - after) / Double(before) * 100).rounded()) : 0
-        return "\(formatter.string(fromByteCount: Int64(before))) → "
-            + "\(formatter.string(fromByteCount: Int64(after))) (−\(percent) %)"
+        return "−\(percent) %"
     }
 
     static func percent(_ before: Int, _ after: Int) -> String {

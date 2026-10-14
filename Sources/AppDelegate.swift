@@ -55,6 +55,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.cards = cards
         optimizer.onResult = { [weak cards] event in cards?.show(event) }
         optimizer.onStage = { [weak cards] path, stage in cards?.setStage(path: path, stage: stage) }
+        // J06 r2 (§5.6): the clipboard switch, read at the moment each result is ready.
+        // (settings is a let the delegate outlives; capturing it, not self, keeps the
+        // closures cycle-free.)
+        let settings = self.settings
+        let copyToClipboard = { settings.copyToClipboard }
+        optimizer.clipboardEnabled = copyToClipboard
+        pdfCompressor.clipboardEnabled = copyToClipboard
         pdfCompressor.onResult = { [weak cards] event in cards?.show(event) }
         pdfCompressor.onStage = { [weak cards] path, stage, pages in
             cards?.setCompressStage(path: path, stage: stage, pages: pages)
@@ -84,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.dragMonitor = dragMonitor
         dropZone.monitor = dragMonitor
         if config.debugCommands {
+            PNGOptimizer.Pasteboard.debugVerifyMarker = true
             debugCommands = DebugCommands(cards: cards, menuBar: menuBar,
                                           dragMonitor: dragMonitor, dropZone: dropZone,
                                           settings: settingsUI)

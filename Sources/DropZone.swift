@@ -2,7 +2,8 @@
 // least one PNG or PDF file, a "Drag to optimize" panel appears in the cards' bottom-right
 // corner; dropped files are handled by type, in order — each PNG is optimised into a copy
 // in the PNG output folder (§5.2) and the last one goes on the clipboard, each PDF is
-// compressed into a copy in the PDF output folder (§5.3) and never touches the clipboard;
+// compressed into a copy in the PDF output folder (§5.3) and that copy goes on the
+// clipboard as a file item (§5.7, J06 r2);
 // anything else is ignored. Originals are completely untouched; a dropped file that
 // already carries Cloppy's marker xattr is SKIPPED (§5.5, J06): nothing is written, a
 // short "Already optimised by Cloppy" card, one log line. One card per file.
@@ -408,8 +409,8 @@ final class DropZone {
     // up), so every §5.1/§5.3 safety rule applies unchanged: symlinks are refused with an
     // error card, the name is claimed exclusively ("<name> 2.pdf" on a clash), nothing is
     // left behind on failure. The original is never modified and gets NO marker xattr
-    // (unlike screenshots). Each PNG copy goes on the clipboard when ready, so the LAST PNG
-    // of the drop ends up there; PDFs never go on the clipboard. Pause does NOT gate drops —
+    // (unlike screenshots). Each copy goes on the clipboard when ready (§5.6 switch), so
+    // the drop ends with the LAST result there — PNG or PDF (§5.7). Pause does NOT gate drops —
     // a drop is a manual action, not automatic optimisation (§5.5).
     // J06 re-drop skip (§5.5, user 2026-10-14 "Skip it"): a dropped file that already carries
     // Cloppy's marker xattr (one of Cloppy's own results, e.g. from the output folder) is

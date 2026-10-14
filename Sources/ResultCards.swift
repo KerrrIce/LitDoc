@@ -951,7 +951,9 @@ final class Card: NSObject {
 
     // "Restore original" (§5.4, J02b): folder cards hold the COPY in the optimized dir, so
     // restoring changes no file at all — the untouched original from the watched folder is
-    // put on the pasteboard as the usual 4-type item, pointing at the original.
+    // put on the pasteboard as the usual 4-type item, pointing at the original. J06 r2
+    // (§5.7): the item carries com.lez.cloppy.restored, NOT the optimised marker — it is
+    // not an optimised file.
     private func restoreOriginal() {
         guard !model.restoreDisabled, let original = event.original else { return }
         guard let data = FileManager.default.contents(atPath: original) else {
@@ -959,7 +961,8 @@ final class Card: NSObject {
             Log.write("error \(event.path): restore failed: cannot read \(original)")
             return
         }
-        guard PNGOptimizer.Pasteboard.writeItem(path: original, data: data, name: owner.pasteboardName)
+        guard PNGOptimizer.Pasteboard.writeItem(path: original, data: data, name: owner.pasteboardName,
+                                                marker: PNGOptimizer.restoredTag)
         else {
             Log.write("error \(original): pasteboard write failed")
             return
@@ -1729,42 +1732,54 @@ private struct CardView: View {
         }
     }
 
-    // At rest: a dark bottom gradient with the size line in white, and — for PDFs whose
-    // render check flagged pages (J06, §5.3 step 6) — an orange warning line under it.
-    // ~70 % black at the bottom edge, fading to 0 at ~55 % of the card height, so the text
-    // line sits on ~70–45 % black even over a busy light screenshot (J03b QC #2); the text
-    // keeps its shadow.
+    // At rest: a solid dark caption band over the bottom of the card (J06 r2: white text
+    // on the old bottom-only gradient was barely readable over light pictures — white PDF
+    // pages, light screenshots) with the status line in white on it, an orange warning line
+    // for flagged PDFs (§5.3 step 6), and a soft gradient fading the band's top into the
+    // picture. PDF statuses are two lines ("23.3 → 17.3 MB" / "−26 % · 300 dpi") so nothing
+    // wraps mid-phrase on the 196 pt card; the band's fixed 58 pt height keeps the dark
+    // area — and the text — in the same place on every card, whatever the line count.
     private var restFace: some View {
         ZStack {
             LinearGradient(
-                stops: [
-                    .init(color: .black.opacity(0.7), location: 0),
-                    .init(color: .black.opacity(0), location: 0.55),
+                stops: [   // locations run bottom → top (startPoint .bottom): dark at the
+                    .init(color: .black.opacity(0.85), location: 0),   // bottom edge,
+                    .init(color: .black.opacity(0.45), location: 0.42),
+                    .init(color: .black.opacity(0), location: 0.58),   // bare picture above
                 ],
                 startPoint: .bottom, endPoint: .top
             )
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
-                Text(model.status)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.6), radius: 2)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, model.warning == nil ? 10 : 3)
-                if let warning = model.warning {
-                    Text(warning)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Color.orange)
+                VStack(spacing: 2) {
+                    Text(model.status)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.white)
                         .shadow(color: .black.opacity(0.6), radius: 2)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 10)
-                        .padding(.bottom, 8)
+                    if let warning = model.warning {
+                        Text(warning)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Color.orange)
+                            .shadow(color: .black.opacity(0.6), radius: 2)
+                            .lineLimit(1)
+                            .padding(.horizontal, 10)
+                    }
                 }
+                .frame(maxWidth: .infinity, minHeight: 58, alignment: .bottom)
+                .background(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black.opacity(0.62), location: 0),
+                            .init(color: .black.opacity(0.86), location: 1),
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                )
             }
-            .frame(maxWidth: .infinity)
         }
     }
 

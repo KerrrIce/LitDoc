@@ -69,6 +69,10 @@ final class PNGOptimizer {
     }
 
     static let tag = "com.lez.cloppy.optimised"   // xattr on files, type on the pasteboard
+    // J06 r2 (§5.7): "Restore original" items carry THIS type instead — they are not
+    // optimised files (the original has no marker); a future clipboard watcher must
+    // recognise both as Cloppy's own writes.
+    static let restoredTag = "com.lez.cloppy.restored"
 
     private let config: Config
     private let queue = DispatchQueue(label: "com.lez.cloppy.optimiser")  // serial: one file at a time
@@ -82,6 +86,12 @@ final class PNGOptimizer {
     // optimal" / "error"), delivered on the main thread, because cards are main-thread only.
     // nil (one-shot --optimise-copy mode) means no UI is watching.
     var onResult: ((ResultEvent) -> Void)?
+
+    // J06 r2 (§5.6/§5.7): the "Copy results to the clipboard" switch, read at the moment a
+    // result is ready (the pasteboard write follows the publish, so the flag is checked
+    // exactly there). The app delegate points it at Settings; the default (one-shot mode,
+    // which has no pasteboard side effects anyway) is on.
+    var clipboardEnabled: () -> Bool = { true }
 
     // J03d round 2: stage transitions for the running card ("waiting" is the watcher's), also
     // on the main thread. The card jumps its progress ring forward when a stage ends early.
@@ -450,6 +460,7 @@ final class PNGOptimizer {
     // MARK: - pasteboard (§5.1 step 5)
 
     private func putOnPasteboard(path: String, data: Data) {
+        guard clipboardEnabled() else { return }   // §5.6: off → no clipboard write at all
         let name = config.pasteboardName
         DispatchQueue.main.async {
             if !Pasteboard.writeItem(path: path, data: data, name: name) {
@@ -459,17 +470,51 @@ final class PNGOptimizer {
     }
 
     // Card actions (Restore — job J03/J02b) write the very same item; main thread only.
+    // J06 r2 (§5.7): the marker type is a parameter — results carry com.lez.cloppy.optimised,
+    // "Restore original" carries com.lez.cloppy.restored.
     enum Pasteboard {
+        // J06 r2 (§5.7 order proof): with --debug-commands the result writers log the
+        // published file's marker state AT THE MOMENT of the clipboard write — the
+        // "clipboard write: marker present" line is the test-visible half of "marked
+        // before copied" (the marker is set on the temp file before the exclusive rename
+        // that publishes it; the write follows the publish by construction).
+        static var debugVerifyMarker = false
+
+        private static func verifyMarker(path: String, marker: String) {
+            guard debugVerifyMarker, marker == PNGOptimizer.tag else { return }
+            Log.write("clipboard write: marker "
+                      + (Xattr.has(PNGOptimizer.tag, path: path) ? "present" : "MISSING")
+                      + " on \(path)")
+        }
+
         // One item: PNG data + file URL + path string + the marker type (mirrors Clop's
         // copyImageFilePath = true). NSPasteboard(name:) with --pasteboard so tests never touch
         // the user's real clipboard.
         @discardableResult
-        static func writeItem(path: String, data: Data, name: String?) -> Bool {
+        static func writeItem(path: String, data: Data, name: String?,
+                             marker: String = PNGOptimizer.tag) -> Bool {
             assert(Thread.isMainThread)
+            verifyMarker(path: path, marker: marker)
             let pasteboard = NSPasteboard(name: name.map { NSPasteboard.Name($0) } ?? .general)
             pasteboard.clearContents()
             let item = NSPasteboardItem()
             item.setData(data, forType: .png)
+            item.setString(URL(fileURLWithPath: path).absoluteString, forType: .fileURL)
+            item.setString(path, forType: .string)
+            item.setString("true", forType: NSPasteboard.PasteboardType(marker))
+            return pasteboard.writeObjects([item])
+        }
+
+        // A PDF result (§5.7): a FILE item like Finder's copy — file URL + absolute path +
+        // the marker type, NO PDF data (the user's clipboard panel reads the file; a normal
+        // paste pastes the file reference).
+        @discardableResult
+        static func writeFileItem(path: String, name: String?) -> Bool {
+            assert(Thread.isMainThread)
+            verifyMarker(path: path, marker: PNGOptimizer.tag)
+            let pasteboard = NSPasteboard(name: name.map { NSPasteboard.Name($0) } ?? .general)
+            pasteboard.clearContents()
+            let item = NSPasteboardItem()
             item.setString(URL(fileURLWithPath: path).absoluteString, forType: .fileURL)
             item.setString(path, forType: .string)
             item.setString("true", forType: NSPasteboard.PasteboardType(PNGOptimizer.tag))
