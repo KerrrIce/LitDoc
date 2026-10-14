@@ -1,9 +1,9 @@
 # Cloppy
 
-Cloppy is a small menu-bar app that optimises PNG screenshots — today only files appearing
-in `~/Documents/ScreenShots`. [Clop](https://lowtechguys.com/clop/) stays installed for
-videos; Cloppy takes over its ScreenShots automation (see "Cut-over from Clop" below — done
-by the supervisor with the user's OK, not yet run).
+Cloppy is a small menu-bar app that optimises PNG screenshots — files appearing in the
+monitored folders (default: `~/Documents/ScreenShots`), and PNGs dropped on its drop zone.
+[Clop](https://lowtechguys.com/clop/) stays installed for videos; Cloppy takes over its
+ScreenShots automation (the cut-over has run).
 
 ## What it does today
 
@@ -11,35 +11,62 @@ by the supervisor with the user's OK, not yet run).
    handled) is optimised with Clop's exact recipe:
    `pngquant --speed 4 --quality 0-100` then `oxipng -o 2 --strip safe`
    (≈ −73 % on a real screenshot, no visible loss, the 144 dpi `pHYs` marker kept).
-2. The **original stays untouched** in ScreenShots (it only gains a `com.lez.cloppy.optimised`
-   marker so it is never processed twice). The optimised **copy lands in
-   `~/Documents/OptimizedPics`** and goes on the clipboard.
+2. The **original stays untouched** in the monitored folder (it only gains a
+   `com.lez.cloppy.optimised` marker so it is never processed twice). The optimised
+   **copy lands in the PNG output folder** (default `~/Documents/CloppyBk`) and goes on
+   the clipboard.
 3. A result card (bottom-right, 8 s, pauses on hover) shows the saving. Click opens the copy,
    dragging the card drags the file out; buttons: ⓧ close, **Restore original** (puts the
    untouched screenshot on the clipboard), **Show in Finder**, **Share** (AirDrop, Mail,
    Blip; LocalSend opens the app directly — its share extension does not deliver here).
-4. The menu-bar icon has **Pause automatic optimisation** (while paused nothing new is
-   touched, and screenshots that arrive during the pause stay untouched after Resume too),
-   **Open log** and **Quit Cloppy** (stays quit; a crash is restarted by launchd).
+4. The menu-bar icon has **Settings…** (⌘,), **Pause automatic optimisation** (while
+   paused nothing new is touched, and screenshots that arrive during the pause stay
+   untouched after Resume too), **Open log** and **Quit Cloppy** (stays quit; a crash is
+   restarted by launchd).
 
 Clipboard watching and PDF compression are planned (PLAN.md); the drag-and-drop **drop
 zone exists (PNG only for now)**: while a PNG is dragged anywhere, a "Drag to optimize"
-zone appears bottom-right, and dropping PNGs on it saves optimised copies in
-`~/Documents/OptimizedPics` with the original untouched. One Cloppy runs per cache folder —
-a second instance exits with code 75.
+zone appears bottom-right, and dropping PNGs on it saves optimised copies in the PNG
+output folder with the original untouched. One Cloppy runs per cache folder — a second
+instance exits with code 75.
+
+## Settings
+
+**Settings… (⌘,)** in the menu bar opens a small window (Cloppy comes to the front while
+it is open; still no Dock icon):
+
+- **Monitored folders** — every folder whose new PNGs are optimised (top level only,
+  PNG-only filters). Default: `~/Documents/ScreenShots`; an empty list is allowed (then
+  only the drop zone works). A folder **added** at runtime handles only PNGs that arrive
+  after it was added; a **removed** folder stops being watched immediately; a **missing**
+  folder is shown as missing and logged once, and picked up again once it exists.
+- **PNG output** — where screenshot copies and dropped PNGs go. Default
+  `~/Documents/CloppyBk`. A change applies from the next file on; existing copies stay
+  where they are.
+- **PDF output** — where compressed PDF copies will go (used from job J06). Default
+  `~/Documents/CloppyBk`.
+
+Every change is saved at once (no OK/Apply). An output folder can never be a monitored
+folder — refused with a short inline message. Everything lives in
+`~/Library/Application Support/Cloppy/settings.json` (pretty-printed JSON, written
+atomically; a corrupt file is renamed `settings.json.corrupt-<timestamp>` and rebuilt from
+the defaults). For tests and old LaunchAgents, `--watch`/`--optimized-dir` still override
+everything (the window then shows the folders read-only, "set by the command line") and
+`--settings-file <path>` points the store elsewhere.
 
 ## How it works
 
 | Piece | What it does |
 |---|---|
-| `Sources/FolderWatcher.swift` | FSEvents on the watched folder (size-stable wait, like `dmg-watch`), a safety rescan every 60 s for files whose event was missed, restart on FSEvents trouble. Pause-aware. |
-| `Sources/PNGOptimizer.swift` | Serial pngquant → oxipng pipeline; the tools only ever touch copies under `~/Library/Caches/Cloppy/work/`. Writes the copy to OptimizedPics, tags the original, updates the clipboard. |
+| `Sources/FolderWatcher.swift` | FSEvents per monitored folder (size-stable wait, like `dmg-watch`), a safety rescan every 60 s for files whose event was missed, restart on FSEvents trouble. Pause-aware. |
+| `Sources/Settings.swift` + `SettingsWindow.swift` | The settings store (settings.json) and the Settings window; the WatchManager keeps one watcher per monitored folder in sync with the store. |
+| `Sources/PNGOptimizer.swift` | Serial pngquant → oxipng pipeline; the tools only ever touch copies under `~/Library/Caches/Cloppy/work/`. Writes the copy to the PNG output folder, tags the original, updates the clipboard. |
 | `Sources/ResultCards.swift` + `ShareServices.swift` | The result cards and their Share targets. |
 | `Sources/MenuBar.swift` | Status item, pause bookkeeping, Open log, Quit. |
 | `Sources/SingleInstance.swift` | `flock` on `<cache>/cloppy.lock`; a second instance on the same cache exits 75. |
 | `build.sh` → `Cloppy.app` | Swift/AppKit, `LSUIElement` (no Dock icon), ad-hoc signed. |
 | LaunchAgent `com.lez.cloppy` | Runs the app at login; `KeepAlive {SuccessfulExit: false}` restarts crashes but not Quit. |
-| `tests/J02.sh`, `tests/J03.sh`, `tests/J07.sh` | The PNG/folder tests, the card tests, and the menu-bar/install tests (all against scratch folders under `/tmp`). |
+| `tests/J02.sh`, `tests/J03.sh`, `tests/J05.sh`, `tests/J07.sh`, `tests/J10.sh`, `tests/J11.sh` | The PNG/folder tests, the card tests, the drop-zone tests, the menu-bar/install tests, the audit-fix tests and the settings tests (all against scratch folders under `/tmp`). |
 
 `~/Customization/screenshot-cleanup` trashes ScreenShots and OptimizedPics files older than
 30 days at every login and empties Cloppy's caches.
@@ -53,10 +80,12 @@ a second instance exits with code 75.
 ```
 
 It installs `~/Library/Application Support/Cloppy/Cloppy.app` and
-`~/Library/LaunchAgents/com.lez.cloppy.plist` (arguments: the app binary +
-`--watch /Users/lez/Documents/ScreenShots`; log `~/Library/Logs/cloppy.log`). Re-run
-`./install.sh` after any change under `Sources/`. Uninstall keeps the log and
-`~/Documents/OptimizedPics`; it removes `~/Library/Caches/Cloppy`.
+`~/Library/LaunchAgents/com.lez.cloppy.plist` (arguments: the app binary alone — the
+monitored and output folders come from `settings.json`, see "Settings"; log
+`~/Library/Logs/cloppy.log`). `--watch` without `--label`/`--prefix` is refused: folders
+are set in Cloppy's Settings window now. Re-run `./install.sh` after any change under
+`Sources/`. Uninstall keeps the log, `~/Documents/CloppyBk` and the settings file
+(`settings.json`); it removes `~/Library/Caches/Cloppy`.
 
 **First run:** macOS asks for access to the **Documents** folder (the watched folder and
 OptimizedPics live there). Allow it — without it the app cannot read ScreenShots.
@@ -71,10 +100,11 @@ OptimizedPics live there). Allow it — without it the app cannot read ScreenSho
 With `--prefix` everything (app, plist, agent output) lives under that folder; nothing is
 written to `~/Library`. `--label` and `--prefix` are only accepted **together** (both or
 neither — never one alone), the label must then be `com.lez.cloppy.<something>` (never
-exactly `com.lez.cloppy`), `--watch` must be given and must not be `~/Documents/ScreenShots`,
-and any `--cache-dir`/`--log`/`--optimized-dir` not given as extra arguments is appended
-under the prefix (one pointing at the real cache/log/OptimizedPics is refused) — a test
-install never shares anything with the live one. All plist values are XML-escaped, and the
+exactly `com.lez.cloppy`), `--watch` must be given (test layouts keep the command-line mode,
+so the test agent never reads or writes the real settings file) and must not be
+`~/Documents/ScreenShots`, and any `--cache-dir`/`--log`/`--optimized-dir` not given as
+extra arguments is appended under the prefix (one pointing at the real cache/log/output
+folder is refused) — a test install never shares anything with the live one. All plist values are XML-escaped, and the
 new plist is written and `plutil -lint`ed **before** the old job is booted out.
 
 ## Logs
@@ -95,7 +125,11 @@ new plist is written and `plutil -lint`ed **before** the old job is booted out.
 ## Debug flags
 
 `--print-config` (resolved settings, then exit), `--optimise-copy <file>` (one-shot copy
-into `--optimized-dir`), `--pasteboard <name>` (never touch the real clipboard),
+into `--optimized-dir`), `--settings-file <path>` (point the settings store elsewhere —
+tests always pass one under `/tmp`), `--debug-default-root <dir>` (build the store's
+defaults under `<dir>` instead of the home folder), `--debug-no-activate` (show windows
+without activating Cloppy), `--pdf-dir <folder>` (command-line PDF output),
+`--pasteboard <name>` (never touch the real clipboard),
 `--rescan-interval <s>`, `--debug-commands` (drive the cards and the menu bar via
 distributed notifications — `dump`, `action`, `click`, … and `menu`, `menu pause|resume`,
 `menu open-log`, `menu quit`; posted with `tests/postdebug.swift`),

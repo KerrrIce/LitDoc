@@ -27,6 +27,12 @@ struct Config {
     let optimiseCopy: String?     // one-shot: optimise a copy of this file into --optimized-dir, then exit
     let toolTimeout: Double       // per-tool deadline in seconds (audit A04); SIGTERM, then SIGKILL
     let debugFail: DebugFail?     // tests only (audit A06): fail one publishing step on purpose
+    let pdfDir: String?           // J11: command-line PDF output (default: --optimized-dir's)
+    let settingsFile: String      // J11: the settings store (file mode only)
+    let debugDefaultRoot: String? // J11 tests: build the store defaults under this root, not ~
+    let debugNoActivate: Bool     // J11 tests: show windows without activating Cloppy
+    let settingsFromCommandLine: Bool  // J11: --watch/--optimized-dir given → the store is
+                                       // neither read nor written; folders come from the flags
 
     private static let usage = [
         "usage: Cloppy [--watch <folder>] [--optimized-dir <folder>] [--cache-dir <folder>]",
@@ -35,10 +41,18 @@ struct Config {
         "              [--optimise-copy <file>] [--debug-commands] [--show-in-screenshots]",
         "              [--debug-no-fsevents] [--print-config] [--help]",
         "",
-        "  --watch <folder>            folder to watch for new PNGs (default: none)",
-        "  --optimized-dir <folder>    where the optimised copies are written (watched-folder",
-        "                              screenshots and dropped PNGs); must NOT be the --watch",
-        "                              folder (default: ~/Documents/OptimizedPics)",
+        "  --watch <folder>            folder to watch for new PNGs (command-line mode; the",
+        "                              installed app reads its folders from settings.json —",
+        "                              the Settings window, ⌘,)",
+        "  --optimized-dir <folder>    where the optimised copies are written (command-line",
+        "                              mode; the installed app uses the Settings window);",
+        "                              must NOT be the --watch folder",
+        "  --pdf-dir <folder>          PDF output folder (command-line mode only; defaults to",
+        "                              --optimized-dir; stored and shown until job J06 uses it)",
+        "  --settings-file <path>      the settings store (default:",
+        "                              ~/Library/Application Support/Cloppy/settings.json);",
+        "                              ignored — never read, never written — with",
+        "                              --watch/--optimized-dir (tests always pass one under /tmp)",
         "  --cache-dir <folder>        cache root with clipboard/ and work/ inside",
         "                              (default: ~/Library/Caches/Cloppy)",
         "  --log <file>                log file (default: ~/Library/Logs/cloppy.log)",
@@ -74,6 +88,10 @@ struct Config {
         "                              (tests)",
         "  --debug-fail <step>         tests only: make one publishing step fail — tag-copy,",
         "                              publish or tag-original (nothing may be left behind)",
+        "  --debug-default-root <dir>  tests: build the default settings (monitored folder,",
+        "                              output folders) under <dir> instead of the home folder",
+        "  --debug-no-activate         tests: bring Cloppy's windows to the front WITHOUT",
+        "                              activating the app or touching the user's front app",
         "  --print-config              print the resolved settings and exit",
         "  --help                      show this help and exit",
     ].joined(separator: "\n")
@@ -101,26 +119,35 @@ struct Config {
         var debugNoDragMonitor = false
         var debugMouseButtonsUp = false
         var debugSlowDragRead: Double?
+        var pdfDir: String?
+        var settingsFile: String?
+        var debugDefaultRoot: String?
+        var debugNoActivate = false
 
         var i = 1
+        var gaveOptimizedDir = false
         while i < args.count {
             let arg = args[i]
             switch arg {
             case "--watch", "--optimized-dir", "--cache-dir", "--log", "--tools-dir",
                  "--pasteboard", "--rescan-interval", "--optimise-copy", "--debug-slow-tools",
-                 "--tool-timeout", "--debug-fail", "--drag-pasteboard", "--debug-slow-drag-read":
+                 "--tool-timeout", "--debug-fail", "--drag-pasteboard", "--debug-slow-drag-read",
+                 "--pdf-dir", "--settings-file", "--debug-default-root":
                 guard i + 1 < args.count, !args[i + 1].hasPrefix("-") else {
                     usageError("missing value for \(arg)")
                 }
                 let value = args[i + 1]
                 switch arg {
                 case "--watch": watch = resolveWatchFolder(value)
-                case "--optimized-dir": optimizedDir = expand(value)
+                case "--optimized-dir": optimizedDir = expand(value); gaveOptimizedDir = true
                 case "--cache-dir": cacheDir = expand(value)
                 case "--log": logFile = expand(value)
                 case "--tools-dir": toolsDir = expand(value)
                 case "--pasteboard": pasteboardName = value
                 case "--drag-pasteboard": dragPasteboardName = value
+                case "--pdf-dir": pdfDir = expand(value)
+                case "--settings-file": settingsFile = expand(value)
+                case "--debug-default-root": debugDefaultRoot = expand(value)
                 case "--rescan-interval":
                     guard let seconds = Double(value), seconds > 0 else {
                         usageError("--rescan-interval needs a positive number of seconds, got: \(value)")
@@ -167,6 +194,9 @@ struct Config {
             case "--debug-mouse-buttons-up":
                 debugMouseButtonsUp = true
                 i += 1
+            case "--debug-no-activate":
+                debugNoActivate = true
+                i += 1
             case "--print-config":
                 printConfig = true
                 i += 1
@@ -198,13 +228,23 @@ struct Config {
             debugSlowDragRead: debugSlowDragRead ?? 0,
             optimiseCopy: optimiseCopy,
             toolTimeout: toolTimeout ?? 120,
-            debugFail: debugFail
+            debugFail: debugFail,
+            pdfDir: pdfDir,
+            settingsFile: settingsFile ?? expand("~/Library/Application Support/Cloppy/settings.json"),
+            debugDefaultRoot: debugDefaultRoot,
+            debugNoActivate: debugNoActivate,
+            settingsFromCommandLine: watch != nil || gaveOptimizedDir
         )
         // J02b: the optimized dir must never be the watched folder — Cloppy would watch (and
         // re-process) its own tagged copies, and a screenshot would collide with itself.
         // Both sides resolved like FSEvents sees them (realpath, /tmp → /private/tmp).
         if let watch, watch == resolving(config.optimizedDir) {
             usageError("--watch and --optimized-dir must not be the same folder: \(watch)")
+        }
+        if let watch, let pdfDir = config.pdfDir, watch == resolving(pdfDir) {
+            // J11: an output folder can never be a monitored folder (PLAN §5.6) — the same
+            // rule the Settings store enforces, checked here for the command-line overrides.
+            usageError("--watch and --pdf-dir must not be the same folder: \(watch)")
         }
         if printConfig {  // resolved settings only: nothing is created, nothing is logged
             print("watch: \(watch ?? "none")")
@@ -226,6 +266,15 @@ struct Config {
             print("optimiseCopy: \(optimiseCopy ?? "none")")
             print("toolTimeout: \(config.toolTimeout)")
             print("debugFail: \(debugFail?.rawValue ?? "none")")
+            print("pdfDir: \(pdfDir ?? "same as optimizedDir")")
+            print("debugNoActivate: \(debugNoActivate)")
+            // J11: the settings the app would run with (read-only — nothing is created)
+            let preview = Settings.peek(config: config)
+            print("settingsMode: \(preview.mode)")
+            print("settingsFile: \(preview.file)")
+            print("monitoredFolders: \(preview.monitored.isEmpty ? "none" : preview.monitored.joined(separator: " | "))")
+            print("pngOutputFolder: \(preview.png)")
+            print("pdfOutputFolder: \(preview.pdf)")
             exit(0)
         }
         return config
@@ -266,10 +315,11 @@ struct Config {
         return String(cString: resolved)
     }
 
-    // realpath, tolerating a tail that does not exist yet (the optimized dir is created only
-    // when first needed): resolve the deepest existing ancestor, then re-attach the rest —
-    // so "/tmp/x/opt" and "/private/tmp/x/opt" compare equal in the same-folder guard.
-    private static func resolving(_ path: String) -> String {
+    // realpath, tolerating a tail that does not exist yet (the optimized dir and the
+    // settings folders are created only when needed): resolve the deepest existing
+    // ancestor, then re-attach the rest — so "/tmp/x/opt" and "/private/tmp/x/opt"
+    // compare equal in the same-folder guard. J11: also Settings' canonical form.
+    static func resolving(_ path: String) -> String {
         var partial = path
         var tail: [String] = []
         while true {

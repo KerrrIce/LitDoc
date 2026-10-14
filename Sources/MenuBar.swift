@@ -58,22 +58,29 @@ final class MenuBar {
 
     private let config: Config
     private let statusItem: NSStatusItem     // retained here or the icon vanishes at once
+    private let settingsItem: NSMenuItem     // J11: Settings… (Cmd-,), above Pause (PLAN §5.6)
     private let pauseItem: NSMenuItem
     private let openLogItem: NSMenuItem
     private let quitItem: NSMenuItem
 
     let pause = PauseState()                 // shared with the FolderWatcher (AppDelegate wires it)
 
+    // J11: the Settings item's action — AppDelegate wires it to SettingsUI.open().
+    var onSettings: (() -> Void)?
+
     init(config: Config) {
         self.config = config
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        settingsItem = NSMenuItem(title: "Settings…",
+                                  action: #selector(openSettingsAction), keyEquivalent: ",")
         pauseItem = NSMenuItem(title: "Pause automatic optimisation",
                                 action: #selector(togglePause), keyEquivalent: "")
         openLogItem = NSMenuItem(title: "Open log", action: #selector(openLogAction), keyEquivalent: "")
         quitItem = NSMenuItem(title: "Quit Cloppy", action: #selector(quitAction), keyEquivalent: "")
-        for item in [pauseItem, openLogItem, quitItem] { item.target = self }
+        for item in [settingsItem, pauseItem, openLogItem, quitItem] { item.target = self }
 
         let menu = NSMenu()
+        menu.addItem(settingsItem)
         menu.addItem(pauseItem)
         menu.addItem(openLogItem)
         menu.addItem(.separator())
@@ -84,6 +91,11 @@ final class MenuBar {
     }
 
     // MARK: - actions (menu items and debug commands share these)
+
+    @objc private func openSettingsAction() { openSettings() }
+
+    // The Settings… item and the `menu settings` debug command share this.
+    func openSettings() { onSettings?() }
 
     @objc private func togglePause() { setPaused(!pause.isPaused) }
 
@@ -134,6 +146,7 @@ final class MenuBar {
     func handle(_ command: String) {
         switch command {
         case "menu": dump()
+        case "menu settings": openSettings()
         case "menu pause": setPaused(true)
         case "menu resume": setPaused(false)
         case "menu open-log": openLog()
@@ -145,7 +158,7 @@ final class MenuBar {
     // The items with their titles/states plus the icon name (tests/J07.sh M1 parses this).
     private func dump() {
         Log.write("menu icon=\(iconName) paused=\(pause.isPaused ? "yes" : "no")")
-        for (index, item) in [pauseItem, openLogItem, quitItem].enumerated() {
+        for (index, item) in [settingsItem, pauseItem, openLogItem, quitItem].enumerated() {
             Log.write("menu item \(index) title=\"\(item.title)\" enabled=\(item.isEnabled ? 1 : 0)")
         }
     }

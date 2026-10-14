@@ -33,14 +33,19 @@ if let source = config.optimiseCopy {
 config.prepareFilesystem()
 Log.open(path: config.logFile)
 SingleInstance.take(cacheDir: config.cacheDir)   // one Cloppy per cache dir (J07): exit 75 if taken
+// J11: the settings store (settings.json, or the command-line overrides) — loaded only
+// AFTER the lock is ours, so an instance that is about to exit 75 never reads, writes or
+// renames the file. Command-line mode (--watch/--optimized-dir) does not touch it at all.
+let settings = Settings(config: config)
 // Audit A02 sweep — only AFTER the lock is ours (J10 round 2): a second instance that is
 // about to exit 75 must remove nothing, least of all a temp the running one is publishing.
-// Only temps over ten minutes old go anyway; see removeStaleTempCopies.
-PNGOptimizer.removeStaleTempCopies(in: config.optimizedDir)
+// Only temps over ten minutes old go anyway; see removeStaleTempCopies. J11: the sweep
+// targets the store's PNG output (the folder copies land in).
+PNGOptimizer.removeStaleTempCopies(in: settings.pngOutput)
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)  // no Dock icon; Info.plist has LSUIElement too
-let delegate = AppDelegate(config: config)
+let delegate = AppDelegate(config: config, settings: settings)
 app.delegate = delegate
 delegate.installSignalHandlers()
 app.run()

@@ -29,15 +29,42 @@ final class FolderWatcher {
     private static let pngTrailer = Data([0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,   // IEND chunk:
                                           0xAE, 0x42, 0x60, 0x82])                          // len+type+CRC
 
-    // FSEventStreamCallback is a C function pointer and cannot capture context; the app has at
-    // most one watcher, parked here for the callback to find.
-    static var current: FolderWatcher?
+    // FSEventStreamCallback is a C function pointer and cannot capture context. J11:
+    // several folders can be monitored at once, so the watchers (one per monitored
+    // folder, each with its own stream and queue) park in a registry keyed by their
+    // realpath'd folder; the callback finds the owner of each event by its parent
+    // directory. The registry itself is a plain lock-guarded dictionary - it is touched
+    // from every watcher's stream queue, not just one.
+    private static let registryLock = NSLock()
+    private static var registry: [String: FolderWatcher] = [:]
+
+    static func register(_ watcher: FolderWatcher, folder: String) {
+        registryLock.lock(); defer { registryLock.unlock() }
+        registry[folder] = watcher
+    }
+
+    static func unregister(folder: String) {
+        registryLock.lock(); defer { registryLock.unlock() }
+        registry.removeValue(forKey: folder)
+    }
+
+    static func watcher(forEventPath path: String) -> FolderWatcher? {
+        registryLock.lock(); defer { registryLock.unlock() }
+        return registry[(path as NSString).deletingLastPathComponent]
+    }
 
     private let folder: String          // realpath'd (Config), like dmg-watch: FSEvents reports /private/…
     private let config: Config
     private let optimizer: PNGOptimizer
+    private let settings: Settings        // J11: the PNG output folder is read here at the
+                                          // moment a file is processed, so a Settings
+                                          // change applies from the next file on
     private let pause: PauseState        // J07: while paused nothing new is accepted; files
                                         // added inside a pause window stay skipped after Resume
+    private let since: Date?             // J11: a folder ADDED at runtime handles only PNGs
+                                          // arriving after the add - its rescans ignore any
+                                          // older "date added" (nil = folders present at
+                                          // launch: keep the 10-minute lookback)
     private let eventQueue = DispatchQueue(label: "com.lez.cloppy.watcher")  // serial; owns everything below
     private var pending = Set<String>() // queued or being waited on or being optimised
     private var stream: FSEventStreamRef?
@@ -61,11 +88,14 @@ final class FolderWatcher {
     }
     private var failures: [String: FailureRecord] = [:]
 
-    init(folder: String, config: Config, optimizer: PNGOptimizer, pause: PauseState) {
+    init(folder: String, config: Config, optimizer: PNGOptimizer, pause: PauseState,
+         settings: Settings, since: Date? = nil) {
         self.folder = folder
         self.config = config
         self.optimizer = optimizer
         self.pause = pause
+        self.settings = settings
+        self.since = since
     }
 
     // J03d round 2 UI callbacks, delivered on the main thread: the card appears the moment a
@@ -80,13 +110,13 @@ final class FolderWatcher {
     }
 
     func start() {
-        FolderWatcher.current = self
         // (audit A05) Everything below touches state owned by eventQueue (the stream, the
         // rescan/timer bookkeeping, pending): the stream is started, the FIRST rescan runs
         // and the timer is created ON that queue — never on the calling thread, where an
         // FSEvents delivery could already be racing the startup rescan.
         eventQueue.async { [weak self] in
             guard let self else { return }
+            FolderWatcher.register(self, folder: self.folder)
             if self.config.debugNoFSEvents {
                 Log.write("fsevents disabled (--debug-no-fsevents); rescans every \(self.config.rescanInterval) s only")
             } else {
@@ -102,17 +132,34 @@ final class FolderWatcher {
         }
     }
 
+    // J11: the folder was removed from the monitored list (or went missing / conflicts
+    // with an output folder). Stop the stream and the timer, forget the pending files;
+    // files already inside the optimiser finish normally (it owns its own queue) - the
+    // completion then finds a nil weak self and simply drops the bookkeeping.
+    func stop() {
+        eventQueue.async { [weak self] in
+            guard let self else { return }
+            self.rescanTimer?.cancel()
+            self.rescanTimer = nil
+            self.stopStream()
+            self.pending.removeAll()
+            FolderWatcher.unregister(folder: self.folder)
+            Log.write("no longer watching \(self.folder)")
+        }
+    }
+
     // MARK: - FSEvents (dmg-watch.swift pattern)
 
     private static let callback: FSEventStreamCallback = { _, _, count, eventPaths, eventFlags, _ in
         let paths = unsafeBitCast(eventPaths, to: NSArray.self) as! [String]
-        guard let watcher = FolderWatcher.current else { return }
-        var trouble = false
         for i in 0..<count {
-            if watcher.processEvent(path: paths[i], flags: Int(eventFlags[i])) { trouble = true }
+            guard let watcher = FolderWatcher.watcher(forEventPath: paths[i]) else { continue }
+            // Restart only after the whole batch, off the FSEvents callback stack (see
+            // scheduleStreamRestart).
+            if watcher.processEvent(path: paths[i], flags: Int(eventFlags[i])) {
+                watcher.scheduleStreamRestart()
+            }
         }
-        // Restart only after the whole batch, off the FSEvents callback stack (see below).
-        if trouble { watcher.scheduleStreamRestart() }
     }
 
     // One event from the stream; true = trouble flag seen (stream should be restarted).
@@ -275,7 +322,7 @@ final class FolderWatcher {
         dispatchPrecondition(condition: .onQueue(eventQueue))
         // J02b: folder mode writes an optimised COPY into --optimized-dir; the original stays
         // untouched in the watched folder (only the marker xattr is added, inside the optimiser).
-        optimizer.optimise(path: path, mode: .folderCopy(to: config.optimizedDir)) { [weak self] outcome in
+        optimizer.optimise(path: path, mode: .folderCopy(to: settings.pngOutput)) { [weak self] outcome in
             guard let self else { return }
             self.eventQueue.async { self.finished(path, outcome: outcome) }
         }
@@ -321,6 +368,8 @@ final class FolderWatcher {
     // whose FSEvents event never arrived. Files whose "date added" falls inside a pause
     // window are skipped, silently: they arrived while Cloppy was paused and stay untouched
     // after Resume too (J07) — logging would echo them on every rescan for 10 minutes.
+    // J11: a folder added at runtime passes `since` — its rescans only ever pick up PNGs
+    // that arrived AFTER the add, never the files that were already in it.
     private func rescan() {
         dispatchPrecondition(condition: .onQueue(eventQueue))
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder) else { return }
@@ -330,6 +379,8 @@ final class FolderWatcher {
             guard !pending.contains(path), !failedUnchanged(path) else { continue }
             guard isCandidate(path, logIgnored: false), let added = addedOn(path),
                   Date().timeIntervalSince(added) <= FolderWatcher.recentWindow,
+                  !(since.map { added < $0 } ?? false),   // J11: added before the folder was
+                                                          // added to the list? never picked up
                   !pause.covers(added) else { continue }
             Log.write("found by rescan \(path)")
             acceptPending(path)

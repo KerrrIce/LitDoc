@@ -185,6 +185,7 @@ final class DropZone {
     private let config: Config
     private let optimizer: PNGOptimizer
     private let cards: ResultCards
+    private let settings: Settings      // J11: the PNG output folder, read per drop
     let panel: NSPanel
     let view: DropZoneView
     private let model = DropZoneModel()
@@ -199,10 +200,11 @@ final class DropZone {
                                             // per drag (J05 r2) — draggingUpdated must not
                                             // re-read the pasteboard at ~60 Hz while hovering
 
-    init(config: Config, optimizer: PNGOptimizer, cards: ResultCards) {
+    init(config: Config, optimizer: PNGOptimizer, cards: ResultCards, settings: Settings) {
         self.config = config
         self.optimizer = optimizer
         self.cards = cards
+        self.settings = settings
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: DropZone.width, height: DropZone.height),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
@@ -390,7 +392,8 @@ final class DropZone {
         Log.write("dropped \(urls.count) file(s)")
         for url in urls {
             cards.showRunning(path: url.path)
-            optimizer.optimise(path: url.path, mode: .copy(to: config.optimizedDir, forDrop: true)) { _ in }
+            // J11: the PNG output folder comes from the Settings store at drop time.
+            optimizer.optimise(path: url.path, mode: .copy(to: settings.pngOutput, forDrop: true)) { _ in }
         }
     }
 

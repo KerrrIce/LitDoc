@@ -193,12 +193,14 @@ wait_for "menu icon=" 5
 ICON=$(menu_line 'icon=' | sed -nE 's/.*Z menu icon=([A-Za-z0-9.-]+) .*/\1/p')
 M1_ICON=0; [[ -n $ICON ]] && M1_ICON=1
 check M1-icon $M1_ICON "menu dump reports an icon: '$ICON'"
-wait_for 'menu item 0 title="Pause automatic optimisation"' 5
-check M1-item-pause $(( $? == 0 )) "item 0: $(menu_line 'item 0' | sed 's/^[^ ]* //')"
-wait_for 'menu item 1 title="Open log"' 5
-check M1-item-openlog $(( $? == 0 )) "item 1: $(menu_line 'item 1' | sed 's/^[^ ]* //')"
-wait_for 'menu item 2 title="Quit Cloppy"' 5
-check M1-item-quit $(( $? == 0 )) "item 2: $(menu_line 'item 2' | sed 's/^[^ ]* //')"
+wait_for 'menu item 0 title="Settings…"' 5
+check M1-item-settings $(( $? == 0 )) "item 0: $(menu_line 'item 0' | sed 's/^[^ ]* //')"
+wait_for 'menu item 1 title="Pause automatic optimisation"' 5
+check M1-item-pause $(( $? == 0 )) "item 1: $(menu_line 'item 1' | sed 's/^[^ ]* //')"
+wait_for 'menu item 2 title="Open log"' 5
+check M1-item-openlog $(( $? == 0 )) "item 2: $(menu_line 'item 2' | sed 's/^[^ ]* //')"
+wait_for 'menu item 3 title="Quit Cloppy"' 5
+check M1-item-quit $(( $? == 0 )) "item 3: $(menu_line 'item 3' | sed 's/^[^ ]* //')"
 check M1-not-paused $(( $(menu_line 'icon=' | grep -c 'paused=no') == 1 )) \
   "state at start: $(menu_line 'icon=' | sed 's/^[^ ]* //')"
 
@@ -209,11 +211,11 @@ wait_for "Z paused" 3
 check M2-paused-line $(( $? == 0 )) "log line: $(grep -F 'Z paused' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 menu_now
 M2_ICON=$(menu_line 'icon=' | sed -nE 's/.*Z menu icon=([A-Za-z0-9.-]+) .*/\1/p')
-M2_TITLE=$(menu_line 'item 0' | sed -nE 's/.*title="([^"]*)".*/\1/p')
+M2_TITLE=$(menu_line 'item 1' | sed -nE 's/.*title="([^"]*)".*/\1/p')
 M2_APP=0
 [[ -n $M2_ICON && $M2_ICON != $ICON && $M2_TITLE == "Resume automatic optimisation" ]] && M2_APP=1
 check M2-paused-appearance $M2_APP \
-  "while paused: icon '$ICON' -> '$M2_ICON', item 0 now '$M2_TITLE'"
+  "while paused: icon '$ICON' -> '$M2_ICON', item 1 now '$M2_TITLE'"
 
 cp "$REF" "$WATCH/paused-a.png"; chmod u+w "$WATCH/paused-a.png"
 sleep 7   # rescan every 5 s: at least one rescan must have seen (and skipped) it
@@ -337,8 +339,11 @@ I1_A=0; grep -qF "$REAL_APP" <<< "$I1_OUT" && I1_A=1
 check I1-app-path $I1_A "--print shows the real app path ($REAL_APP)"
 I1_B=0; grep -qF "$REAL_PLIST" <<< "$I1_OUT" && I1_B=1
 check I1-plist-path $I1_B "--print shows the real plist path ($REAL_PLIST)"
-I1_C=0; grep -qF -- "--watch" <<< "$I1_OUT" && grep -qF "$HOME/Documents/ScreenShots" <<< "$I1_OUT" && I1_C=1
-check I1-watch-arg $I1_C "--print shows --watch $HOME/Documents/ScreenShots"
+# J11: the real layout passes no --watch — the app reads its folders from settings.json
+I1_C=0; grep -qF "$HOME/Library/Application Support/Cloppy/settings.json" <<< "$I1_OUT" && I1_C=1
+check I1-settings-path $I1_C "--print shows the settings file path (no --watch any more)"
+I1_E=1; grep -qF -- "--watch" <<< "$I1_OUT" && I1_E=0
+check I1-no-watch-arg $I1_E "--print shows NO --watch (folders are set in the Settings window)"
 I1_D=0; grep -qF "$HOME/Library/Logs/cloppy.log" <<< "$I1_OUT" && I1_D=1
 check I1-log-path $I1_D "--print shows the real log path"
 if (( REAL_INSTALLED )); then
