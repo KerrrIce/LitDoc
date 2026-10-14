@@ -501,3 +501,8 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   cap) and J09c (screenshot-cleanup: A08 re-check before trashing) dispatched in parallel (disjoint repos);
   briefs `/tmp/cloppy-qc/briefs/J12.md`, `J09c.md`. A11 recorded as mitigated by J10 (install.sh pairing/isolation:
   no second agent can share the real cache any more).
+- J09c done: `c593f1b` — `still_old` re-runs the scan's find predicates on the single path right before `$TRASH`;
+  mismatch → `skipped <path>: changed since the scan` (not an error). T8 (fake trash replaces the next old file on
+  its first call) failed first (replacement trashed), passes after. Supervisor: diff reviewed; own run 30/30.
+  Merged in screenshot-cleanup: see its log. Not reinstalled (user runs its install.sh). A residual window between
+  the re-check and the trash call remains (path-based trash) — accepted.
