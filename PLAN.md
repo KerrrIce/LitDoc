@@ -199,6 +199,19 @@ writing the same name at the same moment; when anything fails, nothing is left i
   with PNG/PDF icons; highlights while hovered. Non-activating, hidden from screenshots, all Spaces.
 - On drop: each PNG → §5.1 + §5.2 (OptimizedPics), each PDF → §5.3, anything else ignored (folders too,
   in v1). Several files at once are queued; each gets its own card; the clipboard ends up with the last PNG.
+- Details settled for J05 (2026-10-14, user: "Yes, start J05"):
+  - **J05 handles PNGs only**; J06 adds PDFs (the zone then also appears for PDF drags). Until J06 a drag with
+    only PDFs shows no zone.
+  - A dropped original stays **completely** untouched — no marker xattr either (unlike screenshots); only the
+    copy in OptimizedPics is tagged. Its card appears at once with the progress ring (§5.4), buttons Show in
+    Finder and Share.
+  - Drags **from Cloppy's own cards** (drag-out) never show the zone: the card's drag item carries Cloppy's
+    pasteboard marker type `com.lez.cloppy.optimised`, and the zone ignores drags that contain it.
+  - **Pause** does not affect the drop zone (it is a manual action, not automatic optimisation).
+  - Place and size: on the screen the pointer is on when the drag is detected, bottom-right, card width
+    (196 pt) × about 120 pt; above the top card when the card stack is on that screen.
+  - Hides on mouse-up anywhere unless a drop is in progress, after a drop, and as a safety net when no drag
+    event arrived for 2 s and no mouse button is pressed.
 
 ## 6. Paths and identifiers
 
@@ -296,7 +309,7 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J02 | 1 | `PNGOptimizer` (§5.1, three output modes) + `FolderWatcher` (§4) on a scratch folder given as argument; headless | PNG quality + PNG folder tests that don't need UI (sizes, `pHYs`, pixel size, creation date, xattrs, no re-processing, burst of 5, ignored files, safety rescan) | — |
 | J03 | 2 | `ResultCards` (§5.4) incl. a debug flag `--show-in-screenshots` so QC can capture them | card position/stacking/hover/8 s/drag-out; Restore for folder PNGs | **show user** |
 | J04 | 3 | `ClipboardWatcher` (§5.2) | PNG clipboard tests | **deferred 2026-10-13** (user: screenshots only for now; started and stopped before any code) |
-| J05 | 4 | `DragMonitor` + `DropZone` (§5.5) + OptimizedPics output | drop zone tests | — |
+| J05 | 4 | `DragMonitor` + `DropZone` (§5.5) + OptimizedPics output — PNGs only; PDFs come with J06 | drop zone tests | started 2026-10-14; live install later (user OK) |
 | J06 | 4 | `PDFCompressor` (Clop adaptive DPI + recipe) + `RenderCheck` (§5.3) | PDF tests incl. the known-bad warning | **show user** |
 | J07 | 5 | `MenuBar` + `install.sh` (`--uninstall`) + LaunchAgent plist + README | install/uninstall into a **test** label and scratch folder first (plist and app under /tmp; `launchctl bootstrap` of the test label only) | — (user chose "install screenshots first", 2026-10-13) |
 | J08 | 5 | Live install (§6 paths) + Clop cut-over (§7) | §7 verification steps | **done 2026-10-13/14 (user OK)**; reinstalled with J10 2026-10-14 |
