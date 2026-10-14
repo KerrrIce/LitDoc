@@ -191,8 +191,8 @@ if ! swiftc -O -swift-version 5 -o "$S/postdebug" "$ROOT/tests/postdebug.swift" 
   print "FAIL setup — postdebug build failed"; cat "$S/postdebug-build.err"; exit 1
 fi
 
-REF="$FIX/Screenshot 2026-10-07 at 7.55.04 PM.png"
-OTHER="$FIX/Screenshot 2026-10-07 at 9.49.39 PM.png"
+REF=$(echo "$FIX"/Screenshot\ 2026-10-07\ at\ 7.55.04*PM.png)   # narrow-space names: glob it
+OTHER=$(echo "$FIX"/Screenshot\ 2026-10-07\ at\ 9.49.39*PM.png)
 [[ -f $REF && $(stat -f %z "$REF") -gt 50000 ]] || { print "FAIL setup — reference fixture missing"; exit 1 }
 [[ -f $OTHER && $(stat -f %z "$OTHER") -gt 50000 ]] || { print "FAIL setup — second fixture missing"; exit 1 }
 check S1 1 "fixtures ready ($(stat -f %z "$REF") + $(stat -f %z "$OTHER") bytes)"
@@ -255,7 +255,8 @@ check Q2-start 1 "app started (real FSEvents)"
 menu pause
 wait_for "Z paused" 3
 PAUSE_AT=$(date +%s)
-Q2_JSON=0; [[ -f $PJ ]] && [[ $(pause_json_field "$PJ" 'd["paused"]') == True ]] && Q2_JSON=1
+Q2_JSON=0
+[[ -f $PJ ]] && [[ $(pause_json_field "$PJ" 'd["paused"]') == True ]] && Q2_JSON=1
 check Q2-json-paused $Q2_JSON "pause.json written at Pause: $( [[ -f $PJ ]] && head -c 60 "$PJ" | tr '\n' ' ' || print "missing")"
 
 cp "$REF" "$WATCH/during.png"; chmod u+w "$WATCH/during.png"
@@ -264,10 +265,11 @@ Q2A_OPT=$(( $(count_log "optimised $OPT/during.png ") == 0 ))
 Q2A_TAG=0; tagged "$WATCH/during.png" && Q2A_TAG=1
 Q2A_COPY=0; [[ -e $OPT/during.png ]] && Q2A_COPY=1
 check Q2-while-paused $(( Q2A_OPT && ! Q2A_TAG && ! Q2A_COPY )) \
-  "while paused: optimised=$Q2A_OPT marker=$Q2A_TAG copy=$Q2A_COPY"
+  "while paused: optimised lines=$(count_log "optimised $OPT/during.png ") marker=$Q2A_TAG copy=$Q2A_COPY"
 
 stop_app_checked Q2a-stop
-Q2_JSON2=0; [[ $(pause_json_field "$PJ" 'd["paused"]') == True ]] && Q2_JSON2=1
+Q2_JSON2=0
+[[ -f $PJ ]] && [[ $(pause_json_field "$PJ" 'd["paused"]') == True ]] && Q2_JSON2=1
 check Q2-json-still-paused $Q2_JSON2 "pause.json still says paused after the SIGTERM"
 
 start_app   # same cache dir → the persisted pause state is loaded
@@ -302,7 +304,7 @@ Q2C_OPT=$(( $(count_log "optimised $OPT/during.png ") == 0 ))
 Q2C_TAG=0; tagged "$WATCH/during.png" && Q2C_TAG=1
 Q2C_COPY=0; [[ -e $OPT/during.png ]] && Q2C_COPY=1
 check Q2-after-resume-untouched $(( Q2C_OPT && ! Q2C_TAG && ! Q2C_COPY )) \
-  "after menu resume: optimised=$Q2C_OPT marker=$Q2C_TAG copy=$Q2C_COPY (still untouched)"
+  "after menu resume: optimised lines=$(count_log "optimised $OPT/during.png ") marker=$Q2C_TAG copy=$Q2C_COPY (still untouched)"
 
 cp "$OTHER" "$WATCH/after.png"; chmod u+w "$WATCH/after.png"
 if wait_for "optimised $OPT/after.png " 15; then
@@ -334,10 +336,11 @@ Q3=$S/q3
 rm -rf "$Q3"; mkdir -p "$Q3/watch" "$Q3/opt" "$S/cache-q3"
 WATCH=$(realpath "$Q3/watch"); OPT=$Q3/opt; TAG=q3
 print 'this is not json {' > "$S/cache-q3/pause.json"   # exists, but unreadable
+Q3_RESTORED_BEFORE=$(grep -c 'pause state restored' "$LOG")
 start_app
 wait_started 15 || check Q3-start 0 "app did not start"
 check Q3-start 1 "app started with a corrupt pause.json"
-Q3_LINES=$(grep -c 'pause state restored' "$LOG")
+Q3_LINES=$(( $(grep -c 'pause state restored' "$LOG") - Q3_RESTORED_BEFORE ))
 Q3_LINE=$(grep -F 'pause state restored' "$LOG" | tail -1 | sed 's/^[^ ]* //')
 Q3_ONE=0
 [[ $Q3_LINES == 1 && $Q3_LINE == *"unreadable"* && $Q3_LINE == *"running, 0 windows"* ]] && Q3_ONE=1
@@ -443,7 +446,7 @@ check Z-real-settings $Z_SETTINGS \
 BAD_CACHES=$(grep 'started Cloppy' "$LOG" | grep -vc 'cache=/tmp/cloppy-J12' || true)
 check Z-scratch-caches $(( BAD_CACHES == 0 )) \
   "$BAD_CACHES instance(s) ran outside the scratch cache ($S) — the real cache was never used"
-BAD_MONITOR=$(grep 'started Cloppy' "$LOG" | grep -vc 'noDragMonitor=1' || true)
+BAD_MONITOR=$(grep 'started Cloppy' "$LOG" | grep -vc 'noDragMonitor=true' || true)
 check Z-no-drag-monitor $(( BAD_MONITOR == 0 && $(count_log "drag monitor started (pasteboard=drag)") == 0 )) \
   "$BAD_MONITOR started line(s) without the flag; $(count_log 'drag monitor started (pasteboard=drag)') real drag-monitor line(s)"
 
