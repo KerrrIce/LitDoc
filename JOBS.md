@@ -506,3 +506,12 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   its first call) failed first (replacement trashed), passes after. Supervisor: diff reviewed; own run 30/30.
   Merged in screenshot-cleanup: see its log. Not reinstalled (user runs its install.sh). A residual window between
   the re-check and the trash call remains (path-based trash) — accepted.
+- J12 round 1 (`2f2164c`, `a28f933`, `ad55a3d`, `35c45ec`): A07 event-path pause test + `<cache>/pause.json`
+  (paused state + windows of the last 10 min; restored before the watchers start), A12 prune on rescan + on
+  removed/renamed-out events + cap 1000 (`--debug-failure-cap`), `fsevent <path>` debug command; J07 M2b resumes
+  before its stop (its I2 agent shares the cache and would now correctly start paused). Failing first: 41/13.
+  Supervisor: build zero warnings; own runs J12 54/0, J06 103/0, J11 104/0, J05 85/0, J10 85/0, J02 76/0, J03
+  121/0, J07 66/0; real settings.json sha unchanged; real cache has no pause.json (installed build predates it).
+  Review: the removed-event branch returns on any Removed bit even if the file exists (FSEvents coalesces flags) →
+  a new screenshot could wait for the 60 s rescan → round 2 (Q5). Accepted: pause.json dates at 1 s precision.
+- 04:19 UTC+8 at QC time, past the 3 am mark → per the user, AUDIT-2 is dispatched right after J12 merges.
