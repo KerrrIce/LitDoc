@@ -53,6 +53,18 @@ final class FolderWatcher {
         return registry[(path as NSString).deletingLastPathComponent]
     }
 
+    // J12 (audit A07): the `fsevent <path>` debug command — hands <path>, with created+file
+    // flags, to exactly the code the FSEvents callback runs (on eventQueue), so a "late"
+    // event can be simulated without real FSEvents (tests/J12.sh). False when no watcher
+    // owns the path's folder.
+    @discardableResult
+    static func debugProcessEvent(path: String) -> Bool {
+        guard let watcher = FolderWatcher.watcher(forEventPath: path) else { return false }
+        let flags = Int(kFSEventStreamEventFlagItemCreated) | Int(kFSEventStreamEventFlagItemIsFile)
+        watcher.eventQueue.async { _ = watcher.processEvent(path: path, flags: flags) }
+        return true
+    }
+
     private let folder: String          // realpath'd (Config), like dmg-watch: FSEvents reports /private/…
     private let config: Config
     private let optimizer: PNGOptimizer
@@ -359,6 +371,13 @@ final class FolderWatcher {
             return false
         }
         return now.size == record.size && now.modified == record.modified
+    }
+
+    // J12 (audit A12): the failure count for `dump`/`settings dump`; hops on the watcher's
+    // queue so the dictionary is never read while it can change (the dump runs on the main
+    // thread, the failures only on eventQueue).
+    var failureCount: Int {
+        eventQueue.sync { failures.count }
     }
 
     // MARK: - safety rescan

@@ -57,6 +57,9 @@
 //   menu pause|resume             the Pause item's action (MenuBar.swift, J07)
 //   menu open-log                 the Open-log item's action (log-only with --debug-dry-open)
 //   menu quit                     the Quit item's action: logs "stopped (quit)" and exit 0
+//   fsevent <path>                feed <path>, with created+file flags, to exactly the code the
+//                                 FSEvents callback runs (on the watcher's event queue) — a
+//                                 "late" event without real FSEvents (J12)
 //   screen-change [drop]          post the display-parameter change notification the system
 //                                 sends; `drop` first forgets the stack's screen like a real
 //                                 disconnect would (J10: with no cards, nothing happens)
@@ -100,18 +103,20 @@ final class DebugCommands {
     private let dragMonitor: DragMonitor
     private let dropZone: DropZone
     private let settings: SettingsUI   // J11: the settings window + its adapters
+    private weak var watchers: WatchManager?   // J12: `fsevent` routing + the dump failures line
     private var observer: NSObjectProtocol?
 
     init(cards: ResultCards, menuBar: MenuBar, dragMonitor: DragMonitor, dropZone: DropZone,
-         settings: SettingsUI) {
+         settings: SettingsUI, watchers: WatchManager) {
         self.cards = cards
         self.menuBar = menuBar
         self.dragMonitor = dragMonitor
         self.dropZone = dropZone
         self.settings = settings
+        self.watchers = watchers
         observer = DistributedNotificationCenter.default().addObserver(
             forName: DebugCommands.notificationName, object: nil, queue: .main
-        ) { [weak cards, weak menuBar, weak dragMonitor, weak dropZone, weak settings] note in
+        ) { [weak cards, weak menuBar, weak dragMonitor, weak dropZone, weak settings, weak watchers] note in
             guard let command = note.object as? String else { return }
             Log.write("debug \(command)")
             // `menu …` drives the menu bar (J07), the drag/drop commands drive the drop zone
@@ -136,9 +141,17 @@ final class DebugCommands {
                 // J11: the settings store and its window (dump/open/close/add-folder/
                 // remove-folder/png-out/pdf-out — thin adapters over the window's actions)
                 settings?.handle(command)
+            } else if command.hasPrefix("fsevent ") {
+                // J12 (audit A07): simulate ONE FSEvents arrival (created+file flags) through
+                // the exact code the real callback runs — tests drive delayed deliveries.
+                let path = String(command.dropFirst("fsevent ".count))   // spaces allowed
+                if !FolderWatcher.debugProcessEvent(path: path) {
+                    Log.write("debug: fsevent: no watcher for \(path)")
+                }
             } else if command == "dump" {
                 cards?.handle(command)
                 Log.write(dropZone?.dumpLine() ?? "zone absent")
+                Log.write(watchers?.failuresLine() ?? "failures=[]")   // J12 (audit A12)
             } else if command.hasPrefix("snapshot "), let folder = command.split(separator: " ").last {
                 cards?.handle(command)
                 dropZone?.debugSnapshot(to: String(folder))

@@ -463,6 +463,13 @@ final class WatchManager {
     /// "conflict" ("" when unknown — a folder nobody evaluated yet).
     func state(of folder: String) -> String { states[folder] ?? "" }
 
+    /// J12 (audit A12): the per-watcher failure counts for `dump` and `settings dump` —
+    /// "failures=[<canonical folder>=<n> …]" (empty brackets with no live watcher).
+    func failuresLine() -> String {
+        let counts = watchers.keys.sorted().map { "\($0)=\(watchers[$0]?.failureCount ?? 0)" }
+        return "failures=[\(counts.joined(separator: " "))]"
+    }
+
     /// Brings the live watchers in line with the store. Also the missing-folder
     /// re-check: a missing folder is logged ONCE per disappearance, and watched again
     /// (with `watching <folder>`) once it exists — PNGs arriving after that are handled.
