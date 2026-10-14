@@ -14,7 +14,7 @@ if let source = config.optimiseCopy {
     Log.open(path: config.logFile)
     PNGOptimizer.removeStaleTempCopies(in: config.optimizedDir)   // audit A02: startup sweep
     let outcome = PNGOptimizer(config: config)
-        .optimiseSync(path: source, mode: .copy(to: config.optimizedDir))
+        .optimiseSync(path: source, mode: .copy(to: config.optimizedDir, forDrop: false))
     switch outcome {
     case .optimised(_, _, let output), .alreadyOptimal(let output, _):
         print(output)

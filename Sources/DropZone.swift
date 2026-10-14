@@ -1,0 +1,626 @@
+// The drop zone (PLAN.md §5.5, job J05): while a drag anywhere on the Mac holds at least
+// one PNG file, a "Drag to optimize" panel appears in the cards' bottom-right corner; files
+// dropped on it are optimised into copies in the optimized dir (§5.2), originals completely
+// untouched, one card per file, the last copy on the clipboard. PDFs arrive with job J06 —
+// a PDF-only drag shows no zone yet.
+// Two parts, like Clop's dragMonitor (Clop/ClopApp.swift, method described in PLAN §5.5):
+//   DragMonitor — global NSEvent monitors for .leftMouseDragged / .leftMouseUp. A drag
+//     event only acts when the drag pasteboard's changeCount CHANGED since the last one
+//     seen; the items are read on a BACKGROUND queue (pasteboard reads can block for
+//     30 s+ when the pasteboard server is slow) and the zone shows only when at least one
+//     item is a file URL to an existing regular .png file. A drag carrying Cloppy's marker
+//     type (a card's own drag-out) never shows it. Mouse-up hides the zone again unless a
+//     drop is in progress; a safety net hides it when no drag event arrived for 2 s and no
+//     mouse button is pressed, so a missed mouse-up can never leave it on screen forever.
+//   DropZone — the panel itself: borderless, non-activating, all Spaces, floating, hidden
+//     from screenshots unless --show-in-screenshots — everything the cards are — 196×120 pt,
+//     rounded, dark translucent, a dashed outline, a photo symbol and "Drag to optimize";
+//     highlighted (brighter fill + accent outline) while an accepting drag is over it. It
+//     sits on the screen the pointer is on when the drag is detected, bottom-right like
+//     the cards, directly above the top card when the card stack is on that screen, and
+//     fades in/out in ≤ 0.15 s.
+// Tests drive the very same code paths through --debug-commands (drag-moved / drag-up /
+// drop-sim / drop-hover / drop-exit — the last two call the zone view's REAL
+// draggingEntered / performDragOperation with a test NSDraggingInfo) while
+// --debug-no-drag-monitor keeps any monitor from being installed, --drag-pasteboard points
+// the monitor at a NAMED pasteboard, --debug-mouse-buttons-up fakes released buttons and
+// --debug-slow-drag-read stretches the background read. The installed app has none of
+// these and reads the real NSPasteboard(name: .drag).
+
+import AppKit
+import SwiftUI
+
+// MARK: - DragMonitor (the global-event half)
+
+final class DragMonitor {
+    static let safetyNetAfter: TimeInterval = 2       // no drag event this long + no button → hide
+    static let safetyNetInterval: TimeInterval = 0.1   // the tolerance: hides land within 2.1 s
+
+    private let config: Config
+    private let zone: DropZone
+    private var dragMonitor: Any?
+    private var upMonitor: Any?
+    private var safetyTimer: Timer?      // ONLY while the zone is visible (J05 r2: the app
+                                        // must not wake up several times a second all day)
+    private var lastChangeCount: Int
+    private var lastDragEventAt = Date.distantPast
+    private(set) var reads = 0          // pasteboard reads dispatched (the dump's reads= counter)
+
+    init(config: Config, zone: DropZone) {
+        self.config = config
+        self.zone = zone
+        self.lastChangeCount = DragMonitor.dragPasteboard(config: config).changeCount
+    }
+
+    deinit {
+        if let dragMonitor { NSEvent.removeMonitor(dragMonitor) }
+        if let upMonitor { NSEvent.removeMonitor(upMonitor) }
+        safetyTimer?.invalidate()
+    }
+
+    // The normal app installs the monitors (AppDelegate skips this with --debug-no-drag-
+    // monitor, so a test instance never reacts to the user's own drags).
+    func start() {
+        dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) {
+            [weak self] _ in self?.handleDragEvent()
+        }
+        upMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) {
+            [weak self] _ in self?.handleMouseUp()
+        }
+        Log.write("drag monitor started (pasteboard=\(config.dragPasteboardName ?? "drag"))")
+    }
+
+    // The .leftMouseDragged handler — and the `drag-moved` debug command, which calls
+    // exactly this. Main thread (that is where NSEvent delivers global mouse events).
+    func handleDragEvent() {
+        lastDragEventAt = Date()
+        // The screen the pointer is on NOW is where the zone will appear (§5.5); captured
+        // here, before the read — the pointer may move while it runs.
+        let screen = ResultCards.pointerScreen()
+        let pasteboard = DragMonitor.dragPasteboard(config: config)
+        let count = pasteboard.changeCount
+        guard count != lastChangeCount else { return }   // same drag as before: no new read
+        lastChangeCount = count
+        reads += 1
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            self?.readDraggedFiles(screen: screen)
+        }
+    }
+
+    // The .leftMouseUp handler — and `drag-up`. Hides the zone unless the drop on it is in
+    // progress (that release is the drop's; performDragOperation hides it itself).
+    func handleMouseUp() {
+        guard !zone.dropInProgress else { return }
+        zone.hide(reason: "mouse-up")
+    }
+
+    // The drag pasteboard: the real one, or the named test one with --drag-pasteboard.
+    static func dragPasteboard(config: Config) -> NSPasteboard {
+        if let name = config.dragPasteboardName {
+            return NSPasteboard(name: NSPasteboard.Name(name))
+        }
+        return NSPasteboard(name: .drag)
+    }
+
+    // Reads the dragged items on the background queue. Shows the zone only when at least
+    // one item is a file URL to an existing regular .png file (case-insensitive extension)
+    // — not a folder, not a .txt, not text or an image without a file.
+    private func readDraggedFiles(screen: NSScreen?) {
+        if config.debugSlowDragRead > 0 {
+            // Tests only: prove the main thread stays responsive while a read is pending.
+            Thread.sleep(forTimeInterval: config.debugSlowDragRead)
+        }
+        let pasteboard = DragMonitor.dragPasteboard(config: config)
+        let marker = NSPasteboard.PasteboardType(PNGOptimizer.tag)
+        // A drag carrying Cloppy's marker (a card's drag-out, J05) never shows the zone.
+        // Types are metadata only — no data is fetched, so no sandbox machinery wakes up.
+        if (pasteboard.types ?? []).contains(marker) {
+            DispatchQueue.main.async { Log.write("drag ignored (Cloppy marker)") }
+            return
+        }
+        for item in pasteboard.pasteboardItems ?? [] where item.types.contains(marker) {
+            DispatchQueue.main.async { Log.write("drag ignored (Cloppy marker)") }
+            return
+        }
+        let files = (pasteboard.readObjects(forClasses: [NSURL.self],
+                                            options: [.urlReadingFileURLsOnly: true]) as? [NSURL]) ?? []
+        var hasPNG = false
+        for file in files where DragMonitor.isRegularPNG(file.path ?? "") {
+            hasPNG = true
+        }
+        guard hasPNG else {
+            DispatchQueue.main.async { Log.write("drag ignored (no PNG in drag)") }
+            return
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.zone.show(on: screen)
+        }
+    }
+
+    // "An existing regular .png file": lstat, so a folder or a symlink is NOT regular. The
+    // drop itself re-checks more leniently (DropZone.isPNGPath) — a symlink to a PNG can be
+    // dropped, and the optimiser's own audit-A01 guard refuses it with the error card.
+    static func isRegularPNG(_ path: String) -> Bool {
+        var st = stat()
+        guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { return false }
+        return (path as NSString).pathExtension.lowercased() == "png"
+    }
+
+    // The 2 s safety net (§5.5): no drag event for 2 s and no mouse button pressed → hide.
+    // --debug-mouse-buttons-up treats the buttons as released without reading the mouse.
+    // The timer runs ONLY while the zone is visible (J05 r2) — started by zoneBecameVisible,
+    // stopped by zoneBecameHidden — and it works under --debug-no-drag-monitor all the same:
+    // `drag-moved` drives the same handlers. It only ever hides an already-visible zone.
+    var safetyTimerOn: Bool { safetyTimer != nil }
+
+    func zoneBecameVisible() {
+        guard safetyTimer == nil else { return }
+        safetyTimer = Timer.scheduledTimer(
+            withTimeInterval: DragMonitor.safetyNetInterval, repeats: true
+        ) { [weak self] _ in self?.safetyCheck() }
+    }
+
+    func zoneBecameHidden() {
+        safetyTimer?.invalidate()
+        safetyTimer = nil
+    }
+
+    private func safetyCheck() {
+        guard zone.isVisibleNow else { return }
+        let buttons = config.debugMouseButtonsUp ? 0 : NSEvent.pressedMouseButtons
+        guard Date().timeIntervalSince(lastDragEventAt) > DragMonitor.safetyNetAfter, buttons == 0
+        else { return }
+        zone.hide(reason: "safety net: no drag event for \(Int(DragMonitor.safetyNetAfter)) s"
+                        + " and no mouse button pressed")
+    }
+}
+
+// MARK: - DropZone (the panel half)
+
+final class DropZone {
+    static let width: CGFloat = ResultCards.cardWidth   // 196 pt, the cards' width (§5.5)
+    static let height: CGFloat = 120
+    static let fadeDuration: TimeInterval = 0.12        // ≤ 0.15 s in and out (§5.5)
+
+    private let config: Config
+    private let optimizer: PNGOptimizer
+    private let cards: ResultCards
+    let panel: NSPanel
+    let view: DropZoneView
+    private let model = DropZoneModel()
+    weak var monitor: DragMonitor?          // set by AppDelegate; the dump line reads its counter
+    private var fadeGeneration = 0          // a stale fade-out must not order out a re-shown zone
+    private var zoneScreenID: CGDirectDisplayID?
+    private(set) var dropInProgress = false // a drop is mid-flight: mouse-up must not hide yet
+    private var lastTestDrag: TestDraggingInfo?
+    private(set) var destReads = 0          // pasteboard reads by the DESTINATION (entered/
+                                            // updated acceptance reads + the drop read)
+    private var enteredDrag: (sequence: Int, accepts: Bool)?   // the ONE acceptance decision
+                                            // per drag (J05 r2) — draggingUpdated must not
+                                            // re-read the pasteboard at ~60 Hz while hovering
+
+    init(config: Config, optimizer: PNGOptimizer, cards: ResultCards) {
+        self.config = config
+        self.optimizer = optimizer
+        self.cards = cards
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: DropZone.width, height: DropZone.height),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isOpaque = false                 // rounded corners need a transparent window
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.isReleasedWhenClosed = false     // DropZone owns the panel, it never "closes"
+        panel.sharingType = config.showInScreenshots ? .readOnly : .none   // hidden from screenshots
+        self.panel = panel
+        let view = DropZoneView()
+        let hosting = NSHostingView(rootView: DropZoneContent(model: model))
+        hosting.frame = NSRect(x: 0, y: 0, width: DropZone.width, height: DropZone.height)
+        hosting.autoresizingMask = [.width, .height]
+        view.addSubview(hosting)
+        panel.contentView = view
+        self.view = view
+        view.zone = self
+    }
+
+    var isVisibleNow: Bool { panel.isVisible }
+
+    // Shows the zone on the given screen (the pointer's when the drag was detected), fading
+    // in quickly. Already visible (a second PNG drag began without a mouse-up between):
+    // just re-anchor, no second fade.
+    func show(on screen: NSScreen?) {
+        guard let screen else { return }
+        zoneScreenID = ResultCards.screenID(of: screen)
+        if panel.isVisible {
+            position(on: screen)
+            return
+        }
+        position(on: screen)
+        fadeGeneration += 1
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        monitor?.zoneBecameVisible()   // the safety net watches only while the zone is up
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = DropZone.fadeDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
+        }
+        Log.write("zone shown screen=\(zoneScreenID.map(String.init) ?? "?")")
+    }
+
+    func hide(reason: String) {
+        guard panel.isVisible else { return }
+        monitor?.zoneBecameHidden()   // going away — the safety net can stop watching
+        fadeGeneration += 1
+        let generation = fadeGeneration
+        model.highlighted = false
+        dropInProgress = false
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = DropZone.fadeDuration
+            panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            guard let self, self.fadeGeneration == generation else { return }
+            self.panel.orderOut(nil)
+        })
+        Log.write("zone hidden (\(reason))")
+    }
+
+    // Bottom-right with the cards' margins; directly above the top card (same 8 pt gap)
+    // when the card stack is on this screen (§5.5).
+    private func position(on screen: NSScreen) {
+        let visible = screen.visibleFrame
+        let x = visible.maxX - DropZone.width - ResultCards.edgeMargin
+        var y = visible.minY + ResultCards.edgeMargin
+        if let id = ResultCards.screenID(of: screen), let top = cards.topCardFrame(on: id) {
+            y = NSMaxY(top) + ResultCards.gap
+        }
+        panel.setFrame(
+            NSRect(x: x, y: y, width: DropZone.width, height: DropZone.height), display: true
+        )
+    }
+
+    // ResultCards.layoutStack() calls this: cards coming and going while the zone is up must
+    // never leave it floating where the stack used to be.
+    func cardsChanged() {
+        guard panel.isVisible, let id = zoneScreenID,
+              let screen = NSScreen.screens.first(where: { ResultCards.screenID(of: $0) == id })
+        else { return }
+        position(on: screen)
+    }
+
+    // MARK: - the dragging destination (the view forwards everything here)
+
+    // The acceptance decision is made ONCE per drag (J05 r2): draggingEntered reads the
+    // pasteboard and remembers the verdict keyed by the drag's sequence number; the
+    // ~60 Hz draggingUpdated stream reuses it instead of re-reading (readObjects + lstat
+    // per file on the MAIN thread while the user merely hovers). performDragOperation
+    // still reads the URLs once for the actual drop.
+    @discardableResult
+    func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let accepts: Bool
+        if let decided = enteredDrag, decided.sequence == sender.draggingSequenceNumber {
+            accepts = decided.accepts
+        } else {
+            destReads += 1
+            accepts = !DropZone.pngURLs(from: sender.draggingPasteboard, logOthers: false).isEmpty
+            enteredDrag = (sender.draggingSequenceNumber, accepts)
+        }
+        model.highlighted = accepts
+        if accepts { dropInProgress = true }   // this release is the drop's, not a plain mouse-up
+        return accepts ? .copy : []
+    }
+
+    @discardableResult
+    func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        draggingEntered(sender)
+    }
+
+    func draggingExited() {
+        model.highlighted = false
+        dropInProgress = false                 // released elsewhere: mouse-up hides the zone
+        enteredDrag = nil
+    }
+
+    @discardableResult
+    func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        destReads += 1
+        let urls = DropZone.pngURLs(from: sender.draggingPasteboard, logOthers: true)
+        enteredDrag = nil
+        model.highlighted = false
+        dropInProgress = false
+        hide(reason: "drop")
+        guard !urls.isEmpty else { return false }
+        handleDroppedFiles(urls)
+        return true
+    }
+
+    // The drag's PNG file URLs, in order. Anything else is ignored — one log line each when
+    // this is the actual drop (§5.5: folders, .txt files, items without a file URL). A
+    // symlink to a PNG passes here; the optimiser's own guard (audit A01) then refuses it
+    // with the error card, which is the D9 flow. Read via readObjects(NSURL) — the canonical
+    // file-URL read; fetching raw .fileURL strings made the pasteboard server emit
+    // "sandbox_extension_consume failed" on stderr for every read.
+    static func pngURLs(from pasteboard: NSPasteboard, logOthers: Bool) -> [URL] {
+        let files = (pasteboard.readObjects(forClasses: [NSURL.self],
+                                            options: [.urlReadingFileURLsOnly: true]) as? [NSURL]) ?? []
+        var urls: [URL] = []
+        for file in files {
+            let path = file.path ?? ""
+            if DropZone.isPNGPath(path) {
+                urls.append(file as URL)
+            } else if logOthers {
+                Log.write("ignored \(path): not a PNG")
+            }
+        }
+        if logOthers {
+            let items = pasteboard.pasteboardItems?.count ?? 0
+            if items > files.count {
+                Log.write("ignored non-file item: not a PNG")   // text and other drags
+            }
+        }
+        return urls
+    }
+
+    // ".png" (case-insensitive) pointing at something that exists as a FILE — a folder
+    // named *.png is not one. fileExists follows symlinks; see the note above.
+    static func isPNGPath(_ path: String) -> Bool {
+        guard (path as NSString).pathExtension.lowercased() == "png" else { return false }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else {
+            return false
+        }
+        return !isDirectory.boolValue
+    }
+
+    // MARK: - the drop
+
+    // What a drop does (§5.2 "Dropped on the drop zone"): one card per file AT ONCE — the
+    // running card with the progress ring, exactly like a screenshot (J03d) — then the
+    // optimiser's existing .copy(to:) mode on the same serial queue, so every §5.1 safety
+    // rule applies unchanged: symlinks are refused with an error card, the name is claimed
+    // exclusively ("<name> 2.png" on a clash), nothing is left behind on failure. The
+    // original is never modified and gets NO marker xattr (unlike screenshots); each copy
+    // goes on the clipboard when ready, so the LAST PNG of the drop ends up there. Pause
+    // does NOT gate drops — a drop is a manual action, not automatic optimisation (§5.5).
+    func handleDroppedFiles(_ urls: [URL]) {
+        Log.write("dropped \(urls.count) file(s)")
+        for url in urls {
+            cards.showRunning(path: url.path)
+            optimizer.optimise(path: url.path, mode: .copy(to: config.optimizedDir, forDrop: true)) { _ in }
+        }
+    }
+
+    // MARK: - debug channel (tests only; the installed app never runs these)
+
+    // `drop-sim <path>…`: writes the file URLs to the NAMED test pasteboard, then calls the
+    // zone view's REAL draggingEntered(_:) and performDragOperation(_:) with a test
+    // NSDraggingInfo — the same reading and filtering a real drop takes, never
+    // handleDroppedFiles directly. Paths must not contain spaces (the command is
+    // space-split); tests drop space-free copies.
+    func debugDropSim(paths: [String]) {
+        guard let name = testPasteboardName(what: "drop-sim") else { return }
+        let info = TestDraggingInfo(paths: paths, pasteboardName: name, window: panel)
+        _ = view.draggingEntered(info)
+        _ = view.performDragOperation(info)
+    }
+
+    // `drop-hover <path>…` / `drop-exit`: only draggingEntered / draggingExited.
+    func debugDropHover(paths: [String]) {
+        guard let name = testPasteboardName(what: "drop-hover") else { return }
+        lastTestDrag = TestDraggingInfo(paths: paths, pasteboardName: name, window: panel)
+        _ = view.draggingEntered(lastTestDrag!)
+    }
+
+    func debugDropExit() {
+        view.draggingExited(nil)
+    }
+
+    // `drop-update <n>` (J05 r2, tests): call the zone view's REAL draggingUpdated(_:)
+    // n times with the last test drag (from drop-hover / drop-sim) — the per-drag cache
+    // must keep every one of them off the pasteboard.
+    func debugDropUpdate(count: Int) {
+        guard let info = lastTestDrag else {
+            Log.write("debug: drop-update needs a drop-hover/drop-sim first (no test drag pending)")
+            return
+        }
+        guard count >= 1, count <= 1000 else {
+            Log.write("debug: drop-update needs a count between 1 and 1000")
+            return
+        }
+        for _ in 0..<count {
+            _ = view.draggingUpdated(info)
+        }
+    }
+
+    private func testPasteboardName(what: String) -> NSPasteboard.Name? {
+        guard let name = config.dragPasteboardName else {
+            Log.write("debug: \(what) needs --drag-pasteboard (a test never touches the real drag pasteboard)")
+            return nil
+        }
+        return NSPasteboard.Name(name)
+    }
+
+    // The `dump` zone line (tests): visible / highlighted / frame / screen / sharingType,
+    // the monitor's read counter (D3: an unchanged changeCount must not read again), the
+    // safety timer's state (D14: it runs only while the zone is visible) and the
+    // destination's pasteboard reads (D15: draggingUpdated must not re-read).
+    func dumpLine() -> String {
+        let frame = panel.frame
+        let rect = "\(Int(frame.minX.rounded())),\(Int(frame.minY.rounded())),"
+            + "\(Int(frame.width.rounded())),\(Int(frame.height.rounded()))"
+        let sharing = panel.sharingType == .readOnly ? "readOnly" : "none"
+        return "zone visible=\(panel.isVisible ? 1 : 0)"
+            + " highlighted=\(model.highlighted ? 1 : 0)"
+            + " frame=\(rect)"
+            + " screen=\(zoneScreenID.map(String.init) ?? "0")"
+            + " sharingType=\(sharing)"
+            + " reads=\(monitor?.reads ?? 0)"
+            + " safetyTimer=\(monitor?.safetyTimerOn == true ? "on" : "off")"
+            + " destReads=\(destReads)"
+    }
+
+    // `snapshot <folder>` also renders the zone (cacheDisplay, like the cards — no screen
+    // recording permission needed) as <folder>/zone.png, whatever state it is in.
+    func debugSnapshot(to folder: String) {
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        guard let content = panel.contentView, !content.bounds.isEmpty,
+              let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
+            Log.write("snapshot \(folder)/zone.png failed: cannot render")
+            return
+        }
+        content.cacheDisplay(in: content.bounds, to: rep)
+        let path = "\(folder)/zone.png"
+        guard let data = rep.representation(using: .png, properties: [:]) else {
+            Log.write("snapshot \(path) failed: cannot render")
+            return
+        }
+        do {
+            try data.write(to: URL(fileURLWithPath: path))
+            Log.write("snapshot \(path)")
+        } catch {
+            Log.write("snapshot \(path) failed: cannot write: \(error)")
+        }
+    }
+}
+
+// The panel's content view: the NSDraggingDestination for file URLs (registered for
+// .fileURL) with the SwiftUI content as a subview, forwarding every dragging callback to
+// the zone — the very methods `drop-sim` / `drop-hover` call on it.
+final class DropZoneView: NSView {
+    weak var zone: DropZone?
+
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: DropZone.width, height: DropZone.height))
+        registerForDraggedTypes([.fileURL])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("DropZoneView is not designed in a nib")
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        zone?.draggingEntered(sender) ?? []
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        zone?.draggingUpdated(sender) ?? []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        zone?.draggingExited()
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        true
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        zone?.performDragOperation(sender) ?? false
+    }
+}
+
+// MARK: - the zone's face
+
+final class DropZoneModel: ObservableObject {
+    @Published var highlighted = false
+}
+
+private struct DropZoneContent: View {
+    @ObservedObject var model: DropZoneModel
+
+    var body: some View {
+        let accent = Color(nsColor: .controlAccentColor)
+        return ZStack {
+            RoundedRectangle(cornerRadius: ResultCards.cornerRadius, style: .continuous)
+                .fill(model.highlighted ? accent.opacity(0.38) : Color.black.opacity(0.62))
+            RoundedRectangle(cornerRadius: ResultCards.cornerRadius, style: .continuous)
+                .strokeBorder(
+                    model.highlighted ? accent : Color.white.opacity(0.55),
+                    style: StrokeStyle(lineWidth: model.highlighted ? 2 : 1.5, dash: [6, 4])
+                )
+            VStack(spacing: 9) {
+                Image(systemName: "photo")
+                    .font(.system(size: 30, weight: .medium))
+                    .foregroundStyle(model.highlighted ? accent : Color.white.opacity(0.92))
+                Text("Drag to optimize")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.6), radius: 1.5)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 8)
+            }
+        }
+        .frame(width: DropZone.width, height: DropZone.height)
+    }
+}
+
+// MARK: - the test dragging info (drop-sim / drop-hover only)
+
+// A drag whose pasteboard is the NAMED test pasteboard holding these file URLs. Calling the
+// zone view's real draggingEntered(_:) / performDragOperation(_:) with it exercises the
+// same reading and filtering a real drop takes; the real drag pasteboard is never touched.
+// (@preconcurrency was tried for the MainActor-isolated requirements; the members are
+// nonisolated instead — every use is on the main thread: drag destinations and the debug
+// channel both run there.)
+final class TestDraggingInfo: NSObject, NSDraggingInfo {
+    let pasteboard: NSPasteboard
+    let window: NSWindow?
+    private let sequence: Int
+    private static var nextSequence = 0
+    var animatesToDestination = false
+    var draggingFormation: NSDraggingFormation = .none
+    var usesDraggingFormation = false
+    var springLoadingHighlight: NSSpringLoadingHighlight = .none
+
+    init(paths: [String], pasteboardName: NSPasteboard.Name, window: NSWindow?) {
+        pasteboard = NSPasteboard(name: pasteboardName)
+        self.window = window
+        TestDraggingInfo.nextSequence += 1
+        sequence = TestDraggingInfo.nextSequence
+        super.init()
+        pasteboard.clearContents()
+        // NSURL's own pasteboard writing (not a hand-built item with a .fileURL string):
+        // the system registers the file URL with its sandbox machinery properly — reading a
+        // plain-string file URL back made the pasteboard server log
+        // "sandbox_extension_consume failed" for every drop and stall for tens of seconds
+        // under load.
+        let urls = paths.map { NSURL(fileURLWithPath: $0) }
+        if !urls.isEmpty { pasteboard.writeObjects(urls) }
+    }
+
+    nonisolated var draggingDestinationWindow: NSWindow? { window }
+    nonisolated var draggingPasteboard: NSPasteboard { pasteboard }
+    nonisolated var draggingSource: Any? { nil }
+    nonisolated var draggingSourceOperationMask: NSDragOperation { .copy }
+    nonisolated var draggingLocation: NSPoint { NSPoint(x: DropZone.width / 2, y: DropZone.height / 2) }
+    nonisolated var draggingSequenceNumber: Int { sequence }
+    nonisolated var draggedImageLocation: NSPoint { NSPoint(x: 0, y: 0) }
+    nonisolated var draggedImageSize: NSSize { NSSize(width: 0, height: 0) }
+    nonisolated var draggedImage: NSImage? { nil }
+    nonisolated var numberOfValidItemsForDrop = 1
+
+    nonisolated func slideDraggedImage(to screenPoint: NSPoint) {}
+
+    nonisolated func resetSpringLoading() {}
+
+    func enumerateDraggingItems(
+        options: NSDraggingItemEnumerationOptions,
+        for rootItem: NSView?,
+        classes: [AnyClass],
+        searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+        using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
+    ) {
+        for (index, item) in (pasteboard.pasteboardItems ?? []).enumerated() {
+            let draggingItem = NSDraggingItem(pasteboardWriter: item)
+            draggingItem.setDraggingFrame(
+                NSRect(x: 0, y: 0, width: 32, height: 32), contents: NSImage()
+            )
+            var stopped: ObjCBool = false
+            block(draggingItem, index, &stopped)
+        }
+    }
+}

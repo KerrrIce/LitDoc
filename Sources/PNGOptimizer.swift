@@ -5,8 +5,9 @@
 // stays untouched" — the original itself is the backup now):
 //   - folderCopy: watched folder (§5.2) — the original is only TAGGED (never modified), the
 //     optimised copy lands in --optimized-dir and on the clipboard, log tag [folder];
-//   - copy: a fresh file in a target folder (--optimise-copy now, the drop zone later), no
-//     pasteboard side effects, log tag [copy].
+//   - copy: a fresh file in a target folder (--optimise-copy, and the drop zone with
+//     forDrop = true: then the "source" line, the clipboard and a dropped-kind card event
+//     come along too); log tag [copy].
 // Folder-mode logging is TWO grep-able lines so both files can be traced from the log:
 //   "source <original>"        the untouched screenshot in the watched folder
 //   "optimised|already optimal <copy> … [folder]"   the result written to the optimized dir.
@@ -55,8 +56,9 @@ final class PNGOptimizer {
     }
 
     enum Mode {
-        case copy(to: String)              // one-shot / drop zone: "<name>.png", clash → "<name> 2.png"
-        case folderCopy(to: String)        // watched folder (§5.2): + tag the original, clipboard, [folder]
+        case copy(to: String, forDrop: Bool)   // one-shot / drop zone: "<name>.png", clash → "<name> 2.png";
+                                             // forDrop (J05): + "source" line, clipboard, dropped cards
+        case folderCopy(to: String)            // watched folder (§5.2): + tag the original, clipboard, [folder]
     }
 
     enum Outcome {
@@ -264,25 +266,30 @@ final class PNGOptimizer {
                     return fail(sourcePath, "cannot set xattr \(PNGOptimizer.tag): \(reason)")
                 }
             }
-            // Both steps succeeded: the grep-able log (folder mode: "source <original>"
-            // before the result line naming the copy), the clipboard, the card event.
+            // Both steps succeeded: the grep-able log (folder mode and drops: "source <original>"
+            // before the result line naming the copy), the clipboard, the card event. A dropped
+            // file's result event is kind .dropped (J05): a card with NO Restore button — the
+            // original was never touched, there is nothing to restore.
             let folder: Bool
             if case .folderCopy = mode { folder = true } else { folder = false }
-            if folder { Log.write("source \(sourcePath)") }
+            let dropped: Bool
+            if case .copy(_, true) = mode { dropped = true } else { dropped = false }
+            let toClipboard = folder || dropped   // drops: the last copy of a drop ends up there (§5.2)
+            if folder || dropped { Log.write("source \(sourcePath)") }
             if improved {
                 Log.write("optimised \(target) \(before) -> \(result.count) bytes "
                           + "(\(percent(before, result.count))) [\(folder ? "folder" : "copy")]")
-                if folder { putOnPasteboard(path: target, data: result) }
-                emit(ResultEvent(kind: .folder, path: target,
+                if toClipboard { putOnPasteboard(path: target, data: result) }
+                emit(ResultEvent(kind: dropped ? .dropped : .folder, path: target,
                                  status: PNGOptimizer.statusLine(before: before, after: result.count),
-                                 source: folder ? sourcePath : nil,
+                                 source: (folder || dropped) ? sourcePath : nil,
                                  original: folder ? sourcePath : nil))
                 return .optimised(before: before, after: result.count, output: target)
             }
             Log.write("already optimal \(target) [\(folder ? "folder" : "copy")]")
-            if folder { putOnPasteboard(path: target, data: result) }
-            emit(ResultEvent(kind: .folder, path: target, status: "Already optimal",
-                             source: folder ? sourcePath : nil, original: nil))
+            if toClipboard { putOnPasteboard(path: target, data: result) }
+            emit(ResultEvent(kind: dropped ? .dropped : .folder, path: target, status: "Already optimal",
+                             source: (folder || dropped) ? sourcePath : nil, original: nil))
             return .alreadyOptimal(output: target, size: result.count)
         } catch {
             return fail(sourcePath, "\(error)")
@@ -293,7 +300,7 @@ final class PNGOptimizer {
 
     private func dir(of mode: Mode) -> String {
         switch mode {
-        case .copy(let dir), .folderCopy(let dir): return dir
+        case .copy(let dir, _), .folderCopy(let dir): return dir
         }
     }
 

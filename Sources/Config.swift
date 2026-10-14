@@ -20,6 +20,10 @@ struct Config {
     let debugCommands: Bool       // tests/QC: accept com.lez.cloppy.debug commands (job J03)
     let debugSlowTools: Double    // tests: sleep this long before each tool run (running-card checks)
     let debugDryOpen: Bool        // tests: a card click logs the open without opening anything (J03e r2)
+    let dragPasteboardName: String?  // nil = the real NSPasteboard(name: .drag) (J05: --drag-pasteboard, tests)
+    let debugNoDragMonitor: Bool     // tests: no global drag monitors installed (--debug-no-drag-monitor)
+    let debugMouseButtonsUp: Bool    // tests: pressedMouseButtons counts as 0 (--debug-mouse-buttons-up)
+    let debugSlowDragRead: Double    // tests: the background drag read sleeps first (--debug-slow-drag-read)
     let optimiseCopy: String?     // one-shot: optimise a copy of this file into --optimized-dir, then exit
     let toolTimeout: Double       // per-tool deadline in seconds (audit A04); SIGTERM, then SIGKILL
     let debugFail: DebugFail?     // tests only (audit A06): fail one publishing step on purpose
@@ -42,6 +46,9 @@ struct Config {
         "                              (default: /opt/homebrew/bin)",
         "  --pasteboard <name>         write results to NSPasteboard(name:) instead of the general",
         "                              pasteboard (tests use this to leave the real clipboard alone)",
+        "  --drag-pasteboard <name>    the DragMonitor reads this named pasteboard instead of the real",
+        "                              drag pasteboard NSPasteboard(name: .drag) (tests never write",
+        "                              the real one)",
         "  --rescan-interval <seconds> safety rescan every N seconds, default 60",
         "  --tool-timeout <seconds>    per-tool deadline: a pngquant/oxipng run longer than this",
         "                              is killed and fails that file; the queue carries on",
@@ -58,6 +65,13 @@ struct Config {
         "                              anything (tests)",
         "  --debug-slow-tools <secs>   sleep <secs> before each pngquant/oxipng run, so the",
         "                              running card's progress ring can be observed (tests)",
+        "  --debug-no-drag-monitor     install no global drag monitors; --debug-commands drives the",
+        "                              very same handlers instead (tests)",
+        "  --debug-mouse-buttons-up    NSEvent.pressedMouseButtons counts as 0 — exercises the drop",
+        "                              zone's 2 s safety net without reading the real mouse (tests)",
+        "  --debug-slow-drag-read <s>  the background drag-pasteboard read sleeps <s> seconds first,",
+        "                              proving the main thread stays responsive while it is pending",
+        "                              (tests)",
         "  --debug-fail <step>         tests only: make one publishing step fail — tag-copy,",
         "                              publish or tag-original (nothing may be left behind)",
         "  --print-config              print the resolved settings and exit",
@@ -83,6 +97,10 @@ struct Config {
         var printConfig = false
         var toolTimeout: Double?
         var debugFail: DebugFail?
+        var dragPasteboardName: String?
+        var debugNoDragMonitor = false
+        var debugMouseButtonsUp = false
+        var debugSlowDragRead: Double?
 
         var i = 1
         while i < args.count {
@@ -90,7 +108,7 @@ struct Config {
             switch arg {
             case "--watch", "--optimized-dir", "--cache-dir", "--log", "--tools-dir",
                  "--pasteboard", "--rescan-interval", "--optimise-copy", "--debug-slow-tools",
-                 "--tool-timeout", "--debug-fail":
+                 "--tool-timeout", "--debug-fail", "--drag-pasteboard", "--debug-slow-drag-read":
                 guard i + 1 < args.count, !args[i + 1].hasPrefix("-") else {
                     usageError("missing value for \(arg)")
                 }
@@ -102,6 +120,7 @@ struct Config {
                 case "--log": logFile = expand(value)
                 case "--tools-dir": toolsDir = expand(value)
                 case "--pasteboard": pasteboardName = value
+                case "--drag-pasteboard": dragPasteboardName = value
                 case "--rescan-interval":
                     guard let seconds = Double(value), seconds > 0 else {
                         usageError("--rescan-interval needs a positive number of seconds, got: \(value)")
@@ -117,6 +136,11 @@ struct Config {
                         usageError("--debug-slow-tools needs a non-negative number of seconds, got: \(value)")
                     }
                     debugSlowTools = seconds
+                case "--debug-slow-drag-read":
+                    guard let seconds = Double(value), seconds >= 0 else {
+                        usageError("--debug-slow-drag-read needs a non-negative number of seconds, got: \(value)")
+                    }
+                    debugSlowDragRead = seconds
                 case "--debug-fail":
                     guard let step = DebugFail(rawValue: value) else {
                         usageError("--debug-fail needs tag-copy, publish or tag-original, got: \(value)")
@@ -136,6 +160,12 @@ struct Config {
                 i += 1
             case "--debug-dry-open":
                 debugDryOpen = true
+                i += 1
+            case "--debug-no-drag-monitor":
+                debugNoDragMonitor = true
+                i += 1
+            case "--debug-mouse-buttons-up":
+                debugMouseButtonsUp = true
                 i += 1
             case "--print-config":
                 printConfig = true
@@ -162,6 +192,10 @@ struct Config {
             debugCommands: debugCommands,
             debugSlowTools: debugSlowTools ?? 0,
             debugDryOpen: debugDryOpen,
+            dragPasteboardName: dragPasteboardName,
+            debugNoDragMonitor: debugNoDragMonitor,
+            debugMouseButtonsUp: debugMouseButtonsUp,
+            debugSlowDragRead: debugSlowDragRead ?? 0,
             optimiseCopy: optimiseCopy,
             toolTimeout: toolTimeout ?? 120,
             debugFail: debugFail
@@ -185,6 +219,10 @@ struct Config {
             print("debugCommands: \(debugCommands)")
             print("debugSlowTools: \(debugSlowTools ?? 0)")
             print("debugDryOpen: \(debugDryOpen)")
+            print("dragPasteboard: \(dragPasteboardName ?? "drag")")
+            print("debugNoDragMonitor: \(debugNoDragMonitor)")
+            print("debugMouseButtonsUp: \(debugMouseButtonsUp)")
+            print("debugSlowDragRead: \(debugSlowDragRead ?? 0)")
             print("optimiseCopy: \(optimiseCopy ?? "none")")
             print("toolTimeout: \(config.toolTimeout)")
             print("debugFail: \(debugFail?.rawValue ?? "none")")

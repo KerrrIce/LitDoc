@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var optimizer: PNGOptimizer?
     private var cards: ResultCards?
     private var menuBar: MenuBar?
+    private var dropZone: DropZone?
+    private var dragMonitor: DragMonitor?
     private var debugCommands: DebugCommands?
     private var signalSources: [DispatchSourceSignal] = []  // kept alive, or their handlers never fire
 
@@ -29,7 +31,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   + " noFSEvents=\(config.debugNoFSEvents)"
                   + " debugCommands=\(config.debugCommands)"
                   + " slowTools=\(config.debugSlowTools)s"
-                  + " dryOpen=\(config.debugDryOpen)")
+                  + " dryOpen=\(config.debugDryOpen)"
+                  + " dragPasteboard=\(config.dragPasteboardName ?? "drag")"
+                  + " noDragMonitor=\(config.debugNoDragMonitor)")
         let optimizer = PNGOptimizer(config: config)
         self.optimizer = optimizer
         // One card per result line; cards are main-thread only (PNGOptimizer.emit hops over).
@@ -41,8 +45,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         optimizer.onStage = { [weak cards] path, stage in cards?.setStage(path: path, stage: stage) }
         let menuBar = MenuBar(config: config)   // J07: status icon + pause/open-log/quit
         self.menuBar = menuBar
+        // J05: the drop zone and its drag monitor. The monitor (the global NSEvent half)
+        // always exists — its safety net timer runs even under --debug-no-drag-monitor —
+        // but its global monitors are only installed in the normal app. Drops are NOT
+        // gated on Pause (§5.5): a drop is a manual action, not automatic optimisation.
+        let dropZone = DropZone(config: config, optimizer: optimizer, cards: cards)
+        self.dropZone = dropZone
+        cards.dropZone = dropZone   // layoutStack keeps the zone above the top card
+        let dragMonitor = DragMonitor(config: config, zone: dropZone)
+        self.dragMonitor = dragMonitor
+        dropZone.monitor = dragMonitor
         if config.debugCommands {
-            debugCommands = DebugCommands(cards: cards, menuBar: menuBar)
+            debugCommands = DebugCommands(cards: cards, menuBar: menuBar,
+                                          dragMonitor: dragMonitor, dropZone: dropZone)
+        }
+        if !config.debugNoDragMonitor {
+            dragMonitor.start()
         }
         if let watch = config.watch {
             // The pause item gates the watcher: paused = accept nothing new (in-flight
