@@ -57,9 +57,10 @@
 //   menu pause|resume             the Pause item's action (MenuBar.swift, J07)
 //   menu open-log                 the Open-log item's action (log-only with --debug-dry-open)
 //   menu quit                     the Quit item's action: logs "stopped (quit)" and exit 0
-//   fsevent <path>                feed <path>, with created+file flags, to exactly the code the
-//                                 FSEvents callback runs (on the watcher's event queue) — a
-//                                 "late" event without real FSEvents (J12)
+//   fsevent <path> [flags]       feed <path> to exactly the code the FSEvents callback runs
+//                                 (on the watcher's event queue), with the chosen flags —
+//                                 created (default), removed, renamed, or a comma list (a
+//                                 coalesced set); no real FSEvents needed (J12)
 //   screen-change [drop]          post the display-parameter change notification the system
 //                                 sends; `drop` first forgets the stack's screen like a real
 //                                 disconnect would (J10: with no cards, nothing happens)
@@ -142,10 +143,21 @@ final class DebugCommands {
                 // remove-folder/png-out/pdf-out — thin adapters over the window's actions)
                 settings?.handle(command)
             } else if command.hasPrefix("fsevent ") {
-                // J12 (audit A07): simulate ONE FSEvents arrival (created+file flags) through
-                // the exact code the real callback runs — tests drive delayed deliveries.
-                let path = String(command.dropFirst("fsevent ".count))   // spaces allowed
-                if !FolderWatcher.debugProcessEvent(path: path) {
+                // J12 (audit A07): simulate ONE FSEvents event through the exact code the
+                // real callback runs — `fsevent <path> [created|removed|renamed,…]`
+                // (default created; a comma list coalesces flags the way FSEvents does;
+                // the path may contain spaces — the flags word, when given, is the last
+                // token and never contains a slash).
+                let rest = String(command.dropFirst("fsevent ".count))
+                var path = rest
+                var flags = FolderWatcher.debugFlags("created") ?? 0
+                let tokens = rest.split(separator: " ")
+                if tokens.count > 1, let last = tokens.last, !last.contains("/"),
+                   let parsed = FolderWatcher.debugFlags(String(last)) {
+                    flags = parsed
+                    path = String(rest.dropLast(last.count)).trimmingCharacters(in: .whitespaces)
+                }
+                if !FolderWatcher.debugProcessEvent(path: path, flags: flags) {
                     Log.write("debug: fsevent: no watcher for \(path)")
                 }
             } else if command == "dump" {

@@ -53,16 +53,33 @@ final class FolderWatcher {
         return registry[(path as NSString).deletingLastPathComponent]
     }
 
-    // J12 (audit A07): the `fsevent <path>` debug command — hands <path>, with created+file
-    // flags, to exactly the code the FSEvents callback runs (on eventQueue), so a "late"
-    // event can be simulated without real FSEvents (tests/J12.sh). False when no watcher
-    // owns the path's folder.
+    // J12: the `fsevent <path> [created|removed|renamed,…]` debug command — hands <path>,
+    // with the chosen flags (plus the file flag, like a real file event), to exactly the
+    // code the FSEvents callback runs (on eventQueue), so a "late" arrival, a removal or
+    // a coalesced flag set can be simulated without real FSEvents (tests/J12.sh). False
+    // when no watcher owns the path's folder.
     @discardableResult
-    static func debugProcessEvent(path: String) -> Bool {
+    static func debugProcessEvent(path: String, flags: Int) -> Bool {
         guard let watcher = FolderWatcher.watcher(forEventPath: path) else { return false }
-        let flags = Int(kFSEventStreamEventFlagItemCreated) | Int(kFSEventStreamEventFlagItemIsFile)
         watcher.eventQueue.async { _ = watcher.processEvent(path: path, flags: flags) }
         return true
+    }
+
+    // J12 r2: the flags word of that command — "created", "removed", "renamed", or a
+    // comma-separated combination (FSEvents coalesces flags per path just like that);
+    // the file flag is always added. Nil when the word is not a flag list — the caller
+    // then treats it as part of the path.
+    static func debugFlags(_ word: String) -> Int? {
+        var flags = Int(kFSEventStreamEventFlagItemIsFile)
+        for part in word.split(separator: ",", omittingEmptySubsequences: false) {
+            switch part {
+            case "created": flags |= Int(kFSEventStreamEventFlagItemCreated)
+            case "removed": flags |= Int(kFSEventStreamEventFlagItemRemoved)
+            case "renamed": flags |= Int(kFSEventStreamEventFlagItemRenamed)
+            default: return nil
+            }
+        }
+        return flags
     }
 
     private let folder: String          // realpath'd (Config), like dmg-watch: FSEvents reports /private/…

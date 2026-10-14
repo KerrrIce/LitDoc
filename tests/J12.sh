@@ -21,6 +21,9 @@
 #       rescan (--debug-no-fsevents, so only the rescan can prune); the watcher still works;
 #       with --debug-failure-cap 2 only 2 records survive; a Removed event prunes at once
 #       with real FSEvents and no rescan due (A12)
+#   Q5  FSEvents coalesces flags per path: an EXISTING new PNG fed with
+#       `fsevent <png> created,removed` is still an arrival → optimised; a failed, then
+#       deleted file fed with `fsevent <path> removed` → its failure record is gone (r2)
 #   Z   hygiene: real agent/settings untouched, scratch-only caches, no drag monitor,
 #       nothing left running, log format, no temp files left
 # Re-runnable: wipes the scratch folder at the start.
@@ -424,6 +427,47 @@ else
   check Q4b-removed-event 0 "failures still $(failures_now) after the removal (no rescan had run)"
 fi
 stop_app_checked Q4b-stop
+
+# ================================================================ Q5: coalesced flags (r2)
+
+# FSEvents coalesces flags per path: a delete + re-create, or a fresh file in a busy
+# folder, can deliver Created|Removed together. The EXISTING file must still be treated
+# as an arrival; only an event whose path no longer exists is a removal. --debug-no-fsevents
+# with a 60 s rescan: nothing but the fsevent command can drive the watcher here, so the
+# optimisation (part 1) and the prune (part 2) are provably the event's doing.
+Q5=$S/q5
+rm -rf "$Q5"; mkdir -p "$Q5/watch" "$Q5/opt"
+WATCH=$(realpath "$Q5/watch"); OPT=$Q5/opt; TAG=q5
+start_app --debug-no-fsevents --rescan-interval 60
+wait_started 15 || check Q5-start 0 "app did not start"
+check Q5-start 1 "app started (--debug-no-fsevents, rescan every 60 s)"
+
+cp "$REF" "$WATCH/coalesced.png"; chmod u+w "$WATCH/coalesced.png"
+dbg "fsevent $WATCH/coalesced.png created,removed"   # coalesced flags, file EXISTS
+if wait_for "optimised $OPT/coalesced.png " 15; then
+  Q5A_TAG=0; tagged "$WATCH/coalesced.png" && Q5A_TAG=1
+  Q5A_COPY=0; [[ -f $OPT/coalesced.png ]] && Q5A_COPY=1
+  check Q5-coalesced-arrival $(( Q5A_TAG && Q5A_COPY )) \
+    "existing file + Created|Removed flags → arrival: marker=$Q5A_TAG copy=$Q5A_COPY ($(grep -F "optimised $OPT/coalesced.png" "$LOG" | tail -1 | sed 's/^[^ ]* //'))"
+else
+  check Q5-coalesced-arrival 0 "coalesced.png never optimised — the Removed bit dropped a live arrival (no rescan was due)"
+fi
+
+head -c 60000 /dev/urandom > "$WATCH/gone.png"
+dbg "fsevent $WATCH/gone.png created"   # arrives, fails pngquant → one failure record
+if wait_failures 1 40; then
+  check Q5-failed-remembered 1 "the failing PNG is remembered (failures=$(failures_now))"
+else
+  check Q5-failed-remembered 0 "failures never reached 1 (last: $(failures_now))"
+fi
+rm -f "$WATCH/gone.png"
+dbg "fsevent $WATCH/gone.png removed"   # the path is gone now: a removal → record pruned
+if wait_failures 0 15; then
+  check Q5-removed-prunes 1 "the removed event pruned the record at once: failures=$(failures_now) (no rescan due)"
+else
+  check Q5-removed-prunes 0 "failures still $(failures_now) after the removed event (no rescan had run)"
+fi
+stop_app_checked Q5-stop
 
 # ================================================================ hygiene
 
