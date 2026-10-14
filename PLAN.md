@@ -377,7 +377,7 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J03 | 2 | `ResultCards` (§5.4) incl. a debug flag `--show-in-screenshots` so QC can capture them | card position/stacking/hover/8 s/drag-out; Restore for folder PNGs | **show user** |
 | J04 | 3 | `ClipboardWatcher` (§5.2) | PNG clipboard tests | **deferred 2026-10-13** (user: screenshots only for now; started and stopped before any code) |
 | J05 | 4 | `DragMonitor` + `DropZone` (§5.5) + CloppyBk output — PNGs only; PDFs come with J06 | drop zone tests | **merged 2026-10-14** (`f1453bf`); live install with J11 (user OK) |
-| J06 | 4 | `PDFCompressor` (Clop adaptive DPI + recipe) + `RenderCheck` (§5.3) | PDF tests incl. the known-bad warning | **show user**; started 2026-10-14 (with the re-drop skip rule, §5.5) |
+| J06 | 4 | `PDFCompressor` (Clop adaptive DPI + recipe) + `RenderCheck` (§5.3) | PDF tests incl. the known-bad warning | **merged 2026-10-15** (`c30d3e8`; + re-drop skip, clipboard switch, §5.7 contract, readable cards); **show user** |
 | J07 | 5 | `MenuBar` + `install.sh` (`--uninstall`) + LaunchAgent plist + README | install/uninstall into a **test** label and scratch folder first (plist and app under /tmp; `launchctl bootstrap` of the test label only) | — (user chose "install screenshots first", 2026-10-13) |
 | J08 | 5 | Live install (§6 paths) + Clop cut-over (§7) | §7 verification steps | **done 2026-10-13/14 (user OK)**; reinstalled with J10 2026-10-14 |
 | J09 | 5 | `~/Customization/screenshot-cleanup` changes (§8), in that repo | cleanup tests | **done early 2026-10-13 (user OK); installed** |

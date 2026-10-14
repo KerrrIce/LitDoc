@@ -479,3 +479,13 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Supervisor snapshot review: card text is barely legible on light pictures (PDF pages, light screenshots): white
   status text over a weak gradient; the PDF status wraps ("· 300 dpi" on its own line); the orange warning nearly
   invisible on white. → round 2 together with the clipboard switch + §5.7 contract + Restore marker.
+- J06 round 2 (`0f86b7f` merge of main, `4cd00d3`, `5d6d757`, `7080598`): clipboard switch (settings `copyToClipboard`,
+  missing key = on; `--no-clipboard`), PDF copies on the clipboard as a file item (file URL + path + marker, no PDF
+  data), Restore uses `com.lez.cloppy.restored`, contract tests C1–C5 (incl. a marked-before-copied proof via the
+  debug log), K1–K6, card legibility (dark caption band 58 pt, two-line PDF status, warning line) with eye-free
+  contrast tests L1–L4 (band luminance 0.13–0.16 over white, limit 0.35). Failing first: J06 83/20, J11 S1+K2–K6.
+  Supervisor: build zero warnings; own runs J06 103/0, J11 104/0, J05 85/0, J10 85/0, J02 76/0, J03 121/0, J07 65/0;
+  ~/Academía sha OK (graduation/.DS_Store change at 20:57 = the user's Finder); real agent 12394 untouched.
+  Snapshots (`/tmp/cloppy-qc/J06/snap-r2/`, montage `/tmp/cloppy-qc/J06/montage-white.png`): all card texts
+  readable over white pages and light screenshots; Settings window shows the checkbox.
+- Merged: `c30d3e8` on 2026-10-15. Live reinstall = the user (J06 + clipboard switch + contract + readable cards).
