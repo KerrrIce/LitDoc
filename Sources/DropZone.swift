@@ -261,13 +261,23 @@ final class DropZone {
         let generation = fadeGeneration
         model.highlighted = false
         dropInProgress = false
+        // The fade-out's completion can be LOST when the main thread stalls right
+        // through the animation (seen once under heavy load, J11 round 2: "zone hidden"
+        // logged, the panel nevertheless visible forever and every later dump reporting
+        // it) — so the same guarded orderOut also runs unconditionally shortly after the
+        // fade should have ended. Normally the completion has already done it (orderOut
+        // is idempotent); a re-shown zone bumped fadeGeneration and both no-op.
+        let fadeDone = { [weak self] in
+            guard let self, self.fadeGeneration == generation else { return }
+            self.panel.orderOut(nil)
+        }
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = DropZone.fadeDuration
             panel.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            guard let self, self.fadeGeneration == generation else { return }
-            self.panel.orderOut(nil)
-        })
+        }, completionHandler: fadeDone)
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + DropZone.fadeDuration + 0.15, execute: fadeDone
+        )
         Log.write("zone hidden (\(reason))")
     }
 

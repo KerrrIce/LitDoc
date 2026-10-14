@@ -361,9 +361,17 @@ check D14-on-while-shown $(( D14_ON == 0 )) \
 # ---------------------------------------------------------------- D3 drag-up hides; no re-read
 
 "$S/postdebug" drag-up
-sleep 0.3
-dump_now
-check D3-drag-up-hides $(( $(zone_field visible) == 0 )) "drag-up without a drop → visible=$(zone_field visible)"
+# Poll the app's own dump until the zone reports hidden (≤ ~1.5 s): the fade-out takes
+# 0.12 s and a main-thread stall can delay both it and this sample by more than a fixed
+# sleep — the zone must be GONE shortly after the mouse-up, whenever that lands (J11 r2).
+D3_VISIBLE=1
+for i in {1..6}; do
+  sleep 0.25
+  dump_now
+  D3_VISIBLE=$(zone_field visible)
+  [[ $D3_VISIBLE == 0 ]] && break
+done
+check D3-drag-up-hides $(( D3_VISIBLE == 0 )) "drag-up without a drop → hidden (last sample visible=$D3_VISIBLE)"
 [[ $(zone_field safetyTimer) == off ]]; D14_OFF=$?
 check D14-off-after-hide $(( D14_OFF == 0 )) \
   "hidden by drag-up → safety timer off again: $ZONE"
