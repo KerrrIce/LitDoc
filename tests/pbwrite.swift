@@ -1,6 +1,7 @@
 // Writes items to a NAMED pasteboard for tests/J05.sh (the drag test pasteboard). Never
 // touches the real drag pasteboard NSPasteboard(name: .drag) or the general one — the name
-// is always explicit. Each argument is one item, written as one pasteboard item:
+// is always explicit. `pbwrite --clear <name>` (J06) just clears one. Each argument is one
+// item, written as one pasteboard item:
 //   file=<path>        a file URL item (what a dragged file provides)
 //   text=<string>      a plain-text item (a text selection drag)
 //   marker             the marker type as its own item
@@ -10,6 +11,10 @@
 import AppKit
 
 let args = CommandLine.arguments
+if args.count == 3, args[1] == "--clear" {
+    NSPasteboard(name: NSPasteboard.Name(args[2])).clearContents()
+    exit(0)
+}
 guard args.count >= 2 else {
     FileHandle.standardError.write(
         "usage: pbwrite <pasteboard-name> <item>… (file=<path>|text=<s>[,marker]|marker)\n"

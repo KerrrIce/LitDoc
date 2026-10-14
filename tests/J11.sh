@@ -270,9 +270,17 @@ grep -qF "settingsMode: file" <<< "$S1_PC_OUT" \
   && grep -qF "pdfOutputFolder: $HOME/Documents/CloppyBk" <<< "$S1_PC_OUT" && S1_HOME=1
 check S1-print-config $(( S1_PC_RC == 0 && S1_HOME && S1_NONE )) \
   "--print-config (rc=$S1_PC_RC) shows the real-home defaults and creates no file"
-# and the real store is still absent (this suite must never create it)
-S1_REAL=0; [[ ! -e $REAL_SETTINGS ]] && S1_REAL=1
-check S1-real-store-untouched $S1_REAL "the REAL $REAL_SETTINGS does not exist"
+# and the real store is untouched (this suite must never create or write it). It EXISTS
+# since the live J11 install created it with its defaults (2026-10-14) — so the check is
+# byte-identity, not absence.
+REAL_SETTINGS_SHA0=$(sha "$REAL_SETTINGS" 2>/dev/null || true)
+S1_REAL=0
+if [[ ! -e $REAL_SETTINGS ]]; then
+  S1_REAL=1
+elif [[ $(sha "$REAL_SETTINGS") == "$REAL_SETTINGS_SHA0" ]]; then
+  S1_REAL=1
+fi
+check S1-real-store-untouched $S1_REAL "the REAL $REAL_SETTINGS is untouched (byte-identical: ${REAL_SETTINGS_SHA0:0:12}…)"
 
 # ================================================================ S2 two monitored folders
 
@@ -819,8 +827,14 @@ if [[ -n $REAL_AGENT_PID ]]; then
 else
   print "info: real agent not installed (check skipped)"
 fi
-S_REAL_SETTINGS=0; [[ ! -e $REAL_SETTINGS ]] && S_REAL_SETTINGS=1
-check Z-real-settings $S_REAL_SETTINGS "the REAL settings.json ($REAL_SETTINGS) still does not exist"
+S_REAL_SETTINGS=0
+if [[ ! -e $REAL_SETTINGS ]]; then
+  S_REAL_SETTINGS=1
+elif [[ $(sha "$REAL_SETTINGS") == "$REAL_SETTINGS_SHA0" ]]; then
+  S_REAL_SETTINGS=1
+fi
+check Z-real-settings $S_REAL_SETTINGS \
+  "the REAL settings.json ($REAL_SETTINGS) untouched by this suite (sha ${REAL_SETTINGS_SHA0:0:12}…)"
 
 LEFT=0; LEFT_DETAIL=""
 for pid in "${APP_PIDS[@]}"; do
