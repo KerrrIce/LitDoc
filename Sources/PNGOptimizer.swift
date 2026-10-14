@@ -249,7 +249,8 @@ final class PNGOptimizer {
             // so a changed file or an app restart retries it — the watcher's failure memory
             // holds the retry loop off until then. Nothing is logged and nothing goes on the
             // clipboard yet: those follow only once every step of the mode has succeeded.
-            let written = writeCopy(source: sourcePath, dir: dir(of: mode), data: result)
+            let written = PNGOptimizer.writeCopy(source: sourcePath, dir: dir(of: mode),
+                                                 data: result, debugFail: config.debugFail)
             guard let target = written.target else {
                 return fail(sourcePath, written.error ?? "cannot write copy")
             }
@@ -304,15 +305,20 @@ final class PNGOptimizer {
         }
     }
 
-    // Writes <name>.png into dir (clash → "<name> 2.png", the folder created if missing) and
-    // tags the copy (audit A02/A06): the bytes go into a hidden temp file in the DESTINATION
+    // Writes <name>.<ext> into dir (clash → "<name> 2.<ext>", the folder created if missing)
+    // and tags the copy (audit A02/A06): the bytes go into a hidden temp file in the DESTINATION
     // folder (created exclusively), the marker xattr is set on the temp file, and only then is
     // it published under its final name — renamex_np(RENAME_EXCL) is atomic and NEVER
     // replaces an existing file, whatever else is creating names in that folder at the same
     // moment (EEXIST → try the next name). Any failure removes the temp file: nothing is
     // ever left behind. On failure target is nil and error carries the message for the error
     // card/log line. --debug-fail tag-copy/publish fails that step on purpose (tests).
-    private func writeCopy(source: String, dir: String, data: Data) -> (target: String?, error: String?) {
+    // J06: shared with PDFCompressor (its copies publish exactly the same way) — hence
+    // internal, the `ext` parameter ("png" keeps the PNG behaviour identical) and the
+    // debugFail parameter (the PNG pipeline passes its --debug-fail; PDFs have none).
+    static func writeCopy(source: String, dir: String, data: Data, ext: String = "png",
+                          debugFail: DebugFail? = nil)
+        -> (target: String?, error: String?) {
         let fm = FileManager.default
         do {
             try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -326,7 +332,7 @@ final class PNGOptimizer {
             return (nil, "cannot write into \(dir): \(String(cString: strerror(errno)))")
         }
         var tagError = Xattr.set(PNGOptimizer.tag, path: tmp)
-        if config.debugFail == .tagCopy { tagError = "debug-fail tag-copy" }
+        if debugFail == .tagCopy { tagError = "debug-fail tag-copy" }
         if let reason = tagError {
             try? fm.removeItem(atPath: tmp)
             return (nil, "cannot set xattr \(PNGOptimizer.tag): \(reason)")
@@ -334,9 +340,9 @@ final class PNGOptimizer {
         // "<name>.png", "<name> 2.png", "<name> 3.png", … (§5.2 naming); every name is
         // CLAIMED atomically, so two concurrent runs can never pick (or overwrite) the same.
         for i in 1...1000 {
-            let name = i == 1 ? "\(base).png" : "\(base) \(i).png"
+            let name = i == 1 ? "\(base).\(ext)" : "\(base) \(i).\(ext)"
             let target = (dir as NSString).appendingPathComponent(name)
-            if config.debugFail == .publish {
+            if debugFail == .publish {
                 try? fm.removeItem(atPath: tmp)
                 return (nil, "cannot publish \(target): debug-fail publish")
             }
@@ -385,7 +391,7 @@ final class PNGOptimizer {
         }
     }
 
-    private static func readAll(fd: Int32) -> Data? {
+    static func readAll(fd: Int32) -> Data? {
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 1 << 20)
         while true {
@@ -398,7 +404,7 @@ final class PNGOptimizer {
     }
 
     // The lstat kind of a source that is not a regular file (audit A01 error message).
-    private static func fileKindName(_ mode: mode_t) -> String {
+    static func fileKindName(_ mode: mode_t) -> String {
         switch mode & S_IFMT {
         case S_IFDIR: return "directory"
         case S_IFLNK: return "symbolic link"

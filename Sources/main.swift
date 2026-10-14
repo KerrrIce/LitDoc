@@ -30,6 +30,31 @@ if let source = config.optimiseCopy {
     }
 }
 
+// One-shot mode (--compress-pdf, job J06): compress a copy into the PDF output folder
+// (--pdf-dir, else --optimized-dir), print the copy's path, DPI and render-check result,
+// exit. No app loop, no watching, no pasteboard — and no Settings store: the output folder
+// comes straight from the command line, so nothing reads or writes settings.json.
+if let source = config.compressPdf {
+    config.prepareFilesystem()
+    Log.open(path: config.logFile)
+    let outputDir = config.pdfDir ?? config.optimizedDir
+    PNGOptimizer.removeStaleTempCopies(in: outputDir)
+    let compressor = PDFCompressor(config: config, pdfOutput: { outputDir })
+    let outcome = compressor.compressSync(path: source)
+    switch outcome {
+    case .compressed(_, _, let dpi, let output, let warning):
+        let check = warning.map { "warning \($0)" } ?? "ok"
+        print("\(output) dpi=\(dpi) check=\(check)")
+        exit(0)
+    case .alreadyOptimal(let original, _, let dpi):
+        print("\(original) already optimal dpi=\(dpi)")
+        exit(0)
+    case .failed(let message):
+        FileHandle.standardError.write("Cloppy: \(message)\n".data(using: .utf8)!)
+        exit(1)
+    }
+}
+
 config.prepareFilesystem()
 Log.open(path: config.logFile)
 SingleInstance.take(cacheDir: config.cacheDir)   // one Cloppy per cache dir (J07): exit 75 if taken
@@ -42,6 +67,10 @@ let settings = Settings(config: config)
 // Only temps over ten minutes old go anyway; see removeStaleTempCopies. J11: the sweep
 // targets the store's PNG output (the folder copies land in).
 PNGOptimizer.removeStaleTempCopies(in: settings.pngOutput)
+// J06: the sweep targets the PDF output folder too (same temp files, same rule).
+if Config.resolving(settings.pdfOutput) != Config.resolving(settings.pngOutput) {
+    PNGOptimizer.removeStaleTempCopies(in: settings.pdfOutput)
+}
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)  // no Dock icon; Info.plist has LSUIElement too

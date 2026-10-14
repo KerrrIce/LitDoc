@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings: Settings              // J11: the settings store (file or command line)
     private var watcherManager: WatchManager?
     private var optimizer: PNGOptimizer?
+    private var pdfCompressor: PDFCompressor?   // J06: Clop's recipe on its own serial queue
     private var cards: ResultCards?
     private var menuBar: MenuBar?
     private var dropZone: DropZone?
@@ -40,6 +41,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   + " noDragMonitor=\(config.debugNoDragMonitor)")
         let optimizer = PNGOptimizer(config: config)
         self.optimizer = optimizer
+        // J06: the PDF compressor — its own serial queue, so a long gs run never holds up
+        // screenshots or PNG drops (§5.3 step 7). The PDF output folder is read from the
+        // Settings store when a file is processed, like the PNG output.
+        let pdfCompressor = PDFCompressor(config: config, pdfOutput: { [weak self] in
+            self?.settings.pdfOutput ?? self?.config.optimizedDir ?? ""
+        })
+        self.pdfCompressor = pdfCompressor
         // One card per result line; cards are main-thread only (PNGOptimizer.emit hops over).
         // J03d round 2: the watcher's accept callback creates the RUNNING card at once, the
         // optimiser's stage callbacks advance its ring, and the result line finalizes it.
@@ -47,6 +55,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.cards = cards
         optimizer.onResult = { [weak cards] event in cards?.show(event) }
         optimizer.onStage = { [weak cards] path, stage in cards?.setStage(path: path, stage: stage) }
+        pdfCompressor.onResult = { [weak cards] event in cards?.show(event) }
+        pdfCompressor.onStage = { [weak cards] path, stage, pages in
+            cards?.setCompressStage(path: path, stage: stage, pages: pages)
+        }
         let menuBar = MenuBar(config: config)   // J07: status icon + pause/open-log/quit
         self.menuBar = menuBar
         // J11: the settings store drives the watchers now (Settings ⌘, changes them at
@@ -64,7 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // always exists — its safety net timer runs even under --debug-no-drag-monitor —
         // but its global monitors are only installed in the normal app. Drops are NOT
         // gated on Pause (§5.5): a drop is a manual action, not automatic optimisation.
-        let dropZone = DropZone(config: config, optimizer: optimizer, cards: cards, settings: settings)
+        let dropZone = DropZone(config: config, optimizer: optimizer,
+                                pdfCompressor: pdfCompressor, cards: cards, settings: settings)
         self.dropZone = dropZone
         cards.dropZone = dropZone   // layoutStack keeps the zone above the top card
         let dragMonitor = DragMonitor(config: config, zone: dropZone)

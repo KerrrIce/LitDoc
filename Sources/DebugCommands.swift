@@ -67,7 +67,8 @@
 //                                 call the zone view's REAL draggingEntered(_:) and
 //                                 performDragOperation(_:) with a test NSDraggingInfo — the
 //                                 same reading/filtering a real drop takes (paths must not
-//                                 contain spaces; the command is space-split) (J05)
+//                                 contain spaces; the command is space-split); PNGs and PDFs
+//                                 are handled by type, in order (J05, J06)
 //   drop-hover <path>…            only draggingEntered — the zone highlights when the drag
 //                                 holds a PNG (J05)
 //   drop-exit                     only draggingExited — the highlight goes off (J05)
