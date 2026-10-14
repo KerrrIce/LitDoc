@@ -515,3 +515,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Review: the removed-event branch returns on any Removed bit even if the file exists (FSEvents coalesces flags) →
   a new screenshot could wait for the 60 s rescan → round 2 (Q5). Accepted: pause.json dates at 1 s precision.
 - 04:19 UTC+8 at QC time, past the 3 am mark → per the user, AUDIT-2 is dispatched right after J12 merges.
+- J12 round 2 (`85dd6f1`, `ba93128`): removal only when the path no longer exists; `fsevent <path> [created|removed|
+  renamed,…]`; Q5 failing first (59/1 isolating the bug). Supervisor re-run (started 06:55): the Mac slept (`pmset`
+  sleep 1, maintenance sleep/DarkWake; J12 took 43 min) → J12 58/2 = two waits whose deadline expired during sleep
+  ("never reached 3 (last: 3)"); the run then hit the 1 h limit inside J11. Re-run under `caffeinate -i` (on AC).

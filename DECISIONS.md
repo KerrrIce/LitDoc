@@ -94,3 +94,10 @@ From J12 (after the next install):
 - [ ] Pause, quit Cloppy from its menu, log out/in (or wait for a restart) → it comes back paused.
 From J09c (needs the cleanup's `./install.sh` in `~/Customization/screenshot-cleanup`):
 - [ ] Nothing to see — the next login's cleanup log should look as before.
+
+## Overnight (2026-10-15)
+
+22. **The Mac sleeps after 1 minute idle while you are away, which stalls tests and makes timed checks fail**
+    (a J12 run took 43 min instead of 6; its two failures were waits that expired during sleep) → my own test runs,
+    and the audit, run under `caffeinate -i`, which keeps the Mac awake only while that command runs (no setting is
+    changed; the Mac was on AC power). — Change: tell me not to keep the Mac awake.
