@@ -343,3 +343,16 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   J07 61/0; real agent pid 62668 unchanged; only `com.lez.cloppy` loaded; OptimizedPics untouched.
 - Merged: `f1fab79` on 2026-10-14. The live app still runs the pre-J10 binary (reinstall = user's OK).
   CLAUDE.md status/QC step 3 and AGENTS.md (live-install hard rule) updated.
+
+## J08 — closed (2026-10-14) + live reinstall with J10
+- The user clicked Allow on the Documents prompt (2026-10-13; `watching …` at 13:46:06Z). User: "Do it now." for the
+  J10 reinstall. Claude Code's auto-mode classifier blocked the supervisor's `./install.sh` ("Production Deploy"), so
+  the user ran it. Old app + plist saved to `/tmp/cloppy-qc/J10/rollback/` before.
+- Live check after the reinstall from `0f354a7`: launchd running, pid 25017, runs 1. The user's test screenshot
+  `Screenshot 2026-10-14 at 09.27.48.png`: `optimised …/OptimizedPics/… 1159364 -> 320234 bytes (-72%) [folder]`
+  2 s after it appeared. Original: size 1,159,364 = the logged "before", mtime = birth (09:27:49, never written
+  since), xattrs = macOS screenshot metadata + `com.lez.cloppy.optimised`. Copy: 2584×1264, 144 dpi like the
+  original, tagged, no `.cloppy-*.tmp` left. Whole image: 26.4 % pixels changed, mean abs diff 0.11, max 38 (normal
+  pngquant level). No error lines. Clipboard not inspected (rule: never read the general pasteboard) → the user's paste.
+- Side-effect checker re-baselined for the live install (`/tmp/cloppy-qc/side-effects.sh`; old baselines in
+  `baseline-pre-J08/`).

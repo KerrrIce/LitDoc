@@ -299,7 +299,7 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J05 | 4 | `DragMonitor` + `DropZone` (§5.5) + OptimizedPics output | drop zone tests | — |
 | J06 | 4 | `PDFCompressor` (Clop adaptive DPI + recipe) + `RenderCheck` (§5.3) | PDF tests incl. the known-bad warning | **show user** |
 | J07 | 5 | `MenuBar` + `install.sh` (`--uninstall`) + LaunchAgent plist + README | install/uninstall into a **test** label and scratch folder first (plist and app under /tmp; `launchctl bootstrap` of the test label only) | — (user chose "install screenshots first", 2026-10-13) |
-| J08 | 5 | Live install (§6 paths) + Clop cut-over (§7) | §7 verification steps | **user OK first** |
+| J08 | 5 | Live install (§6 paths) + Clop cut-over (§7) | §7 verification steps | **done 2026-10-13/14 (user OK)**; reinstalled with J10 2026-10-14 |
 | J09 | 5 | `~/Customization/screenshot-cleanup` changes (§8), in that repo | cleanup tests | **done early 2026-10-13 (user OK); installed** |
 | J10 | 5 | Audit fixes (AUDIT-1: A01–A06, A09, A10; §5.1 Safety rules, §6 installer row) before J05 | failing-first tests per finding; J02/J03/J07 all pass | **merged 2026-10-14**; reinstalling the live app: **user OK first** |
 
