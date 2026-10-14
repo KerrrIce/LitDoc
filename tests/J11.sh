@@ -44,6 +44,9 @@
 #   S13 remove → re-add gets a FRESH add time: a PNG that arrived while the folder was
 #       not monitored stays untouched after the re-add (§5.6 "only PNGs that arrive after
 #       it was added" — the rescan must not use the folder's FIRST add time)
+#   S14 the same for a folder monitored AT LAUNCH (S13's runtime add, but starting from
+#       the settings file): leaving the list also drops the launch lookback — a PNG from
+#       the un-monitored gap stays untouched after the re-add
 # Re-runnable: wipes the scratch folder at the start.
 
 set -u
@@ -764,6 +767,48 @@ wait_for "optimised $W13/out/fresh13.png " 20
 check S13-arriving-optimised $(( $(stat -f %z $W13/out/fresh13.png 2>/dev/null || echo 0) == 229464 )) \
   "a PNG arriving after the re-add IS optimised ($(stat -f %z $W13/out/fresh13.png 2>/dev/null) bytes)"
 stop_app_checked S13-stop
+
+# ================================================================ S14 launch folder, removed → re-added
+
+W14=$S/s14; mkdir -p $W14/dir1 $W14/out
+SETTINGS=$W14/settings.json
+SETTINGS_JSON=$(cat <<JSON
+{
+  "pdfOutputFolder" : "$W14/out",
+  "monitoredFolders" : [
+    "$W14/dir1"
+  ],
+  "pngOutputFolder" : "$W14/out",
+  "version" : 1
+}
+JSON
+)
+print -r -- "$SETTINGS_JSON" > $SETTINGS
+DIR14=$(realpath $W14/dir1)
+RESCAN=2
+start_app
+wait_started 15 || check S14-start 0 "app did not start"
+wait_for "Z watching $DIR14" 5          # monitored at LAUNCH → 10-min lookback
+settings_cmd "remove-folder $W14/dir1"
+wait_for "no longer watching $DIR14" 5
+# a PNG arrives while the folder is NOT monitored …
+cp "$REF" $W14/dir1/gap.png; chmod u+w $W14/dir1/gap.png
+sleep 2
+# … and the launch folder is added back: leaving the list must ALSO drop the launch
+# lookback, so the rescan (2 s interval) must keep skipping gap.png after the re-add.
+settings_cmd "add-folder $W14/dir1"
+wait_for_count "Z watching $DIR14" 2 8
+sleep 6   # ≥ 2 rescans at 2 s after the re-add
+S14_LINES=$(( $(count_log "source $DIR14/gap.png") + $(count_log "error $DIR14/gap.png") ))
+S14_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised $W14/dir1/gap.png 2>/dev/null) != true ]] && S14_TAG=1
+S14_NOCOPY=0; [[ ! -e $W14/out/gap.png ]] && S14_NOCOPY=1
+check S14-gap-untouched $(( S14_LINES == 0 && S14_TAG && S14_NOCOPY )) \
+  "launch-folder PNG from the un-monitored gap untouched after the re-add ($S14_LINES result lines, marker kept off=$S14_TAG, no copy=$S14_NOCOPY)"
+cp "$REF2" $W14/dir1/after14.png; chmod u+w $W14/dir1/after14.png
+wait_for "optimised $W14/out/after14.png " 20
+check S14-arriving-optimised $(( $(stat -f %z $W14/out/after14.png 2>/dev/null || echo 0) == 229464 )) \
+  "a PNG arriving after the re-add IS optimised ($(stat -f %z $W14/out/after14.png 2>/dev/null) bytes)"
+stop_app_checked S14-stop
 
 # ================================================================ hygiene
 

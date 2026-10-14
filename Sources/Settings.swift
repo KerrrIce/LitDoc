@@ -382,7 +382,8 @@ final class WatchManager {
     private weak var cards: ResultCards?
     private var watchers: [String: FolderWatcher] = [:]   // canonical folder → watcher
     private var states: [String: String] = [:]            // STORE spelling → state (dump/window)
-    private var initialFolders: Set<String> = []          // canonical, present at launch:
+    private var initialFolders: Set<String> = []          // canonical, monitored
+                                                          // CONTINUOUSLY since launch:
                                                           // 10-min rescan lookback applies
     private var knownFolders: Set<String> = []            // canonical, in the monitored list
                                                           // at the LAST evaluate — entries/
@@ -439,6 +440,12 @@ final class WatchManager {
         for folder in gone {
             watchers.removeValue(forKey: folder)?.stop()
             addedAt.removeValue(forKey: folder)
+            // … and it leaves initialFolders too: the launch lookback is only for folders
+            // monitored CONTINUOUSLY since launch. A launch folder that is removed and
+            // added back must get a fresh add time like any other re-add, or the rescan's
+            // 10-minute lookback picks up PNGs from the un-monitored gap (J11 round 3,
+            // S14 — for the live app that folder is ~/Documents/ScreenShots).
+            initialFolders.remove(folder)
         }
         for folder in live where !knownFolders.contains(folder) && !initialFolders.contains(folder) {
             addedAt[folder] = Date()
@@ -463,8 +470,8 @@ final class WatchManager {
                     // A folder added at runtime only handles PNGs arriving AFTER the add
                     // (addedAt was recorded when it entered the list, above): FSEvents
                     // starts since-now and the rescan ignores older "date added". Folders
-                    // present at launch keep the 10-minute lookback (J02's safety rescan
-                    // for events missed before the app started).
+                    // monitored CONTINUOUSLY since launch keep the 10-minute lookback
+                    // (J02's safety rescan for events missed before the app started).
                     let watcher = FolderWatcher(folder: canon, config: config, optimizer: optimizer,
                                                 pause: pause, settings: settings,
                                                 since: addedAt[canon])
