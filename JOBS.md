@@ -377,3 +377,16 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - J09b dispatched in parallel (disjoint repo): screenshot-cleanup default path → CloppyBk, tests for PDFs and the
   old folder no longer touched. Brief `/tmp/cloppy-qc/briefs/J09b.md`, worktree
   `~/Customization/cloppy-worktrees/job-09b-cloppybk` (screenshot-cleanup repo). Reinstall = user's OK.
+- J09b done: `5bb419f` (cleanup.sh default → `~/Documents/CloppyBk`, `CLEANUP_CLOPPYBK` with `CLEANUP_OPTIMIZED` as alias;
+  README; tests T1–T7 incl. old PDF trashed, recent PDF kept, fake-HOME proof that OptimizedPics is no longer
+  touched). Supervisor: diff reviewed (rule unchanged, path only); own run 24/24 PASS; T5 real-defaults dry run
+  read-only. Merged in screenshot-cleanup: `867b327`. Not reinstalled yet (user runs its install.sh).
+- The user has already renamed the folder: `~/Documents/CloppyBk` exists (holds the 09.27.48 copy),
+  OptimizedPics is gone. The live Cloppy still defaults to OptimizedPics → bridge until J11: the user reinstalls
+  with `./install.sh -- --optimized-dir /Users/lez/Documents/CloppyBk` (`--print` checked).
+
+## Settings window — J11 planned (2026-10-14)
+- User: "I want a minimalistic gui where i can configure where the optimized files go, what folder(s) to monitor.
+  Different file types can go to different folders." Answers: monitored folders = PNGs only; cleanup = only
+  CloppyBk. PLAN §5.6 + J11 row (`b218c66`). J11 waits for J05 (same files). The CloppyBk default moves into J11
+  (not J05 round 2 as first planned).
