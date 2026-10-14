@@ -399,3 +399,10 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   instances; accepted). Review → round 2: the safety-net timer ran 4×/s for the app's whole life; draggingUpdated
   re-read the drag pasteboard on main ~60 Hz while hovering.
 - Side-effect checker now lists ~/Documents/CloppyBk (re-baselined 04:25Z); ~/Academía/paper mtime change = user.
+- J05 round 2 (`91b10cd`): safety-net timer only while the zone is visible (dump `safetyTimer=`), one acceptance
+  read per drag keyed by draggingSequenceNumber (dump `destReads=`, debug `drop-update <n>`); D14/D15 failing first.
+  Supervisor: build zero warnings; own runs J05 84/0, J10 84/0, J02 75/0, J03 120/0; J07 60/3 = its internal J03
+  re-run: C14 general changeCount 471→472 (no live-Cloppy activity in that window → the user copied something) and
+  C16 memory growth 10.8 MB vs limit 10 (standalone runs 1.1 and 3.4 MB → noise; watch it). Side effects clean.
+- Merged: `f1453bf` on 2026-10-14. Not installed live yet (planned together with J11, user's OK + hand check of
+  real drags and any permission prompt).
