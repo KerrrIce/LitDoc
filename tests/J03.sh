@@ -452,8 +452,10 @@ R_ORIG=$(sha "$WATCH/$NAME5"); R_COPY=$(sha "$OPT/$NAME5")
 [[ $R_ORIG == "$F5_SHA" ]]; check C5-original-is-fixture $(( $? == 0 )) \
   "the watch-folder original still holds the fixture bytes (${R_ORIG:0:12}… == ${F5_SHA:0:12}…)"
 PBOUT=$($PB "$PBNAME")
+# J06 r2 (§5.7): Restore original carries com.lez.cloppy.restored instead of the
+# optimised marker — it is not an optimised file.
 [[ $(pbfield "$PBOUT" items) == 1 \
-   && $(pbfield "$PBOUT" item0-types) == "com.lez.cloppy.optimised,public.file-url,public.png,public.utf8-plain-text" ]]; check C5-pb-item $(( $? == 0 )) \
+   && $(pbfield "$PBOUT" item0-types) == "com.lez.cloppy.restored,public.file-url,public.png,public.utf8-plain-text" ]]; check C5-pb-item $(( $? == 0 )) \
   "pasteboard: $(pbfield "$PBOUT" items) item, types $(pbfield "$PBOUT" item0-types)"
 [[ $(pbfield "$PBOUT" item0-png-sha256) == $F5_SHA ]]; check C5-pb-png $(( $? == 0 )) \
   "pasteboard png sha256 == the ORIGINAL's (fixture) sha (${F5_SHA:0:12}…)"

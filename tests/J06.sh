@@ -18,10 +18,10 @@
 #       manual −65±5, tng smaller (number reported); no warning on any line; copies
 #       <name>.pdf in the PDF output folder, tagged; the originals' sha/size/birth/mtime/
 #       xattr names unchanged and NO marker; running card at once with the ring, done card
-#       "… → … (−N %) · <dpi> dpi", buttons Close|Show in Finder|Share; Author/Title kept,
-#       CreationDate/ModDate blank (PDFKit documentAttributes; Producer: gs ≥10.08 hard-
-#       stamps its own — accepted and reported, see PDFCompressor.swift); nothing on the
-#       results pasteboard (PDFs never go on the clipboard)
+#       two lines ("23.3 → 17.3 MB" / "−26 % · 300 dpi"), buttons Close|Show in Finder|Share;
+#       Author/Title kept, CreationDate/ModDate blank (PDFKit documentAttributes; Producer:
+#       gs ≥10.08 hard-stamps its own — accepted and reported, see PDFCompressor.swift);
+#       the LAST copy (manual) ends up on the results pasteboard as a file item (§5.7)
 #   P2  --debug-pdf-recipe ebook15: the paper's copy → warning naming pages 9 and 33 (the
 #       research's lost figures), the card shows the orange "Check pages 9, 33" line and
 #       still the copy; P1's good lines carry no warning
@@ -35,14 +35,29 @@
 #   P7  --gs-timeout 3 with a hanging fake gs → error "gs timed out after 3 s", the fake's
 #       pid gone, the next PDF still processed (a second timeout line)
 #   P8  zone: drag-moved with a PDF URL → visible; a mixed PNG + PDF drop → both handled,
-#       the test pasteboard holds the PNG copy (no PDF on it)
+#       the test pasteboard ends with the LAST result (§5.7 — PNG item or PDF file item)
 #   P9  re-drop: a marked PNG and a marked PDF dropped → two "Already optimised by Cloppy"
 #       cards (buttons Close|Show in Finder), nothing new written, two log lines
 #   P10 a symlink to a PDF → error card, target unchanged
 #   P11 PDF and PNG outputs set to different folders (settings pdf-out) → each lands in
 #       its own folder
+#   C1–C4  the clipboard contract (§5.7, round 2): C1 a screenshot's item has EXACTLY
+#       public.png + public.file-url + public.utf8-plain-text + com.lez.cloppy.optimised,
+#       naming the published copy, and "marked before copied" is proven by the
+#       --debug-commands hook that logs the marker state AT the moment of the write
+#       ("clipboard write: marker present …"); C2 the same for a dropped PNG; C3 a PDF
+#       drop → file item (file-url + path + marker, NO data types); C4 Restore original →
+#       com.lez.cloppy.restored present, the optimised type ABSENT, the ORIGINAL's bytes
+#   L1–L4  card legibility without eyes (round 2): over an all-white picture (white PNG
+#       fixture, blank white PDF page) the caption band's mean luminance ≤ 0.35, the text
+#       lines lie inside the text area (marginok=1, widest ≤ 352 px at 2×) and the PDF
+#       status is two lines / warning a third (cardpix counts them)
+#   C5  the "Copy results to the clipboard" switch off (settings clipboard off): a PNG
+#       drop and a PDF drop still write their copies and cards, but NOTHING lands on the
+#       pasteboard (changeCount unchanged, no marker-verify line)
 # Snapshots for the supervisor in /tmp/cloppy-J06/snap/: a done PDF card, a PDF card with
-# the warning, the re-drop card, the zone with both icons.
+# the warning, the re-drop card over a white picture, a PNG card over a white picture, a
+# white-page PDF card, the zone with both icons, the Settings window with the checkbox.
 # Re-runnable: wipes the scratch folder at the start.
 
 set -u
@@ -243,7 +258,8 @@ fi
 
 rm -rf "$S"
 mkdir -p "$S/drop" "$S/watch" "$S/cache" "$S/src" "$SNAP/done" "$SNAP/warning" \
-         "$SNAP/skipped" "$SNAP/zone" "$S/s11/watch"
+         "$SNAP/skipped" "$SNAP/zone" "$SNAP/png-white" "$SNAP/white-pdf" "$SNAP/settings" \
+         "$S/s11/watch"
 : > "$LOG"
 : > "$S/app-stdout.log"
 : > "$S/app-stderr.log"
@@ -251,7 +267,7 @@ mkdir -p "$S/drop" "$S/watch" "$S/cache" "$S/src" "$SNAP/done" "$SNAP/warning" \
 if [[ ! -x $APP_BIN ]]; then
   (cd "$ROOT" && ./build.sh >/dev/null) || { print "FAIL setup — build.sh failed"; exit 1 }
 fi
-for tool in postdebug pbdump pbwrite pdfmake pdfmeta; do
+for tool in postdebug pbdump pbwrite pdfmake pdfmeta cardpix whitemake; do
   swiftc -O -swift-version 5 -o "$S/$tool" "$ROOT/tests/$tool.swift" 2> "$S/$tool-build.err" \
     || { print "FAIL setup — $tool build failed"; cat "$S/$tool-build.err"; exit 1 }
 done
@@ -259,6 +275,8 @@ PB="$S/pbdump"
 PBWRITE="$S/pbwrite"
 PDFMAKE="$S/pdfmake"
 PDFMETA="$S/pdfmeta"
+CARDPIX="$S/cardpix"
+WHITEMAKE="$S/whitemake"
 
 # The four test PDFs — READ-ONLY copies out of ~/Academía (space-free names; the manual
 # keeps its CJK characters). The originals are sha'd now and re-checked at the end.
@@ -283,6 +301,10 @@ SRC=$S/src
 REF=$(echo "$FIX"/Screenshot\ 2026-10-07\ at\ 7.55.04*PM.png)
 [[ -f $REF ]] || { print "FAIL setup — reference fixture not found: $REF"; exit 1 }
 cp -- "$REF" "$S/drop/ref.png"; chmod u+w "$S/drop/ref.png"
+
+# The all-white picture for the L contrast checks (worst case: white text on white).
+"$WHITEMAKE" "$S/drop/white.png" 3400 2200
+WHITE_SHA=$(sha "$S/drop/white.png")
 
 GENERAL0=$($PB --general-changecount)
 
@@ -344,16 +366,27 @@ for i in 0 1 2 3; do
   index_of_file "$n.pdf"
   CARD_OK=0
   if [[ -n $INDEX ]]; then
+    # two lines: "23.3 → 17.3 MB" / "−26 % · 300 dpi" — the dump flattens the newline to " | "
     if [[ $(card_field $INDEX kind) == pdf && $(card_field $INDEX state) == done \
-          && $(card_status $INDEX) == *" dpi" && $(card_warning $INDEX) == "" \
-          && $(card_buttons $INDEX) == "Close|Show in Finder|Share" ]]; then CARD_OK=1; fi
+          && $(card_warning $INDEX) == "" \
+          && $(card_buttons $INDEX) == "Close|Show in Finder|Share" \
+          && $(card_status $INDEX) == *" MB | −"*" % · "*" dpi" ]]; then CARD_OK=1; fi
   fi
   check "P1-$n-card" $CARD_OK \
     "done card: kind=$( [[ -n $INDEX ]] && card_field $INDEX kind ) status=\"$( [[ -n $INDEX ]] && card_status $INDEX )\" buttons=$( [[ -n $INDEX ]] && card_buttons $INDEX )"
   [[ $CARD_OK == 1 ]] || P1_CARDS=0
 done
-check P1-cards $P1_CARDS "all four PDF cards: kind=pdf, \"… (−N %) · <dpi> dpi\", buttons Close|Show in Finder|Share, no warning"
+check P1-cards $P1_CARDS "all four PDF cards: kind=pdf, two-line status ('… → … MB | −N % · dpi'), buttons Close|Show in Finder|Share, no warning"
 "$S/postdebug" "snapshot $SNAP/done"; sleep 0.6
+
+# L1: the done PDF card over a white page — dark caption band, two text lines, no overflow
+L1=$($CARDPIX "$SNAP/done/card-0.png" 110)
+L1_BAND=$(print -r -- "$L1" | sed -nE 's/.*band=([0-9.]+).*/\1/p')
+L1_LINES=$(print -r -- "$L1" | sed -nE 's/.* lines=([0-9]+).*/\1/p')
+L1_OK=0
+if (( $(awk -v b="$L1_BAND" 'BEGIN { print (b <= 0.35) ? 1 : 0 }') && L1_LINES == 2 \
+      && $(print -r -- "$L1" | grep -q 'marginok=1' && echo 1) )); then L1_OK=1; fi
+check L1-done-pdf-contrast $L1_OK "paper card: $L1 (need band ≤ 0.35, 2 lines, marginok=1)"
 
 # the originals: sha, size, birth/mtime, xattr names unchanged, and NO marker
 for i in 0 1 2 3; do
@@ -405,13 +438,16 @@ check P1-metadata-producer $P1_META_PROD_OK \
 
 # the four done cards were checked per file above; nothing left to assert here
 
-# PDFs never go on the clipboard: the results pasteboard is still empty. Named pasteboards
-# persist system-wide, so a leftover item from an aborted earlier run is cleared first —
-# only what THIS run writes may be there.
-"$PBWRITE" --clear "$PBNAME"
+# PDFs go on the clipboard as file items (§5.7): after four drops the LAST copy is there
 PB1=$($PB "$PBNAME")
-check P1-no-clipboard $(( $(pbfield "$PB1" items) == 0 )) \
-  "the results pasteboard holds no PDF (items=$(pbfield "$PB1" items))"
+P1_CLIP=0
+[[ $(pbfield "$PB1" items) == 1 \
+      && $(pbfield "$PB1" item0-string) == "$PDFFOUT/手册2023.pdf" \
+      && $(pbfield "$PB1" item0-marker) == true ]] && P1_CLIP=1
+P1_TYPES=$(print -r -- "$PB1" | sed -n 's/^item0-types=//p')
+P1_NOTYPES=0; [[ $P1_TYPES == "com.lez.cloppy.optimised,public.file-url,public.utf8-plain-text" ]] && P1_NOTYPES=1
+check P1-clipboard-last $(( P1_CLIP && P1_NOTYPES )) \
+  "the LAST PDF copy is a file item on the pasteboard (types: $P1_TYPES; no data types)"
 
 # ---------------------------------------------------------------- P8 the zone with a PDF + mixed drop
 
@@ -427,18 +463,33 @@ T8=$EPOCHREALTIME
 wait_for "optimised $PNGOUT/ref.png " 30 && wait_for "compressed $PDFFOUT/手册2023 2.pdf " 60
 P8_BOTH=$(( $(count_log "optimised $PNGOUT/ref.png ") == 1 && $(count_log "compressed $PDFFOUT/手册2023 2.pdf ") == 1 ))
 check P8-mixed-both $P8_BOTH "mixed drop: the PNG optimised into pngout and the PDF compressed into pdfout (clash → ' 2')"
-sleep 0.8   # the pasteboard write hops to the main thread just after the PNG's log line
+sleep 0.8   # the pasteboard write hops to the main thread just after each result line
+# §5.7 (r2): the clipboard ends with the LAST result — whichever result line is last in
+# the log owns the pasteboard (a PNG item with PNG data, or a PDF file item without).
+P8_PNG_LINE=$(grep -nF "optimised $PNGOUT/ref.png " "$LOG" | tail -1 | cut -d: -f1)
+P8_PDF_LINE=$(grep -nF "compressed $PDFFOUT/手册2023 2.pdf " "$LOG" | tail -1 | cut -d: -f1)
 PB8=$($PB "$PBNAME")
-P8_PB=0
-[[ $(pbfield "$PB8" items) == 1 \
-   && $(pbfield "$PB8" item0-png-sha256) == $(sha "$PNGOUT/ref.png") \
-   && $(pbfield "$PB8" item0-fileurl) == "file://$PNGOUT/ref.png" ]] && P8_PB=1
-check P8-pasteboard-png $P8_PB "the test pasteboard holds the PNG copy only (no PDF on it)"
+if (( P8_PDF_LINE > P8_PNG_LINE )); then
+  P8_TYPES=$(print -r -- "$PB8" | sed -n 's/^item0-types=//p')
+  P8_PB=0
+  [[ $(pbfield "$PB8" items) == 1 \
+     && $(pbfield "$PB8" item0-string) == "$PDFFOUT/手册2023 2.pdf" \
+     && $(pbfield "$PB8" item0-marker) == true \
+     && $P8_TYPES == "com.lez.cloppy.optimised,public.file-url,public.utf8-plain-text" ]] && P8_PB=1
+  check P8-pasteboard-last $P8_PB "the PDF finished last → its file item is on the pasteboard (types: $P8_TYPES)"
+else
+  P8_PB=0
+  [[ $(pbfield "$PB8" items) == 1 \
+     && $(pbfield "$PB8" item0-png-sha256) == $(sha "$PNGOUT/ref.png") \
+     && $(pbfield "$PB8" item0-fileurl) == "file://$PNGOUT/ref.png" ]] && P8_PB=1
+  check P8-pasteboard-last $P8_PB "the PNG finished last → its copy (data + URL) is on the pasteboard"
+fi
 
 # ---------------------------------------------------------------- P9 re-drop of marked files
 
 cp -- "$PDFFOUT/tng.pdf" "$S/drop/marked.pdf"
-cp -- "$PNGOUT/ref.png" "$S/drop/marked.png"
+cp -- "$S/drop/white.png" "$S/drop/marked.png"   # a marked WHITE picture: the skip card's
+xattr -w com.lez.cloppy.optimised true "$S/drop/marked.png"   # scrim gets measured (L3)
 PNG_BEFORE=$(ls "$PNGOUT" | wc -l | tr -d ' ')
 PDF_BEFORE=$(ls "$PDFFOUT" | wc -l | tr -d ' ')
 "$S/postdebug" "drop-sim $S/drop/marked.png $S/drop/marked.pdf"
@@ -482,6 +533,126 @@ P10_SAME=0; [[ $(sha "$SRC/手册2023.pdf") == "$P10_SHA" ]] && P10_SAME=1
 check P10-target-unchanged $P10_SAME "the symlink's target is byte-identical"
 check P10-nothing-written $(( $(ls "$PDFFOUT" | grep -c '^manuallink') == 0 )) "no manuallink* copy in the PDF output"
 
+# ---------------------------------------------------------------- C1/C4 screenshot + Restore
+# §5.7 (r2). The exact item, and the order proof: the --debug-commands hook logs the
+# published file's marker state AT the moment of the clipboard write.
+cp -- "$REF" "$S/watch/c1.png"; chmod u+w "$S/watch/c1.png"
+wait_for "optimised $PNGOUT/c1.png " 30
+sleep 0.8   # the pasteboard write hops to the main thread just after the log line
+PBC1=$($PB "$PBNAME")
+C1_TYPES=$(print -r -- "$PBC1" | sed -n 's/^item0-types=//p')
+C1_OK=0
+[[ $(pbfield "$PBC1" items) == 1 \
+      && $C1_TYPES == "com.lez.cloppy.optimised,public.file-url,public.png,public.utf8-plain-text" \
+      && $(pbfield "$PBC1" item0-png-sha256) == $(sha "$PNGOUT/c1.png") \
+      && $(pbfield "$PBC1" item0-fileurl) == "file://$PNGOUT/c1.png" \
+      && $(pbfield "$PBC1" item0-string) == "$PNGOUT/c1.png" \
+      && $(pbfield "$PBC1" item0-marker) == true ]] && C1_OK=1
+check C1-screenshot-item $C1_OK "a screenshot's item: exactly png+file-url+path+marker, naming the published copy (types: $C1_TYPES)"
+check C1-marked-before-copied $(( $(count_log "clipboard write: marker present on $PNGOUT/c1.png") == 1 )) \
+  "the marker was on the copy at the moment of the write: $(grep -F 'clipboard write: marker present on $PNGOUT/c1.png' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+
+# C4 (before the card auto-hides): Restore original → com.lez.cloppy.restored, NOT the
+# optimised marker, and the ORIGINAL's bytes — an explicit action, not an optimised file.
+dump_now
+index_of_file "c1.png"
+C4_CARD=0; [[ -n $INDEX && $(card_buttons $INDEX) == "Close|Restore original|Show in Finder|Share" ]] && C4_CARD=1
+if [[ $C4_CARD == 1 ]]; then
+  "$S/postdebug" "action $INDEX restore"
+  sleep 0.5
+  PBC4=$($PB "$PBNAME")
+  C4_TYPES=$(print -r -- "$PBC4" | sed -n 's/^item0-types=//p')
+  C4_OK=0
+  C4_ORIG=$(realpath "$S/watch/c1.png")
+  [[ $(pbfield "$PBC4" items) == 1 \
+     && $(pbfield "$PBC4" item0-restored) == true \
+     && $(pbfield "$PBC4" item0-png-sha256) == $(sha "$S/watch/c1.png") \
+     && $(pbfield "$PBC4" item0-string) == "$C4_ORIG" ]] && C4_OK=1
+  C4_NOMARK=0; [[ $C4_TYPES != *com.lez.cloppy.optimised* ]] && C4_NOMARK=1
+  check C4-restore-item $(( C4_OK && C4_NOMARK )) \
+    "Restore original: restored type present, optimised type ABSENT, the original's bytes (types: $C4_TYPES)"
+else
+  check C4-restore-item 0 "no folder card with a Restore button found for c1.png"
+fi
+
+# ---------------------------------------------------------------- C2 a dropped PNG's item
+cp -- "$REF" "$S/drop/c2.png"; chmod u+w "$S/drop/c2.png"
+"$S/postdebug" "drop-sim $S/drop/c2.png"
+wait_for "optimised $PNGOUT/c2.png " 30
+sleep 0.8
+PBC2=$($PB "$PBNAME")
+C2_TYPES=$(print -r -- "$PBC2" | sed -n 's/^item0-types=//p')
+C2_OK=0
+[[ $(pbfield "$PBC2" items) == 1 \
+      && $C2_TYPES == "com.lez.cloppy.optimised,public.file-url,public.png,public.utf8-plain-text" \
+      && $(pbfield "$PBC2" item0-png-sha256) == $(sha "$PNGOUT/c2.png") \
+      && $(pbfield "$PBC2" item0-fileurl) == "file://$PNGOUT/c2.png" ]] && C2_OK=1
+check C2-dropped-png-item $C2_OK "a dropped PNG's item: exactly png+file-url+path+marker (types: $C2_TYPES)"
+check C2-marked-before-copied $(( $(count_log "clipboard write: marker present on $PNGOUT/c2.png") == 1 )) \
+  "marked before copied for the drop too"
+
+# ---------------------------------------------------------------- C3 a PDF drop's item
+"$S/postdebug" "drop-sim $SRC/tng.pdf"   # tng.pdf again → 'tng 2.pdf' (clash)
+wait_for "compressed $PDFFOUT/tng 2.pdf " 60
+sleep 0.8
+PBC3=$($PB "$PBNAME")
+C3_TYPES=$(print -r -- "$PBC3" | sed -n 's/^item0-types=//p')
+C3_OK=0
+[[ $(pbfield "$PBC3" items) == 1 \
+      && $C3_TYPES == "com.lez.cloppy.optimised,public.file-url,public.utf8-plain-text" \
+      && $(pbfield "$PBC3" item0-marker) == true \
+      && $(pbfield "$PBC3" item0-string) == "$PDFFOUT/tng 2.pdf" ]] && C3_OK=1   # the STRING is
+# the exact raw path — file URLs percent-encode the space in "tng 2.pdf"
+C3_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised "$PDFFOUT/tng 2.pdf" 2>/dev/null) == true ]] && C3_TAG=1
+check C3-pdf-file-item $(( C3_OK && C3_TAG )) \
+  "a PDF drop's item: file-url+path+marker only, NO data types (types: $C3_TYPES); the copy carries the xattr"
+check C3-marked-before-copied $(( $(count_log "clipboard write: marker present on $PDFFOUT/tng 2.pdf") == 1 )) \
+  "marked before copied for the PDF file item"
+
+# ---------------------------------------------------------------- L3/L4 white pictures
+# L3: the skip card over the all-white picture (marked.png was dropped in P9)
+L3=$($CARDPIX "$SNAP/skipped/card-0.png" 110)
+L3_BAND=$(print -r -- "$L3" | sed -nE 's/.*band=([0-9.]+).*/\1/p')
+L3_OK=0
+if (( $(awk -v b="$L3_BAND" 'BEGIN { print (b <= 0.35) ? 1 : 0 }') \
+      && $(print -r -- "$L3" | grep -q 'marginok=1' && echo 1) )); then L3_OK=1; fi
+check L3-skip-card-contrast $L3_OK "skip card over white: $L3 (need band ≤ 0.35, marginok=1)"
+
+# L4a: a PNG card over the all-white picture
+"$S/postdebug" "drop-sim $S/drop/white.png"
+wait_for "optimised $PNGOUT/white.png " 30 || wait_for "already optimal $PNGOUT/white.png " 30
+sleep 0.5; dump_now
+index_of_file "white.png"
+L4A_CARD=0; [[ -n $INDEX && $(card_field $INDEX kind) == dropped ]] && L4A_CARD=1
+check L4a-white-png-card $L4A_CARD "the white PNG has a dropped card (kind=$( [[ -n $INDEX ]] && card_field $INDEX kind ))"
+"$S/postdebug" "snapshot $SNAP/png-white"; sleep 0.6
+L4A=$($CARDPIX "$SNAP/png-white/card-$INDEX.png" 110)
+L4A_BAND=$(print -r -- "$L4A" | sed -nE 's/.*band=([0-9.]+).*/\1/p')
+L4A_OK=0
+if (( $(awk -v b="$L4A_BAND" 'BEGIN { print (b <= 0.35) ? 1 : 0 }') \
+      && $(print -r -- "$L4A" | grep -q 'marginok=1' && echo 1) )); then L4A_OK=1; fi
+check L4a-white-png-contrast $L4A_OK "PNG card over white: $L4A (need band ≤ 0.35, marginok=1)"
+
+# L4b: an "Already optimal" PDF card over a blank white page (its file is the ORIGINAL —
+# the picture is the original's first page, white).
+"$PDFMAKE" --blank "$S/drop/whitepage.pdf" 2>/dev/null
+"$S/postdebug" "drop-sim $S/drop/whitepage.pdf"
+wait_for "already optimal $S/drop/whitepage.pdf [pdf]" 30   # grep -F: literal [pdf]
+sleep 0.5; dump_now
+index_of_file "whitepage.pdf"
+L4B_CARD=0
+if [[ -n $INDEX ]]; then
+  [[ $(card_field $INDEX kind) == pdf && $(card_status $INDEX) == "Already optimal" ]] && L4B_CARD=1
+fi
+check L4b-white-pdf-card $L4B_CARD "the blank PDF's card: Already optimal (a copy would also be fine for the contrast)"
+"$S/postdebug" "snapshot $SNAP/white-pdf"; sleep 0.6
+L4B=$($CARDPIX "$SNAP/white-pdf/card-$INDEX.png" 110)
+L4B_BAND=$(print -r -- "$L4B" | sed -nE 's/.*band=([0-9.]+).*/\1/p')
+L4B_OK=0
+if (( $(awk -v b="$L4B_BAND" 'BEGIN { print (b <= 0.35) ? 1 : 0 }') \
+      && $(print -r -- "$L4B" | grep -q 'marginok=1' && echo 1) )); then L4B_OK=1; fi
+check L4b-white-pdf-contrast $L4B_OK "PDF card over a white page: $L4B (need band ≤ 0.35, marginok=1)"
+
 stop_app_checked A-stop
 
 # ================================================================ run 2: P2, P3, P4, P5 (ebook15 recipe)
@@ -512,6 +683,14 @@ check P2-card $P2_CARD "the card shows the orange 'Check pages 9, 33' line and s
 "$S/postdebug" "snapshot $SNAP/warning"; sleep 0.6   # at REST — the hover face would
 # hide the warning line (the 8 s auto-hide clock started at the result; the snapshot is
 # well inside it)
+# L2: the warning card — three text lines (2 status + orange warning), all inside the area
+L2=$($CARDPIX "$SNAP/warning/card-0.png" 110)
+L2_BAND=$(print -r -- "$L2" | sed -nE 's/.*band=([0-9.]+).*/\1/p')
+L2_LINES=$(print -r -- "$L2" | sed -nE 's/.* lines=([0-9]+).*/\1/p')
+L2_OK=0
+if (( $(awk -v b="$L2_BAND" 'BEGIN { print (b <= 0.35) ? 1 : 0 }') && L2_LINES == 3 \
+      && $(print -r -- "$L2" | grep -q 'marginok=1' && echo 1) )); then L2_OK=1; fi
+check L2-warning-contrast $L2_OK "warning card: $L2 (need band ≤ 0.35, 3 lines, marginok=1)"
 
 # P3: an encrypted PDF → error card, nothing written
 "$PDFMAKE" "$S/drop/enc.pdf" --password userpw 2>/dev/null
@@ -669,12 +848,49 @@ P11_TAG=0
 [[ $(xattr -p com.lez.cloppy.optimised "$W11/pdfnew/tng.pdf" 2>/dev/null) == true ]] && P11_TAG=1
 check P11-pdf-tagged $P11_TAG "the PDF copy in its own folder is tagged"
 
+# ---------------------------------------------------------------- C5 the switch off (§5.6)
+# With "Copy results to the clipboard" off, a PNG drop and a PDF drop still write their
+# copies and show their cards, but NOTHING lands on the pasteboard (changeCount frozen,
+# no marker-verify line — the write is gated before it).
+"$S/postdebug" "settings clipboard off"
+wait_for "settings: copy to clipboard off" 5
+check C5-switch-line $(( $(count_log "settings: copy to clipboard off") == 1 )) "log: settings: copy to clipboard off"
+sleep 0.3
+C5_CC0=$($PB "$PBNAME" | sed -n 's/^changecount=//p')
+C5_VERIFY0=$(count_log "clipboard write: marker present")
+cp -- "$REF" "$S/drop/c5.png"; chmod u+w "$S/drop/c5.png"
+"$S/postdebug" "drop-sim $S/drop/c5.png $SRC/thesis.pdf"
+wait_for "optimised $W11/bothout/c5.png " 30
+wait_for "compressed $W11/pdfnew/thesis.pdf " 90
+sleep 0.8
+C5_CC1=$($PB "$PBNAME" | sed -n 's/^changecount=//p')
+C5_VERIFY1=$(count_log "clipboard write: marker present")
+C5_FILES=0
+[[ -f "$W11/bothout/c5.png" && -f "$W11/pdfnew/thesis.pdf" ]] && C5_FILES=1
+sleep 0.3; dump_now
+C5_CARDS=0; (( $(dump_count) >= 2 )) && C5_CARDS=1
+check C5-nothing-written $(( C5_CC0 == C5_CC1 && C5_VERIFY0 == C5_VERIFY1 )) \
+  "off: pasteboard changeCount $C5_CC0 -> $C5_CC1, marker-verify lines $C5_VERIFY0 -> $C5_VERIFY1 (need both unchanged)"
+check C5-files-and-cards $(( C5_FILES && C5_CARDS )) \
+  "off: the copies still land ($C5_FILES) and the cards still show ($C5_CARDS cards on screen)"
+
+# the Settings window with the checkbox (§5.6) — snapshot for the supervisor
+"$S/postdebug" "settings open"
+sleep 1
+"$S/postdebug" "snapshot $SNAP/settings"
+sleep 0.8
+C5_SNAP=0; [[ -s "$SNAP/settings/settings.png" && $(stat -f %z "$SNAP/settings/settings.png") -gt 5000 ]] && C5_SNAP=1
+check SNAP-settings $C5_SNAP "the Settings window snapshot with the checkbox: $SNAP/settings/settings.png ($(stat -f %z "$SNAP/settings/settings.png" 2>/dev/null) bytes)"
+"$S/postdebug" "settings close"
+
 stop_app_checked E-stop
 
 # ---------------------------------------------------------------- hygiene
 
 SNAP_OK=1; SNAP_DETAIL=""
-for f in "$SNAP/done/card-0.png" "$SNAP/warning/card-0.png" "$SNAP/skipped/card-0.png" "$SNAP/zone/zone.png"; do
+for f in "$SNAP/done/card-0.png" "$SNAP/warning/card-0.png" "$SNAP/skipped/card-0.png" \
+         "$SNAP/zone/zone.png" "$SNAP/png-white/card-0.png" "$SNAP/white-pdf/card-0.png" \
+         "$SNAP/settings/settings.png"; do
   if [[ ! -f $f || $(stat -f %z "$f" 2>/dev/null) -le 1000 ]]; then
     SNAP_OK=0; SNAP_DETAIL="$SNAP_DETAIL missing:$f"
   fi
@@ -738,3 +954,4 @@ print ""
 print "J06: $PASS passed, $FAIL failed"
 (( FAIL == 0 )) || exit 1
 exit 0
+
