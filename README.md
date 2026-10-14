@@ -167,8 +167,9 @@ without activating Cloppy), `--pdf-dir <folder>` (command-line PDF output),
 `--pasteboard <name>` (never touch the real clipboard),
 `--rescan-interval <s>`, `--debug-commands` (drive the cards and the menu bar via
 distributed notifications — `dump`, `action`, `click`, … and `menu`, `menu pause|resume`,
-`menu open-log`, `menu quit`, `fsevent <path>` (feed one FSEvents arrival through the
-real callback code); posted with `tests/postdebug.swift`),
+`menu open-log`, `menu quit`, `fsevent <path> [created|removed|renamed[,…]]` (feed one
+FSEvents event — a single flag or a coalesced set — through the real callback code);
+posted with `tests/postdebug.swift`),
 `--debug-dry-open`, `--debug-no-fsevents`, `--debug-slow-tools <s>`,
 `--debug-failure-cap <n>` (tests: lower the failure-memory cap of 1000 records),
 `--show-in-screenshots`. `Cloppy --help` lists them all.

@@ -206,12 +206,15 @@ final class FolderWatcher {
     private func processEvent(path: String, flags: Int) -> Bool {
         dispatchPrecondition(condition: .onQueue(eventQueue))
         if flags & FolderWatcher.troubleFlags != 0 { return true }
-        // J12 (audit A12): when the watcher sees a path go away — a Removed event, or the
-        // old name of a rename (which no longer exists) — its failure record is dropped
-        // at once instead of waiting for the next rescan's sweep.
-        if flags & Int(kFSEventStreamEventFlagItemRemoved) != 0
-            || (flags & Int(kFSEventStreamEventFlagItemRenamed) != 0
-                && !FileManager.default.fileExists(atPath: path)) {
+        // J12 (audit A12): when the watcher sees a path GO AWAY — a Removed or Renamed
+        // event whose path no longer exists — its failure record is dropped at once
+        // instead of waiting for the next rescan's sweep. The existence check is the
+        // whole point (r2): FSEvents coalesces flags per path, so a delete + re-create
+        // (or a fresh file in a busy folder) can deliver Created|Removed together — an
+        // event whose file EXISTS is an arrival, never a removal, or a brand-new
+        // screenshot would be dropped until the next rescan.
+        if flags & (Int(kFSEventStreamEventFlagItemRemoved) | Int(kFSEventStreamEventFlagItemRenamed)) != 0,
+           !FileManager.default.fileExists(atPath: path) {
             failures.removeValue(forKey: path)
             return false
         }
