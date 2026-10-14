@@ -390,3 +390,12 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Different file types can go to different folders." Answers: monitored folders = PNGs only; cleanup = only
   CloppyBk. PLAN §5.6 + J11 row (`b218c66`). J11 waits for J05 (same files). The CloppyBk default moves into J11
   (not J05 round 2 as first planned).
+- J05 round 1 (`9f9cd40`, `9e4d6fa`): worker J05 79/0, J02 75/0, J03 120/0, J07 61/0, J10 84/0; real agent pid
+  25017 unchanged. Supervisor: build zero warnings; own runs J05 79/0, J10 84/0, J02 75/0, J03 120/0, J07 60/2
+  (the 2 = one check, C13 "front app unchanged" inside J07's J03 re-run: the user switched apps during the 7-min
+  run; standalone J03 passed). Snapshots (`/tmp/cloppy-qc/J05/snap-worker/`) look right: dark dashed zone with
+  icon + "Drag to optimize", blue when highlighted, directly above two cards, card width. Test hygiene: a
+  `pgrep -f` for the suite's own unique `--drag-pasteboard com.lez.cloppy.test-J05-drag` (can't match other
+  instances; accepted). Review → round 2: the safety-net timer ran 4×/s for the app's whole life; draggingUpdated
+  re-read the drag pasteboard on main ~60 Hz while hovering.
+- Side-effect checker now lists ~/Documents/CloppyBk (re-baselined 04:25Z); ~/Academía/paper mtime change = user.
