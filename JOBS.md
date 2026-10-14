@@ -468,3 +468,5 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Gaps: PDFs were specified off the clipboard; Restore original wrote the optimised marker type for an unmarked
   original. Asked: PDFs on the clipboard → "Yes, like PNGs". PLAN §5.7 clipboard contract written; Restore gets
   `com.lez.cloppy.restored`. Both go into J06 round 2 with the switch (`/tmp/cloppy-qc/briefs/J06-r2-clipboard-switch.md`).
+- User: the cbp requirements were written against an older Cloppy; PDF-on-clipboard is covered by J06 round 2.
+  Confirmed: "Restore original should stop labelling the untouched original as an optimised file" (round-2 item 6).
