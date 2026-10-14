@@ -348,7 +348,7 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J09 | 5 | `~/Customization/screenshot-cleanup` changes (§8), in that repo | cleanup tests | **done early 2026-10-13 (user OK); installed** |
 | J09b | 5 | `~/Customization/screenshot-cleanup`: OptimizedPics → `~/Documents/CloppyBk` (2026-10-14; PDFs included, same 30-day rule) | cleanup tests | reinstall: **user OK first** |
 | J10 | 5 | Audit fixes (AUDIT-1: A01–A06, A09, A10; §5.1 Safety rules, §6 installer row) before J05 | failing-first tests per finding; J02/J03/J07 all pass | **merged 2026-10-14**; reinstalling the live app: **user OK first** |
-| J11 | 5 | Settings window (§5.6): monitored folders, PNG/PDF output folders, settings.json, LaunchAgent without --watch; default output ~/Documents/CloppyBk | settings tests; all suites pass | after J05; live install: **user OK first** |
+| J11 | 5 | Settings window (§5.6): monitored folders, PNG/PDF output folders, settings.json, LaunchAgent without --watch; default output ~/Documents/CloppyBk | settings tests; all suites pass | **merged 2026-10-14** (`c7867fc`); live install: **user OK first** |
 
 Jobs may be split further if a worker struggles; record that in `JOBS.md`. Pushing / creating the GitHub
 repo only when the user asks.

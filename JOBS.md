@@ -433,3 +433,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Supervisor: own runs J11 84/0, J05 85/0, J10 85/0, J02 76/0, J03 121/0, J07 65/0; all hygiene checks PASS.
   Review: a folder monitored at launch, removed and re-added, still keeps the 10-min lookback (`initialFolders` never
   shrinks) → round 3 (S14).
+- J11 round 3 (`0f32e53`): a folder leaving the list also leaves `initialFolders` (S14 failing first). Supervisor:
+  build zero warnings; own run J11 88/0 (S13, S14 PASS).
+- Merged: `c7867fc` on 2026-10-14. `./install.sh --print` (real): ProgramArguments = binary only, settings file
+  `~/Library/Application Support/Cloppy/settings.json`. Live reinstall (J05 + J10 + J11) awaits the user.

@@ -17,7 +17,8 @@ Cloppy is a small macOS menu-bar app that replaces part of Clop (whose free plan
   copy next to the original (the only way PDFs are handled).
 - Clop stays installed for videos only; Cloppy takes over its image, clipboard and drop-zone work.
 
-**Status (2026-10-14):** the screenshot part is built (J01–J03e, J07, J10) and **installed live** since
+**Status (2026-10-14):** screenshots, drop zone (PNG) and settings window are built (J01–J03e, J05, J07, J10, J11);
+ the screenshot part is and **installed live** since
 2026-10-13 (J08: LaunchAgent `com.lez.cloppy`; Clop's ScreenShots automation detached, its clipboard optimiser
 off). The live app may lag behind `main` until the user OKs a reinstall. Next: J05 drop zone, J06 PDF;
 clipboard watching deferred. `PLAN.md` is the full specification. `AGENTS.md` holds the worker rules plus the shared machine facts, conventions and
