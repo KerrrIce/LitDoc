@@ -143,8 +143,8 @@ writing the same name at the same moment; when anything fails, nothing is left i
    but if any page lost > 10 % of its ink or Ghostscript reported an error, the card shows a **warning
    naming the pages** to look at.
 6. Card (2026-10-14, matching today's cards): sizes and saving, the chosen DPI, and the render-check warning
-   naming pages if any; buttons Close (ⓧ), Show in Finder, Share; a click opens the copy. PDFs do **not** go on
-   the clipboard. Not smaller → "Already optimal", no copy, the card's file is the original.
+   naming pages if any; buttons Close (ⓧ), Show in Finder, Share; a click opens the copy. The copy goes on the
+   clipboard as a file (§5.7; user 2026-10-14: "Yes, like PNGs"). Not smaller → "Already optimal", no copy, the card's file is the original.
 7. Details settled for J06 (2026-10-14, user: "Start J06 now"): the copy is published like PNG copies (hidden
    temp in the PDF output folder, marker xattr on it, exclusive rename, nothing left on failure); the original
    is never modified and gets no marker; a symlink is refused (§5.1 Safety rules). PDFs run on their **own
@@ -212,7 +212,7 @@ writing the same name at the same moment; when anything fails, nothing is left i
 - Look: a rounded panel in the bottom-right card corner (above any cards) reading **"Drag to optimize"**
   with PNG/PDF icons; highlights while hovered. Non-activating, hidden from screenshots, all Spaces.
 - On drop: each PNG → §5.1 + §5.2 (CloppyBk), each PDF → §5.3, anything else ignored (folders too,
-  in v1). Several files at once are queued; each gets its own card; the clipboard ends up with the last PNG.
+  in v1). Several files at once are queued; each gets its own card; the clipboard ends up with the last result (PNG or PDF, §5.7).
 - Details settled for J05 (2026-10-14, user: "Yes, start J05"):
   - **J05 handles PNGs only**; J06 adds PDFs (the zone then also appears for PDF drags). Until J06 a drag with
     only PDFs shows no zone.
@@ -247,7 +247,7 @@ never cleaned).
     keep the current setting as default"), **on by default**. Off: screenshot copies and dropped-PNG copies are
     still written and get their cards, but nothing is put on the clipboard; "Restore original" still puts the
     original there when clicked (an explicit action). Stored in settings.json (`copyToClipboard`; a file
-    without the key means on). PDFs never go on the clipboard anyway.
+    without the key means on). It covers PNG and PDF results alike.
 - Rules: an output folder can never be a monitored folder (refused with a short inline message; the setting
   stays as it was). A monitored folder that is missing (at start or later) is shown as missing in the window and
   logged once; Cloppy keeps running, and picks the folder up again once it exists. Output folders are created
@@ -260,6 +260,25 @@ never cleaned).
   overrides for tests (the window then shows the folders read-only, "set by the command line"), and tests use
   `--settings-file <path>` so they never read or write the real file.
 - Monitoring a folder outside Documents (e.g. Desktop, Downloads) makes macOS ask once for that folder.
+
+### 5.7 Clipboard contract (2026-10-14, for the user's Alfred clipboard panel "cbp")
+
+The user's Alfred workflow shows Cloppy's results in its clipboard panel. It reads only the clipboard and the
+file marker — Cloppy never talks to it and works the same whether cbp runs or not. Cloppy guarantees:
+
+- Every file it produces — PNG copies (screenshots, drops) and compressed PDF copies — carries the xattr
+  `com.lez.cloppy.optimised` with the value `true`.
+- A result goes on the clipboard only after its file is completely written AND marked (the marker is set on
+  the hidden temp file before the exclusive rename publishes it; the clipboard write follows the publish).
+- The clipboard item names the exact file: `public.file-url` (file URL) and `public.utf8-plain-text` (its
+  absolute path), plus the pasteboard type `com.lez.cloppy.optimised` (value `true`).
+- Normal paste keeps working: PNG results also carry `public.png` data; PDF results are a file item like the
+  one Finder makes when copying a file (file URL + path; no PDF data).
+- "Restore original" puts the untouched original on the clipboard with the type `com.lez.cloppy.restored`
+  instead of `com.lez.cloppy.optimised` — it is not an optimised file, and the original has no marker. (Cloppy
+  still recognises its own write, which the deferred clipboard watcher needs.)
+- The "Copy results to the clipboard" switch (§5.6) governs every automatic write; off → no clipboard write,
+  files and markers unchanged.
 
 ## 6. Paths and identifiers
 

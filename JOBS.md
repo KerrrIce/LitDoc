@@ -461,3 +461,10 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - User (2026-10-14), after asking whether Cloppy puts results on the clipboard by itself: "Yes, add the switch to
   the setting window but keep the current setting as default." → PLAN §5.6 checkbox "Copy results to the
   clipboard" (on by default). To be built in J06 round 2 (same files; one reinstall).
+- User (2026-10-14) pasted requirements for their Alfred workflow's clipboard panel ("cbp"): marker
+  `com.lez.cloppy.optimised = true` on PNG and PDF results, file complete + marked before copying, the clipboard
+  names the exact file, normal paste preserved, no dependency on cbp. Checked: PNG side already satisfied (xattr
+  value "true"; tag on temp → publish → pasteboard; item = public.png + file-url + path string + marker type).
+  Gaps: PDFs were specified off the clipboard; Restore original wrote the optimised marker type for an unmarked
+  original. Asked: PDFs on the clipboard → "Yes, like PNGs". PLAN §5.7 clipboard contract written; Restore gets
+  `com.lez.cloppy.restored`. Both go into J06 round 2 with the switch (`/tmp/cloppy-qc/briefs/J06-r2-clipboard-switch.md`).
