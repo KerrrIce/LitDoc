@@ -437,3 +437,18 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   build zero warnings; own run J11 88/0 (S13, S14 PASS).
 - Merged: `c7867fc` on 2026-10-14. `./install.sh --print` (real): ProgramArguments = binary only, settings file
   `~/Library/Application Support/Cloppy/settings.json`. Live reinstall (J05 + J10 + J11) awaits the user.
+
+## Live hand check of J05 + J11 (2026-10-14)
+- The user reinstalled Cloppy (pid 12394) and screenshot-cleanup themselves. settings.json created with the defaults
+  (ScreenShots → CloppyBk ×2). 14 PNGs dropped from Desktop and ScreenShots → CloppyBk, −65 … −78 %; the zone
+  showed/hid correctly. User: "macos didn't ask for permission. It works quite well for now." Cleanup's run at
+  12:51Z clean (CloppyBk version installed).
+- Noticed: re-dropping a CloppyBk file made a useless duplicate (`…12.38.37 2.png`, Already optimal). User: skip
+  such drops (marker xattr) → rule in PLAN §5.5, built in J06.
+- User question: is Screenshot Cleanup the only cleaner? Verified: yes — `com.lez.screenshot-cleanup` (RunAtLoad
+  only, once per login); no other LaunchAgent/crontab references ScreenShots/CloppyBk; monthly maintenance doesn't
+  touch them; Cloppy never trashes user files.
+
+## J06 — PDFs on the drop zone (started 2026-10-14)
+- User: "The drop zone only accept png, no .pdf." → asked; "Start J06 now" + re-drop "Skip it". PLAN §5.3 steps 6–7,
+  §5.5 skip rule, §9 naming updated first.

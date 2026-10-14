@@ -142,7 +142,15 @@ writing the same name at the same moment; when anything fails, nothing is left i
 5. Render check against the original. Write the copy to `~/Documents/CloppyBk/<name>.pdf` (2026-10-14) either way,
    but if any page lost > 10 % of its ink or Ghostscript reported an error, the card shows a **warning
    naming the pages** to look at.
-6. Card: sizes and saving, chosen DPI, Open, Show in Finder.
+6. Card (2026-10-14, matching today's cards): sizes and saving, the chosen DPI, and the render-check warning
+   naming pages if any; buttons Close (ⓧ), Show in Finder, Share; a click opens the copy. PDFs do **not** go on
+   the clipboard. Not smaller → "Already optimal", no copy, the card's file is the original.
+7. Details settled for J06 (2026-10-14, user: "Start J06 now"): the copy is published like PNG copies (hidden
+   temp in the PDF output folder, marker xattr on it, exclusive rename, nothing left on failure); the original
+   is never modified and gets no marker; a symlink is refused (§5.1 Safety rules). PDFs run on their **own
+   serial queue**, so a long Ghostscript run never holds up screenshots. Ghostscript gets a time limit of
+   10 minutes (`--gs-timeout`), the render check too. The card appears at once with the progress ring, its
+   estimate based on the page count. The drop zone appears for PDF drags as well (PNG and PDF icons).
 
 ### 5.4 Result cards
 
@@ -218,6 +226,9 @@ writing the same name at the same moment; when anything fails, nothing is left i
     (196 pt) × about 120 pt; above the top card when the card stack is on that screen.
   - Hides on mouse-up anywhere unless a drop is in progress, after a drop, and as a safety net when no drag
     event arrived for 2 s and no mouse button is pressed.
+  - (2026-10-14, user: "Skip it") A dropped file that already carries Cloppy's marker xattr (one of its own
+    results, e.g. from CloppyBk) is **skipped**: nothing is written, a short card says "Already optimised by
+    Cloppy" (Close, Show in Finder), one log line. Applies to PNGs and PDFs.
 
 ### 5.6 Settings window (2026-10-14)
 
@@ -318,8 +329,8 @@ not visible in screenshots; Clop's zone never appears.
 stays; Cloppy's backups/clipboard caches are emptied.
 
 **PDF** — the 4 test PDFs in `notes/pdf-research.md` with Clop's adaptive DPI: expected paper ≈ −25 %
-(300, lossless pass), tng ≈ −92 % (150), thesis ≈ −52 % (150), manual ≈ −65 % (100); copies named
-`-optimised`, render check passes, originals unchanged, Author/Title kept; a known-bad output
+(300, lossless pass), tng ≈ −92 % (150), thesis ≈ −52 % (150), manual ≈ −65 % (100); copies saved as
+`CloppyBk/<name>.pdf`, render check passes, originals unchanged, Author/Title kept; a known-bad output
 (Ghostscript `/ebook` at PDF 1.5 on the paper) must trigger the warning; encrypted PDF; name clash;
 a PDF inside `~/Documents` (permission prompt).
 
@@ -342,7 +353,7 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J03 | 2 | `ResultCards` (§5.4) incl. a debug flag `--show-in-screenshots` so QC can capture them | card position/stacking/hover/8 s/drag-out; Restore for folder PNGs | **show user** |
 | J04 | 3 | `ClipboardWatcher` (§5.2) | PNG clipboard tests | **deferred 2026-10-13** (user: screenshots only for now; started and stopped before any code) |
 | J05 | 4 | `DragMonitor` + `DropZone` (§5.5) + CloppyBk output — PNGs only; PDFs come with J06 | drop zone tests | **merged 2026-10-14** (`f1453bf`); live install with J11 (user OK) |
-| J06 | 4 | `PDFCompressor` (Clop adaptive DPI + recipe) + `RenderCheck` (§5.3) | PDF tests incl. the known-bad warning | **show user** |
+| J06 | 4 | `PDFCompressor` (Clop adaptive DPI + recipe) + `RenderCheck` (§5.3) | PDF tests incl. the known-bad warning | **show user**; started 2026-10-14 (with the re-drop skip rule, §5.5) |
 | J07 | 5 | `MenuBar` + `install.sh` (`--uninstall`) + LaunchAgent plist + README | install/uninstall into a **test** label and scratch folder first (plist and app under /tmp; `launchctl bootstrap` of the test label only) | — (user chose "install screenshots first", 2026-10-13) |
 | J08 | 5 | Live install (§6 paths) + Clop cut-over (§7) | §7 verification steps | **done 2026-10-13/14 (user OK)**; reinstalled with J10 2026-10-14 |
 | J09 | 5 | `~/Customization/screenshot-cleanup` changes (§8), in that repo | cleanup tests | **done early 2026-10-13 (user OK); installed** |
