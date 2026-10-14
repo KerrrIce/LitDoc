@@ -497,3 +497,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Clop's drop zone: about to switch it off (key `enableDragAndDrop` verified in Clop's binary; not set in its
   defaults = default on; full defaults saved to `/tmp/cloppy-qc/J13/before-clop-defaults.txt`) — user: "Leave clop
   as-is." → nothing changed in Clop. PLAN §7 and §3 updated.
+- J12 (Cloppy: A07 pause event path + pause survives restart via `<cache>/pause.json`; A12 failure memory pruned +
+  cap) and J09c (screenshot-cleanup: A08 re-check before trashing) dispatched in parallel (disjoint repos);
+  briefs `/tmp/cloppy-qc/briefs/J12.md`, `J09c.md`. A11 recorded as mitigated by J10 (install.sh pairing/isolation:
+  no second agent can share the real cache any more).
