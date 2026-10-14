@@ -413,3 +413,15 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   several monitored folders (added = only new arrivals; missing = logged once, picked up again; output ≠ monitored),
   Settings… window (+/−, Choose…, inline refusals, saved at once), install.sh real layout without `--watch`,
   `--debug-no-activate` so tests never take focus. Tests S1–S12 in tests/J11.sh.
+- J11 round 1 (`1ed4ec1`, `bef73e9`, `f21b74b`): worker J11 79/0, J02 75/0, J03 120/0, J05 84/0, J10 84/0, J07 63/0.
+  Supervisor: build zero warnings; own runs J11 79/0, J05 84/0, J02 75/0, J03 120/0, J10 83/1 (N8 "pid none",
+  second time this flake appears), J07 61/3 (I2-quit-stays-quit: `menu quit` posted before the restarted agent
+  registered its observer; C4 card-hide timing inside its J03 re-run). Snapshots (`/tmp/cloppy-qc/J11/snap-worker/`)
+  clean: three sections, orange "missing", inline refusal. Real settings.json never created.
+  Review: re-added folders keep a stale add time; OptimizedPics leftovers (Config default, install.sh REAL_OPT,
+  README). **Found: since J05 every test instance in J02/J03/J07/J10 ran the REAL global drag monitor**
+  (`drag monitor started (pasteboard=drag)` in their logs) → would show a test drop zone on the user's screen
+  during a drag. AGENTS.md lessons added (`a008043`). → round 2 with all of it + the three flakes.
+- Side effects during the runs: ~/Academía (Thesis, graduation) and .DS_Store = the user. New
+  `~/Library/LaunchAgents/sh.brew.autoraise.plist` (born 16:11:55, during the supervisor's own test run, no worker
+  running; AutoRaise in the Cellar since 14:37; no Pi session mentions brew/autoraise) = the user's own install.
