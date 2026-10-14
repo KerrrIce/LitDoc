@@ -16,22 +16,26 @@ ScreenShots automation (the cut-over has run).
    `com.lez.cloppy.optimised` marker so it is never processed twice). The optimised
    **copy lands in the PNG output folder** (default `~/Documents/CloppyBk`) and goes on
    the clipboard.
-3. A result card (bottom-right, 8 s, pauses on hover) shows the saving. Click opens the copy,
-   dragging the card drags the file out; buttons: ⓧ close, **Restore original** (puts the
-   untouched screenshot on the clipboard), **Show in Finder**, **Share** (AirDrop, Mail,
-   Blip; LocalSend opens the app directly — its share extension does not deliver here).
+3. A result card (bottom-right, 8 s, pauses on hover) shows the saving on a dark caption
+   band — the white text stays readable even over a pure-white page, and PDF cards put the
+   sizes on one line ("23.3 → 17.3 MB") and "−26 % · 300 dpi" on the next. Click opens the
+   copy, dragging the card drags the file out; buttons: ⓧ close, **Restore original** (puts
+   the untouched original from the watched folder on the clipboard, marked
+   `com.lez.cloppy.restored`), **Show in Finder**, **Share** (AirDrop, Mail, Blip;
+   LocalSend opens the app directly — its share extension does not deliver here).
 4. **PDFs on the drop zone**: while a PNG or PDF is dragged anywhere, a "Drag to
    optimize" zone appears bottom-right. A dropped PDF is compressed into a **copy** in the
    PDF output folder (default `~/Documents/CloppyBk`) with Clop's Ghostscript recipe and
    Clop's own adaptive resolution choice (a LaTeX paper keeps 300 dpi — a lossless pass,
-   ≈ −26 %; image-heavy PDFs downsample, ≈ −50 … −74 %). The original stays untouched;
-   PDFs never go on the clipboard. Every page of the copy is render-checked against the
-   original (Ghostscript can silently drop figures) — a page that lost > 10 % of its ink
-   gets an orange "Check pages …" warning on the card naming it. Encrypted PDFs and
-   symlinks are refused with an error card; a file that already carries Cloppy's marker
-   (one of its own results) is skipped with a short "Already optimised by Cloppy" card.
-   PDFs run on their own queue, so a long Ghostscript run never holds up screenshots
-   (10-minute limit per run).
+   ≈ −26 %; image-heavy PDFs downsample, ≈ −50 … −74 %). The original stays untouched.
+   The copy goes on the **clipboard as a file item** (file URL + path + Cloppy's marker
+   type — no PDF data), like a file copied in Finder. Every page of the copy is
+   render-checked against the original (Ghostscript can silently drop figures) — a page
+   that lost > 10 % of its ink gets an orange "Check pages …" warning on the card naming
+   it. Encrypted PDFs and symlinks are refused with an error card; a file that already
+   carries Cloppy's marker (one of its own results) is skipped with a short "Already
+   optimised by Cloppy" card. PDFs run on their own queue, so a long Ghostscript run
+   never holds up screenshots (10-minute limit per run).
 5. The menu-bar icon has **Settings…** (⌘,), **Pause automatic optimisation** (while
    paused nothing new is touched, and screenshots that arrive during the pause stay
    untouched after Resume too), **Open log** and **Quit Cloppy** (stays quit; a crash is
@@ -55,6 +59,14 @@ it is open; still no Dock icon):
   where they are.
 - **PDF output** — where compressed PDF copies go (dropped PDFs). Default
   `~/Documents/CloppyBk`.
+- **Copy results to the clipboard** — one checkbox, **on by default**. Off: every result
+  (screenshot copies, dropped PNGs, compressed PDFs) still lands in its folder with its
+  card, but nothing is put on the clipboard. "Restore original" is an explicit action
+  and still writes. (For the user's Alfred clipboard panel: every result file carries the
+  `com.lez.cloppy.optimised` xattr `true`, and the clipboard item names the exact file —
+   file URL + absolute path + the marker type; PNG items also carry PNG data, PDF items
+   are file items like Finder's copy; "Restore original" items carry
+   `com.lez.cloppy.restored` instead.)
 
 Every change is saved at once (no OK/Apply). An output folder can never be a monitored
 folder — refused with a short inline message. Everything lives in
@@ -147,6 +159,7 @@ the warning path), `--settings-file <path>` (point the settings store elsewhere 
 tests always pass one under `/tmp`), `--debug-default-root <dir>` (build the store's
 defaults under `<dir>` instead of the home folder), `--debug-no-activate` (show windows
 without activating Cloppy), `--pdf-dir <folder>` (command-line PDF output),
+`--no-clipboard` (command-line mode: the clipboard switch starts off),
 `--pasteboard <name>` (never touch the real clipboard),
 `--rescan-interval <s>`, `--debug-commands` (drive the cards and the menu bar via
 distributed notifications — `dump`, `action`, `click`, … and `menu`, `menu pause|resume`,
