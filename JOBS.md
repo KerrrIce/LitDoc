@@ -366,3 +366,14 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   (`--debug-no-drag-monitor`), drops through a fake NSDraggingInfo into the zone's real performDragOperation.
   Real drags = hand check by the user (and whether macOS asks for a permission).
 - Pi model check 2026-10-14: still no GLM-5.4 (newest glm-5.3).
+
+## Output folder → ~/Documents/CloppyBk (2026-10-14)
+- User: "I will rename the OptimizedPics to CloppyBk. The optimized .pdf files also go to there." Asked about the
+  login cleanup there: "Everything after 30 days" (PDFs included). PLAN §1/§2/§5.3/§6/§8/§10/§11, CLAUDE.md and
+  AGENTS.md updated (`72956e1`). PDF copies: `CloppyBk/<name>.pdf`, clash → `<name> 2.pdf` (was
+  `<name>-optimised.pdf` next to the original) — supervisor's default, same rule as PNG copies.
+- Cloppy code (Config default, help text, install.sh REAL_OPT, README, comments): to go into J05 round 2, so one
+  reinstall carries both. Until then the live app still writes to ~/Documents/OptimizedPics.
+- J09b dispatched in parallel (disjoint repo): screenshot-cleanup default path → CloppyBk, tests for PDFs and the
+  old folder no longer touched. Brief `/tmp/cloppy-qc/briefs/J09b.md`, worktree
+  `~/Customization/cloppy-worktrees/job-09b-cloppybk` (screenshot-cleanup repo). Reinstall = user's OK.
