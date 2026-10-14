@@ -1,7 +1,8 @@
 # Cloppy
 
 Cloppy is a small menu-bar app that optimises PNG screenshots — files appearing in the
-monitored folders (default: `~/Documents/ScreenShots`), and PNGs dropped on its drop zone.
+monitored folders (default: `~/Documents/ScreenShots`), PNGs dropped on its drop zone —
+and compresses PDFs dropped on the same zone into copies.
 [Clop](https://lowtechguys.com/clop/) stays installed for videos; Cloppy takes over its
 ScreenShots automation (the cut-over has run).
 
@@ -19,16 +20,25 @@ ScreenShots automation (the cut-over has run).
    dragging the card drags the file out; buttons: ⓧ close, **Restore original** (puts the
    untouched screenshot on the clipboard), **Show in Finder**, **Share** (AirDrop, Mail,
    Blip; LocalSend opens the app directly — its share extension does not deliver here).
-4. The menu-bar icon has **Settings…** (⌘,), **Pause automatic optimisation** (while
+4. **PDFs on the drop zone**: while a PNG or PDF is dragged anywhere, a "Drag to
+   optimize" zone appears bottom-right. A dropped PDF is compressed into a **copy** in the
+   PDF output folder (default `~/Documents/CloppyBk`) with Clop's Ghostscript recipe and
+   Clop's own adaptive resolution choice (a LaTeX paper keeps 300 dpi — a lossless pass,
+   ≈ −26 %; image-heavy PDFs downsample, ≈ −50 … −74 %). The original stays untouched;
+   PDFs never go on the clipboard. Every page of the copy is render-checked against the
+   original (Ghostscript can silently drop figures) — a page that lost > 10 % of its ink
+   gets an orange "Check pages …" warning on the card naming it. Encrypted PDFs and
+   symlinks are refused with an error card; a file that already carries Cloppy's marker
+   (one of its own results) is skipped with a short "Already optimised by Cloppy" card.
+   PDFs run on their own queue, so a long Ghostscript run never holds up screenshots
+   (10-minute limit per run).
+5. The menu-bar icon has **Settings…** (⌘,), **Pause automatic optimisation** (while
    paused nothing new is touched, and screenshots that arrive during the pause stay
    untouched after Resume too), **Open log** and **Quit Cloppy** (stays quit; a crash is
    restarted by launchd).
 
-Clipboard watching and PDF compression are planned (PLAN.md); the drag-and-drop **drop
-zone exists (PNG only for now)**: while a PNG is dragged anywhere, a "Drag to optimize"
-zone appears bottom-right, and dropping PNGs on it saves optimised copies in the PNG
-output folder with the original untouched. One Cloppy runs per cache folder — a second
-instance exits with code 75.
+Clipboard watching is still deferred (PLAN.md §5.2). One Cloppy runs per cache folder — a
+second instance exits with code 75.
 
 ## Settings
 
@@ -43,7 +53,7 @@ it is open; still no Dock icon):
 - **PNG output** — where screenshot copies and dropped PNGs go. Default
   `~/Documents/CloppyBk`. A change applies from the next file on; existing copies stay
   where they are.
-- **PDF output** — where compressed PDF copies will go (used from job J06). Default
+- **PDF output** — where compressed PDF copies go (dropped PDFs). Default
   `~/Documents/CloppyBk`.
 
 Every change is saved at once (no OK/Apply). An output folder can never be a monitored
@@ -61,12 +71,13 @@ everything (the window then shows the folders read-only, "set by the command lin
 | `Sources/FolderWatcher.swift` | FSEvents per monitored folder (size-stable wait, like `dmg-watch`), a safety rescan every 60 s for files whose event was missed, restart on FSEvents trouble. Pause-aware. |
 | `Sources/Settings.swift` + `SettingsWindow.swift` | The settings store (settings.json) and the Settings window; the WatchManager keeps one watcher per monitored folder in sync with the store. |
 | `Sources/PNGOptimizer.swift` | Serial pngquant → oxipng pipeline; the tools only ever touch copies under `~/Library/Caches/Cloppy/work/`. Writes the copy to the PNG output folder, tags the original, updates the clipboard. |
+| `Sources/PDFCompressor.swift` + `RenderCheck.swift` | PDFs (drop zone only): Clop's adaptive DPI + full Ghostscript recipe on its own serial queue, encrypted/symlink refusal, 10-minute deadline; the render check compares every page of the copy against the original and flags pages that lost > 10 % of their ink. |
 | `Sources/ResultCards.swift` + `ShareServices.swift` | The result cards and their Share targets. |
 | `Sources/MenuBar.swift` | Status item, pause bookkeeping, Open log, Quit. |
 | `Sources/SingleInstance.swift` | `flock` on `<cache>/cloppy.lock`; a second instance on the same cache exits 75. |
 | `build.sh` → `Cloppy.app` | Swift/AppKit, `LSUIElement` (no Dock icon), ad-hoc signed. |
 | LaunchAgent `com.lez.cloppy` | Runs the app at login; `KeepAlive {SuccessfulExit: false}` restarts crashes but not Quit. |
-| `tests/J02.sh`, `tests/J03.sh`, `tests/J05.sh`, `tests/J07.sh`, `tests/J10.sh`, `tests/J11.sh` | The PNG/folder tests, the card tests, the drop-zone tests, the menu-bar/install tests, the audit-fix tests and the settings tests (all against scratch folders under `/tmp`). |
+| `tests/J02.sh`, `tests/J03.sh`, `tests/J05.sh`, `tests/J06.sh`, `tests/J07.sh`, `tests/J10.sh`, `tests/J11.sh` | The PNG/folder tests, the card tests, the drop-zone tests, the PDF tests, the menu-bar/install tests, the audit-fix tests and the settings tests (all against scratch folders under `/tmp`). |
 
 `~/Customization/screenshot-cleanup` trashes ScreenShots and CloppyBk files older than
 30 days at every login and empties Cloppy's caches.
@@ -115,6 +126,9 @@ new plist is written and `plutil -lint`ed **before** the old job is booted out.
 2026-10-13T08:01:02Z started Cloppy 0.1.0 pid=1234 watch=/Users/lez/Documents/ScreenShots …
 2026-10-13T08:01:14Z source /Users/lez/Documents/ScreenShots/Screenshot ….png
 2026-10-13T08:01:15Z optimised /Users/lez/Documents/CloppyBk/Screenshot ….png 486642 -> 133724 bytes (-73%) [folder]
+2026-10-14T09:00:00Z source /Users/lez/Documents/paper.pdf
+2026-10-14T09:00:12Z compressed /Users/lez/Documents/CloppyBk/paper.pdf 23295961 -> 17254773 bytes (-26%) dpi=300
+2026-10-14T09:01:00Z skipped /Users/lez/Documents/CloppyBk/paper.pdf: already optimised by Cloppy
 2026-10-13T08:03:00Z paused
 2026-10-13T08:04:00Z resumed
 2026-10-13T08:05:00Z stopped (quit)
@@ -125,7 +139,11 @@ new plist is written and `plutil -lint`ed **before** the old job is booted out.
 ## Debug flags
 
 `--print-config` (resolved settings, then exit), `--optimise-copy <file>` (one-shot copy
-into `--optimized-dir`), `--settings-file <path>` (point the settings store elsewhere —
+into `--optimized-dir`), `--compress-pdf <file>` (one-shot PDF compression into
+`--pdf-dir`/`--optimized-dir`, printing the copy's path, DPI and render-check result),
+`--gs-timeout <seconds>` (Ghostscript and render-check deadline, default 600),
+`--debug-pdf-recipe ebook15` (tests: the known figure-dropping recipe variant, exercising
+the warning path), `--settings-file <path>` (point the settings store elsewhere —
 tests always pass one under `/tmp`), `--debug-default-root <dir>` (build the store's
 defaults under `<dir>` instead of the home folder), `--debug-no-activate` (show windows
 without activating Cloppy), `--pdf-dir <folder>` (command-line PDF output),
