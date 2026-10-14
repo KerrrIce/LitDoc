@@ -452,3 +452,9 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 ## J06 — PDFs on the drop zone (started 2026-10-14)
 - User: "The drop zone only accept png, no .pdf." → asked; "Start J06 now" + re-drop "Skip it". PLAN §5.3 steps 6–7,
   §5.5 skip rule, §9 naming updated first.
+- Brief `/tmp/cloppy-qc/briefs/J06.md`; worker `pi/zai/glm-5.3` (max), worktree `job/06-pdf` from `497aadd`.
+  Port of Clop's adaptive DPI + full gs recipe, RenderCheck (10 %/page), publishing like PNG copies to the PDF
+  output folder, own PDF queue, gs time limit 10 min, PDF card with DPI and page warning, zone accepts PDFs,
+  re-drop skip (marker xattr). Tests P1–P11 on copies of the four research PDFs.
+- Note: `~/Academía/TNG.pdf` is now 4,223,333 bytes (13.12 MB in the research) → its −92 % expectation dropped.
+  sha256 of the four originals saved to `/tmp/cloppy-qc/J06/academia-before.sha` for the side-effect check.
