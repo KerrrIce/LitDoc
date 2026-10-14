@@ -406,3 +406,10 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   C16 memory growth 10.8 MB vs limit 10 (standalone runs 1.1 and 3.4 MB → noise; watch it). Side effects clean.
 - Merged: `f1453bf` on 2026-10-14. Not installed live yet (planned together with J11, user's OK + hand check of
   real drags and any permission prompt).
+
+## J11 — settings window (started 2026-10-14)
+- Brief `/tmp/cloppy-qc/briefs/J11.md`; worker `pi/zai/glm-5.3` (max), worktree `job/11-settings` from `3f0f64e`.
+  settings.json store (+ `--settings-file`, `--debug-default-root`), command-line mode for all existing tests,
+  several monitored folders (added = only new arrivals; missing = logged once, picked up again; output ≠ monitored),
+  Settings… window (+/−, Choose…, inline refusals, saved at once), install.sh real layout without `--watch`,
+  `--debug-no-activate` so tests never take focus. Tests S1–S12 in tests/J11.sh.
