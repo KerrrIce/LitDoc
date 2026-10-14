@@ -54,6 +54,26 @@
 //   screen-change [drop]          post the display-parameter change notification the system
 //                                 sends; `drop` first forgets the stack's screen like a real
 //                                 disconnect would (J10: with no cards, nothing happens)
+//   drag-moved / drag-up          exactly what the DragMonitor's .leftMouseDragged / .leftMouseUp
+//                                 handlers do (J05; the app runs --debug-no-drag-monitor in
+//                                 tests, so no monitor is installed to do it)
+//   drop-sim <path>…              write the file URLs to the --drag-pasteboard pasteboard, then
+//                                 call the zone view's REAL draggingEntered(_:) and
+//                                 performDragOperation(_:) with a test NSDraggingInfo — the
+//                                 same reading/filtering a real drop takes (paths must not
+//                                 contain spaces; the command is space-split) (J05)
+//   drop-hover <path>…            only draggingEntered — the zone highlights when the drag
+//                                 holds a PNG (J05)
+//   drop-exit                     only draggingExited — the highlight goes off (J05)
+//   dump                          one "card …" line per card (top to bottom) + "cards <count>",
+//                                 then the "zone …" line (visible/highlighted/frame/screen/
+//                                 sharingType/reads) (J05); each card line also carries
+//                                 state=<running|done> and the running card's
+//                                 progress=0.00–1.00 (J03d r2)
+//   snapshot <folder>             render each card to <folder>/card-<index>.png and the drop
+//                                 zone to <folder>/zone.png
+//   drag-item <i>                 log the pasteboard types card i's drag-out item writes — the
+//                                 file URL AND com.lez.cloppy.optimised (J05)
 // Removed in J03e round 2 with the interactions they drove: select, keys (⌘C/Space/Quick
 // Look), doubleclick and clicks (Preview), `action open/copy`.
 // There is deliberately no `action <i> share …`: tests must never actually share anything;
@@ -66,19 +86,44 @@ final class DebugCommands {
 
     private let cards: ResultCards
     private let menuBar: MenuBar
+    private let dragMonitor: DragMonitor
+    private let dropZone: DropZone
     private var observer: NSObjectProtocol?
 
-    init(cards: ResultCards, menuBar: MenuBar) {
+    init(cards: ResultCards, menuBar: MenuBar, dragMonitor: DragMonitor, dropZone: DropZone) {
         self.cards = cards
         self.menuBar = menuBar
+        self.dragMonitor = dragMonitor
+        self.dropZone = dropZone
         observer = DistributedNotificationCenter.default().addObserver(
             forName: DebugCommands.notificationName, object: nil, queue: .main
-        ) { [weak cards, weak menuBar] note in
+        ) { [weak cards, weak menuBar, weak dragMonitor, weak dropZone] note in
             guard let command = note.object as? String else { return }
             Log.write("debug \(command)")
-            // `menu …` drives the menu bar (J07), everything else the result cards.
-            if command == "menu" || command.hasPrefix("menu ") { menuBar?.handle(command) }
-            else { cards?.handle(command) }
+            // `menu …` drives the menu bar (J07), the drag/drop commands drive the drop zone
+            // (J05), `dump`/`snapshot` cover the cards AND the zone, everything else the cards.
+            if command == "menu" || command.hasPrefix("menu ") {
+                menuBar?.handle(command)
+            } else if command == "drag-moved" {
+                dragMonitor?.handleDragEvent()
+            } else if command == "drag-up" {
+                dragMonitor?.handleMouseUp()
+            } else if command == "drop-exit" {
+                dropZone?.debugDropExit()
+            } else if command.hasPrefix("drop-sim ") || command.hasPrefix("drop-hover ") {
+                let paths = command.split(separator: " ", omittingEmptySubsequences: true)
+                    .dropFirst().map(String.init)
+                if command.hasPrefix("drop-sim ") { dropZone?.debugDropSim(paths: paths) }
+                else { dropZone?.debugDropHover(paths: paths) }
+            } else if command == "dump" {
+                cards?.handle(command)
+                Log.write(dropZone?.dumpLine() ?? "zone absent")
+            } else if command.hasPrefix("snapshot "), let folder = command.split(separator: " ").last {
+                cards?.handle(command)
+                dropZone?.debugSnapshot(to: String(folder))
+            } else {
+                cards?.handle(command)
+            }
         }
         Log.write("debug commands enabled (\(DebugCommands.notificationName.rawValue))")
     }

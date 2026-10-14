@@ -56,15 +56,16 @@ import SwiftUI
 // What one card shows. Built by PNGOptimizer right where it writes its result log line,
 // so there is exactly one card per logged result.
 struct ResultEvent {
-    enum Kind { case folder, error }
+    enum Kind { case folder, dropped, error }
     let kind: Kind
     let path: String        // the file the card is about (picture, drag-out, Show in Finder,
                             // click-open, Share) — for folder results the COPY in the optimized dir
     let status: String      // the status line, exactly as the card shows it
     let source: String?     // folder results: the untouched ORIGINAL in the watched folder; also
-                            // the key that ties a result to its running card (which shows the original)
+                            // the key that ties a result to its running card (which shows the original).
+                            // Dropped PNGs (J05): the dropped original, same tie to its running card
     let original: String?   // "Restore original" puts this file on the pasteboard; nil = nothing
-                            // to restore ("Already optimal" — nothing was changed anywhere)
+                            // to restore ("Already optimal", dropped PNGs — nothing was changed)
 
     var fileName: String { (path as NSString).lastPathComponent }
 }
@@ -87,6 +88,7 @@ final class ResultCards {
     private var closedRunningPaths = Set<String>()   // J03d r2/J03e: ⓧ-closed while running — no result card
     private var stackScreenID: CGDirectDisplayID?   // the stack's screen; see currentStackScreen()
     private var screenParametersObserver: NSObjectProtocol?
+    weak var dropZone: DropZone?           // J05: layoutStack keeps the zone above the top card
 
     init(config: Config) {
         self.config = config
@@ -189,6 +191,7 @@ final class ResultCards {
     // directly above it, so it must keep working through this method only).
 
     func layoutStack() {
+        defer { dropZone?.cardsChanged() }   // J05: the zone stays glued above the (maybe gone) stack
         // (audit small #7) With no card on screen there is no stack: a screen-parameter
         // change must do nothing AND log nothing — "stack screen disconnected …" used to
         // fire on every display sleep/wake with all cards long gone. The next card anchors
@@ -248,10 +251,18 @@ final class ResultCards {
     }
 
     // Display IDs survive NSScreen instances being recreated across queries.
-    private static func screenID(of screen: NSScreen?) -> CGDirectDisplayID? {
+    static func screenID(of screen: NSScreen?) -> CGDirectDisplayID? {
         guard let screen else { return nil }
         return (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?
             .uint32Value
+    }
+
+    // J05: the drop zone sits directly above the stack's TOP card (same 8 pt gap) when the
+    // stack is on that screen; nil when the stack is empty or on another screen — then the
+    // zone takes the bottom-right corner itself.
+    func topCardFrame(on screenID: CGDirectDisplayID) -> NSRect? {
+        guard stackScreenID == screenID, let top = cards.first else { return nil }
+        return top.panel.frame
     }
 
     // MARK: - debug channel commands (DebugCommands.swift hands these over)
@@ -278,6 +289,11 @@ final class ResultCards {
         case "action" where parts.count == 3, "hover" where parts.count == 3, "drag" where parts.count == 2:
             guard let card = card(at: parts[1], command: command) else { break }
             handleCardCommand(card, index: Int(parts[1]) ?? 0, verb: parts.count > 2 ? parts[2] : nil)
+        case "drag-item" where parts.count == 2:
+            // `drag-item <i>` (J05): the pasteboard types the card's drag-out item writes —
+            // the file URL plus Cloppy's marker type, so dragging a card never shows the zone.
+            guard let card = card(at: parts[1], command: command) else { break }
+            Log.write("drag-item \(parts[1]) \(card.dragItemDescription())")
         case "share-finish" where parts.count == 3 || parts.count == 4:
             // `share-finish <i> <service> [ok|cancel]` (J03e): share(with:)'s bookkeeping for
             // that service WITHOUT performing anything, then the card's own delegate callback
@@ -357,7 +373,7 @@ final class ResultCards {
         let visibleText = currentStackScreen().map { rectText($0.visibleFrame) } ?? "0,0,0,0"
         for (index, card) in cards.enumerated() {
             let frame = card.panel.frame
-            let kind = card.model.isError ? "error" : "folder"
+            let kind = card.model.isError ? "error" : (card.event.kind == .dropped ? "dropped" : "folder")
             let sharing = card.panel.sharingType == .readOnly ? "readOnly" : "none"
             let line = "card \(index) kind=\(kind)"
                 + " file=\(card.event.fileName)"
@@ -420,18 +436,21 @@ final class CardModel: ObservableObject {
     @Published private(set) var overlayShown = false  // the hover veil + button row (J03e r2: no collapsed state any more)
     @Published private(set) var state: CardState = .done          // J03d r2
     @Published private(set) var progress: Double = 0              // the ring, 0…1 (J03d r2)
+    @Published private(set) var actions: [Card.CardAction]        // J05: dropped cards have no Restore
     fileprivate weak var card: Card?     // set by Card right after init
 
     var isRunning: Bool { state == .running }
 
     init(fileName: String, isError: Bool, status: String, restoreDisabled: Bool,
-         thumbnail: NSImage?, state: CardState = .done) {
+         thumbnail: NSImage?, state: CardState = .done,
+         actions: [Card.CardAction] = Card.buttonActions) {
         self.fileName = fileName
         self.isError = isError
         self.status = status
         self.restoreDisabled = restoreDisabled
         self.thumbnail = thumbnail
         self.state = state
+        self.actions = actions
         if state == .done { progress = 1 }   // result cards are complete from the start
     }
 
@@ -445,6 +464,7 @@ final class CardModel: ObservableObject {
         isError = event.kind == .error
         restoreDisabled = event.original == nil
         status = event.status
+        actions = Card.actions(for: event.kind)   // J05: a dropped result drops the Restore button
         if let thumbnail { self.thumbnail = thumbnail }   // nil keeps the running card's picture
         state = .done
         progress = 1
@@ -489,8 +509,14 @@ final class Card: NSObject {
     // running and error — then the action row on done cards only (no action buttons while
     // running or on error faces).
     var buttonTitles: [String] {
-        let hoverActions = model.isError || model.isRunning ? [] : Card.buttonActions
+        let hoverActions = model.isError || model.isRunning ? [] : model.actions
         return [Card.closeButtonTitle] + hoverActions.map { Card.title(for: $0) }
+    }
+
+    // The action row for a result kind (J05): dropped PNGs have NO Restore — the original
+    // was never changed, there is nothing to put back.
+    static func actions(for kind: ResultEvent.Kind) -> [CardAction] {
+        kind == .dropped ? [.show, .share] : Card.buttonActions
     }
 
     var overlayText: String { model.overlayShown ? "shown" : "hidden" }
@@ -537,7 +563,8 @@ final class Card: NSObject {
             status: event.status,
             restoreDisabled: running ? true : event.original == nil,
             thumbnail: Card.fillPicture(path: event.path),
-            state: running ? .running : .done
+            state: running ? .running : .done,
+            actions: Card.actions(for: event.kind)
         )
         self.model = model
 
@@ -1310,6 +1337,13 @@ final class Card: NSObject {
         NSItemProvider(contentsOf: URL(fileURLWithPath: event.path))
     }
 
+    // `drag-item <i>` (J05): the types the drag-out item's pasteboard writer provides — the
+    // file URL plus Cloppy's marker type (see CardDragItem).
+    func dragItemDescription() -> String {
+        let types = CardDragItem.types.map(\.rawValue).joined(separator: ",")
+        return "types=\(types) url=\(event.path)"
+    }
+
     func dragDescription() -> String {
         let types = dragItemProvider()?.registeredTypeIdentifiers.joined(separator: ",") ?? ""
         return "types=\(types) url=\(event.path)"
@@ -1409,6 +1443,8 @@ final class CardHostingView<Content: View>: NSHostingView<Content> {
     }
 
     // The file drag-out: a small thumbnail drags the card's file URL into Finder, Mail, …
+    // The item is a CardDragItem (J05): the file URL plus Cloppy's marker type, so the
+    // DragMonitor never shows the zone for Cloppy's own drags.
     private func beginFileDrag(with event: NSEvent) {
         guard let card else { return }
         if syntheticEvent {
@@ -1417,10 +1453,41 @@ final class CardHostingView<Content: View>: NSHostingView<Content> {
             // (J03e: `drag <i> <dx> <steps>` checks the card never moves in any direction).
             return
         }
-        let item = NSDraggingItem(pasteboardWriter: NSURL(fileURLWithPath: card.event.path))
+        let item = NSDraggingItem(pasteboardWriter: CardDragItem(path: card.event.path))
         let image = card.smallDragImage()
         item.setDraggingFrame(NSRect(origin: .zero, size: image.size), contents: image)
         beginDraggingSession(with: [item], event: event, source: card)
+    }
+}
+
+// The card's drag-out pasteboard writer (J05): the file URL (and the path string) plus
+// Cloppy's marker type com.lez.cloppy.optimised — exactly what the clipboard items carry —
+// so dragging a card's file out can never make Cloppy's own drop zone appear (the
+// DragMonitor ignores drags containing the marker, §5.5).
+final class CardDragItem: NSObject, NSPasteboardWriting {
+    static let types: [NSPasteboard.PasteboardType] = [
+        .fileURL,
+        .string,
+        NSPasteboard.PasteboardType(PNGOptimizer.tag),
+    ]
+
+    let path: String
+
+    init(path: String) {
+        self.path = path
+        super.init()
+    }
+
+    func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
+        CardDragItem.types
+    }
+
+    func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
+        switch type {
+        case .fileURL: return URL(fileURLWithPath: path).absoluteString
+        case .string: return path
+        default: return "true"   // the marker type
+        }
     }
 }
 
@@ -1581,7 +1648,7 @@ private struct CardView: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 HStack(spacing: 10) {
-                    ForEach(Card.buttonActions, id: \.self) { action in
+                    ForEach(model.actions, id: \.self) { action in
                         iconButton(action)
                     }
                 }

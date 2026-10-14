@@ -22,8 +22,11 @@ by the supervisor with the user's OK, not yet run).
    touched, and screenshots that arrive during the pause stay untouched after Resume too),
    **Open log** and **Quit Cloppy** (stays quit; a crash is restarted by launchd).
 
-Clipboard watching, the drag-and-drop drop zone and PDF compression are planned (PLAN.md);
-not built yet. One Cloppy runs per cache folder — a second instance exits with code 75.
+Clipboard watching and PDF compression are planned (PLAN.md); the drag-and-drop **drop
+zone exists (PNG only for now)**: while a PNG is dragged anywhere, a "Drag to optimize"
+zone appears bottom-right, and dropping PNGs on it saves optimised copies in
+`~/Documents/OptimizedPics` with the original untouched. One Cloppy runs per cache folder —
+a second instance exits with code 75.
 
 ## How it works
 
