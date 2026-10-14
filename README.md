@@ -38,8 +38,11 @@ ScreenShots automation (the cut-over has run).
    never holds up screenshots (10-minute limit per run).
 5. The menu-bar icon has **Settings…** (⌘,), **Pause automatic optimisation** (while
    paused nothing new is touched, and screenshots that arrive during the pause stay
-   untouched after Resume too), **Open log** and **Quit Cloppy** (stays quit; a crash is
-   restarted by launchd).
+   untouched after Resume too — even when their FSEvents event is delivered only after
+   the Resume, and across a restart: the pause state lives in
+   `~/Library/Caches/Cloppy/pause.json` and a paused Cloppy comes back paused after a
+   relaunch), **Open log** and **Quit Cloppy** (stays quit; a crash is restarted by
+   launchd).
 
 Clipboard watching is still deferred (PLAN.md §5.2). One Cloppy runs per cache folder — a
 second instance exits with code 75.
@@ -80,16 +83,16 @@ everything (the window then shows the folders read-only, "set by the command lin
 
 | Piece | What it does |
 |---|---|
-| `Sources/FolderWatcher.swift` | FSEvents per monitored folder (size-stable wait, like `dmg-watch`), a safety rescan every 60 s for files whose event was missed, restart on FSEvents trouble. Pause-aware. |
+| `Sources/FolderWatcher.swift` | FSEvents per monitored folder (size-stable wait, like `dmg-watch`), a safety rescan every 60 s for files whose event was missed, restart on FSEvents trouble. Pause-aware (events and rescans apply the same pause-window test). A failed file is remembered by size+mtime until it changes; records for deleted files are pruned on every rescan, and the memory is capped at 1000 records (oldest first). |
 | `Sources/Settings.swift` + `SettingsWindow.swift` | The settings store (settings.json) and the Settings window; the WatchManager keeps one watcher per monitored folder in sync with the store. |
 | `Sources/PNGOptimizer.swift` | Serial pngquant → oxipng pipeline; the tools only ever touch copies under `~/Library/Caches/Cloppy/work/`. Writes the copy to the PNG output folder, tags the original, updates the clipboard. |
 | `Sources/PDFCompressor.swift` + `RenderCheck.swift` | PDFs (drop zone only): Clop's adaptive DPI + full Ghostscript recipe on its own serial queue, encrypted/symlink refusal, 10-minute deadline; the render check compares every page of the copy against the original and flags pages that lost > 10 % of their ink. |
 | `Sources/ResultCards.swift` + `ShareServices.swift` | The result cards and their Share targets. |
-| `Sources/MenuBar.swift` | Status item, pause bookkeeping, Open log, Quit. |
+| `Sources/MenuBar.swift` | Status item, pause bookkeeping (persisted in `<cache>/pause.json`: the paused state plus the pause windows of the last 10 minutes survive a restart), Open log, Quit. |
 | `Sources/SingleInstance.swift` | `flock` on `<cache>/cloppy.lock`; a second instance on the same cache exits 75. |
 | `build.sh` → `Cloppy.app` | Swift/AppKit, `LSUIElement` (no Dock icon), ad-hoc signed. |
 | LaunchAgent `com.lez.cloppy` | Runs the app at login; `KeepAlive {SuccessfulExit: false}` restarts crashes but not Quit. |
-| `tests/J02.sh`, `tests/J03.sh`, `tests/J05.sh`, `tests/J06.sh`, `tests/J07.sh`, `tests/J10.sh`, `tests/J11.sh` | The PNG/folder tests, the card tests, the drop-zone tests, the PDF tests, the menu-bar/install tests, the audit-fix tests and the settings tests (all against scratch folders under `/tmp`). |
+| `tests/J02.sh`, `tests/J03.sh`, `tests/J05.sh`, `tests/J06.sh`, `tests/J07.sh`, `tests/J10.sh`, `tests/J11.sh`, `tests/J12.sh` | The PNG/folder tests, the card tests, the drop-zone tests, the PDF tests, the menu-bar/install tests, the audit-fix tests, the settings tests and the pause/failure-memory tests (all against scratch folders under `/tmp`). |
 
 `~/Customization/screenshot-cleanup` trashes ScreenShots and CloppyBk files older than
 30 days at every login and empties Cloppy's caches.
@@ -143,6 +146,7 @@ new plist is written and `plutil -lint`ed **before** the old job is booted out.
 2026-10-14T09:01:00Z skipped /Users/lez/Documents/CloppyBk/paper.pdf: already optimised by Cloppy
 2026-10-13T08:03:00Z paused
 2026-10-13T08:04:00Z resumed
+2026-10-13T08:04:30Z pause state restored (running, 1 windows)
 2026-10-13T08:05:00Z stopped (quit)
 ```
 
@@ -163,8 +167,10 @@ without activating Cloppy), `--pdf-dir <folder>` (command-line PDF output),
 `--pasteboard <name>` (never touch the real clipboard),
 `--rescan-interval <s>`, `--debug-commands` (drive the cards and the menu bar via
 distributed notifications — `dump`, `action`, `click`, … and `menu`, `menu pause|resume`,
-`menu open-log`, `menu quit`; posted with `tests/postdebug.swift`),
+`menu open-log`, `menu quit`, `fsevent <path>` (feed one FSEvents arrival through the
+real callback code); posted with `tests/postdebug.swift`),
 `--debug-dry-open`, `--debug-no-fsevents`, `--debug-slow-tools <s>`,
+`--debug-failure-cap <n>` (tests: lower the failure-memory cap of 1000 records),
 `--show-in-screenshots`. `Cloppy --help` lists them all.
 
 ## Cut-over from Clop
