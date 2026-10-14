@@ -67,7 +67,19 @@ final class SettingsUI {
         guard let window else { return }
         if config.debugNoActivate {
             // Tests: the window is ordered front WITHOUT activating Cloppy — the user's
-            // front app and focus must not change while the suite runs (J11 S10).
+            // front app and focus must not change while the suite runs (J11 S10). It also
+            // opens at the bottom-LEFT corner instead of centre screen: the user works on
+            // this Mac while the tests run, and a window popping up mid-display is an
+            // invitation to click it (which WOULD activate Cloppy, by the user).
+            if let visible = NSScreen.main?.visibleFrame {
+                window.setFrame(
+                    NSRect(x: visible.minX + 24,
+                           y: visible.minY + 24,
+                           width: window.frame.width,
+                           height: window.frame.height),
+                    display: false
+                )
+            }
             window.orderFrontRegardless()
         } else {
             NSApp.activate(ignoringOtherApps: true)   // §5.6: Cloppy comes to the front
