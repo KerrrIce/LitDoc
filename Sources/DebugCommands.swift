@@ -65,6 +65,10 @@
 //   drop-hover <path>…            only draggingEntered — the zone highlights when the drag
 //                                 holds a PNG (J05)
 //   drop-exit                     only draggingExited — the highlight goes off (J05)
+//   drop-update <n>               call the zone view's REAL draggingUpdated(_:) n times with
+//                                 the last drop-hover/drop-sim test drag — the per-drag
+//                                 acceptance cache must keep them all off the pasteboard
+//                                 (J05 r2)
 //   dump                          one "card …" line per card (top to bottom) + "cards <count>",
 //                                 then the "zone …" line (visible/highlighted/frame/screen/
 //                                 sharingType/reads) (J05); each card line also carries
@@ -115,6 +119,9 @@ final class DebugCommands {
                     .dropFirst().map(String.init)
                 if command.hasPrefix("drop-sim ") { dropZone?.debugDropSim(paths: paths) }
                 else { dropZone?.debugDropHover(paths: paths) }
+            } else if command.hasPrefix("drop-update ") {
+                let count = command.split(separator: " ").dropFirst().first.flatMap { Int($0) } ?? 0
+                dropZone?.debugDropUpdate(count: count)
             } else if command == "dump" {
                 cards?.handle(command)
                 Log.write(dropZone?.dumpLine() ?? "zone absent")

@@ -34,6 +34,10 @@
 #   D11 drop-hover png → highlighted=1; drop-exit → 0; drop-hover txt → 0
 #   D12 drag-item <i> on a done card lists the file URL type AND com.lez.cloppy.optimised
 #   D13 sharingType none without --show-in-screenshots, readOnly with it
+#   D14 the safety timer runs only while the zone is visible: off before any drag, on while
+#       shown, off after drag-up and after the safety-net hide (J05 round 2)
+#   D15 draggingUpdated never re-reads the pasteboard: drop-hover + 20 drop-update calls
+#       grow destReads by exactly 1 and the highlight stays on (J05 round 2)
 # Snapshots for the supervisor: /tmp/cloppy-J05/snap/ — zone alone, zone highlighted,
 # zone above two cards (a composite of the separate cacheDisplay renders).
 # Re-runnable: wipes the scratch folders at the start.
@@ -321,6 +325,13 @@ check S2 1 "app started with --debug-commands --debug-no-drag-monitor --drag-pas
 wait_for "debug commands enabled" 5
 check S3 $(( $? == 0 )) "debug channel registered"
 
+# ---------------------------------------------------------------- D14 the safety timer sleeps when idle
+
+dump_now
+[[ $(zone_field safetyTimer) == off ]]; D14_IDLE=$?
+check D14-idle-off $(( D14_IDLE == 0 )) \
+  "before any drag the safety timer is off: $ZONE"
+
 # ---------------------------------------------------------------- D1 zone appears, bottom-right
 
 "$PBWRITE" "$DRAGPB" "file=$S/drop/ref.png"
@@ -340,6 +351,9 @@ check D1-placement $D1_PLACE \
 [[ $(zone_field sharingType) == none ]]; D13A=$?
 check D13-sharing-none $(( D13A == 0 )) \
   "sharingType=$(zone_field sharingType) without --show-in-screenshots"
+[[ $(zone_field safetyTimer) == on ]]; D14_ON=$?
+check D14-on-while-shown $(( D14_ON == 0 )) \
+  "zone shown → safety timer on: $ZONE"
 
 # ---------------------------------------------------------------- D3 drag-up hides; no re-read
 
@@ -347,6 +361,9 @@ check D13-sharing-none $(( D13A == 0 )) \
 sleep 0.3
 dump_now
 check D3-drag-up-hides $(( $(zone_field visible) == 0 )) "drag-up without a drop → visible=$(zone_field visible)"
+[[ $(zone_field safetyTimer) == off ]]; D14_OFF=$?
+check D14-off-after-hide $(( D14_OFF == 0 )) \
+  "hidden by drag-up → safety timer off again: $ZONE"
 R3A=$(zone_field reads)
 "$PBWRITE" "$DRAGPB" "file=$S/drop/ref.png"
 post_and_wait drag-moved "zone shown" 5
@@ -415,6 +432,29 @@ check D11-hover-txt $(( $(zone_field highlighted) == 0 )) "drop-hover txt → hi
 sleep 0.3
 dump_now
 check D11-still-hides $(( $(zone_field visible) == 0 )) "drag-up after the hover round → visible=$(zone_field visible)"
+
+# ---------------------------------------------------------------- D15 draggingUpdated never re-reads
+# Acceptance is decided ONCE per drag (draggingEntered, keyed by the dragging sequence
+# number); the ~60 Hz draggingUpdated stream must return the cached decision — drop-hover
+# (one entered read) plus 20 drop-update calls may grow destReads by exactly 1.
+
+dump_now
+D15A=$(zone_field destReads)
+D15_OK=0; D15_WHY="destReads missing from the dump line"
+if [[ $D15A == <-> ]]; then
+  "$S/postdebug" "drop-hover $S/drop/ref.png"
+  sleep 0.3
+  "$S/postdebug" "drop-update 20"
+  sleep 0.3
+  dump_now
+  D15B=$(zone_field destReads)
+  D15_HL=$(zone_field highlighted)
+  D15_WHY="destReads $D15A -> $D15B after hover + 20 updates, highlighted=$D15_HL"
+  [[ $D15B == $(( D15A + 1 )) && $D15_HL == 1 ]] && D15_OK=1
+fi
+check D15-update-no-reread $D15_OK "$D15_WHY (need +1 exactly, highlighted=1)"
+"$S/postdebug" drop-exit
+sleep 0.3
 
 stop_app_checked A-stop
 
@@ -676,6 +716,9 @@ done
 D4_ELAPSED=$(awk -v a="$T4A" -v b="$T4B" 'BEGIN { printf "%.2f", b - a }')
 check D4-safety-net $(( D4_HIDDEN && $(awk -v t="$D4_ELAPSED" 'BEGIN { print (t <= 3.0) ? 1 : 0 }') )) \
   "no drag event, buttons treated as up → hidden after ${D4_ELAPSED}s (need <= 3.00, hidden=$D4_HIDDEN)"
+[[ $(zone_field safetyTimer) == off ]]; D4_TIMER=$?
+check D14-off-after-safety-net $(( D4_TIMER == 0 )) \
+  "hidden by the safety net → timer off again: $ZONE"
 check D4-reason $(( $(count_log "zone hidden (safety net") == D4_BEFORE + 1 )) \
   "log: $(grep -F 'zone hidden (safety net' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 stop_app_checked D-stop

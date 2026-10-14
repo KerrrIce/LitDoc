@@ -34,13 +34,14 @@ import SwiftUI
 
 final class DragMonitor {
     static let safetyNetAfter: TimeInterval = 2       // no drag event this long + no button → hide
-    static let safetyNetInterval: TimeInterval = 0.25
+    static let safetyNetInterval: TimeInterval = 0.1   // the tolerance: hides land within 2.1 s
 
     private let config: Config
     private let zone: DropZone
     private var dragMonitor: Any?
     private var upMonitor: Any?
-    private var safetyTimer: Timer?
+    private var safetyTimer: Timer?      // ONLY while the zone is visible (J05 r2: the app
+                                        // must not wake up several times a second all day)
     private var lastChangeCount: Int
     private var lastDragEventAt = Date.distantPast
     private(set) var reads = 0          // pasteboard reads dispatched (the dump's reads= counter)
@@ -49,11 +50,6 @@ final class DragMonitor {
         self.config = config
         self.zone = zone
         self.lastChangeCount = DragMonitor.dragPasteboard(config: config).changeCount
-        // The safety net runs whether or not the monitors are installed (--debug-no-drag-
-        // monitor tests it through `drag-moved`): it only ever hides an already-visible zone.
-        safetyTimer = Timer.scheduledTimer(
-            withTimeInterval: DragMonitor.safetyNetInterval, repeats: true
-        ) { [weak self] _ in self?.safetyCheck() }
     }
 
     deinit {
@@ -152,6 +148,23 @@ final class DragMonitor {
 
     // The 2 s safety net (§5.5): no drag event for 2 s and no mouse button pressed → hide.
     // --debug-mouse-buttons-up treats the buttons as released without reading the mouse.
+    // The timer runs ONLY while the zone is visible (J05 r2) — started by zoneBecameVisible,
+    // stopped by zoneBecameHidden — and it works under --debug-no-drag-monitor all the same:
+    // `drag-moved` drives the same handlers. It only ever hides an already-visible zone.
+    var safetyTimerOn: Bool { safetyTimer != nil }
+
+    func zoneBecameVisible() {
+        guard safetyTimer == nil else { return }
+        safetyTimer = Timer.scheduledTimer(
+            withTimeInterval: DragMonitor.safetyNetInterval, repeats: true
+        ) { [weak self] _ in self?.safetyCheck() }
+    }
+
+    func zoneBecameHidden() {
+        safetyTimer?.invalidate()
+        safetyTimer = nil
+    }
+
     private func safetyCheck() {
         guard zone.isVisibleNow else { return }
         let buttons = config.debugMouseButtonsUp ? 0 : NSEvent.pressedMouseButtons
@@ -180,6 +193,11 @@ final class DropZone {
     private var zoneScreenID: CGDirectDisplayID?
     private(set) var dropInProgress = false // a drop is mid-flight: mouse-up must not hide yet
     private var lastTestDrag: TestDraggingInfo?
+    private(set) var destReads = 0          // pasteboard reads by the DESTINATION (entered/
+                                            // updated acceptance reads + the drop read)
+    private var enteredDrag: (sequence: Int, accepts: Bool)?   // the ONE acceptance decision
+                                            // per drag (J05 r2) — draggingUpdated must not
+                                            // re-read the pasteboard at ~60 Hz while hovering
 
     init(config: Config, optimizer: PNGOptimizer, cards: ResultCards) {
         self.config = config
@@ -225,6 +243,7 @@ final class DropZone {
         fadeGeneration += 1
         panel.alphaValue = 0
         panel.orderFrontRegardless()
+        monitor?.zoneBecameVisible()   // the safety net watches only while the zone is up
         NSAnimationContext.runAnimationGroup { context in
             context.duration = DropZone.fadeDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -235,6 +254,7 @@ final class DropZone {
 
     func hide(reason: String) {
         guard panel.isVisible else { return }
+        monitor?.zoneBecameHidden()   // going away — the safety net can stop watching
         fadeGeneration += 1
         let generation = fadeGeneration
         model.highlighted = false
@@ -274,9 +294,21 @@ final class DropZone {
 
     // MARK: - the dragging destination (the view forwards everything here)
 
+    // The acceptance decision is made ONCE per drag (J05 r2): draggingEntered reads the
+    // pasteboard and remembers the verdict keyed by the drag's sequence number; the
+    // ~60 Hz draggingUpdated stream reuses it instead of re-reading (readObjects + lstat
+    // per file on the MAIN thread while the user merely hovers). performDragOperation
+    // still reads the URLs once for the actual drop.
     @discardableResult
     func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let accepts = !DropZone.pngURLs(from: sender.draggingPasteboard, logOthers: false).isEmpty
+        let accepts: Bool
+        if let decided = enteredDrag, decided.sequence == sender.draggingSequenceNumber {
+            accepts = decided.accepts
+        } else {
+            destReads += 1
+            accepts = !DropZone.pngURLs(from: sender.draggingPasteboard, logOthers: false).isEmpty
+            enteredDrag = (sender.draggingSequenceNumber, accepts)
+        }
         model.highlighted = accepts
         if accepts { dropInProgress = true }   // this release is the drop's, not a plain mouse-up
         return accepts ? .copy : []
@@ -290,11 +322,14 @@ final class DropZone {
     func draggingExited() {
         model.highlighted = false
         dropInProgress = false                 // released elsewhere: mouse-up hides the zone
+        enteredDrag = nil
     }
 
     @discardableResult
     func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        destReads += 1
         let urls = DropZone.pngURLs(from: sender.draggingPasteboard, logOthers: true)
+        enteredDrag = nil
         model.highlighted = false
         dropInProgress = false
         hide(reason: "drop")
@@ -384,6 +419,23 @@ final class DropZone {
         view.draggingExited(nil)
     }
 
+    // `drop-update <n>` (J05 r2, tests): call the zone view's REAL draggingUpdated(_:)
+    // n times with the last test drag (from drop-hover / drop-sim) — the per-drag cache
+    // must keep every one of them off the pasteboard.
+    func debugDropUpdate(count: Int) {
+        guard let info = lastTestDrag else {
+            Log.write("debug: drop-update needs a drop-hover/drop-sim first (no test drag pending)")
+            return
+        }
+        guard count >= 1, count <= 1000 else {
+            Log.write("debug: drop-update needs a count between 1 and 1000")
+            return
+        }
+        for _ in 0..<count {
+            _ = view.draggingUpdated(info)
+        }
+    }
+
     private func testPasteboardName(what: String) -> NSPasteboard.Name? {
         guard let name = config.dragPasteboardName else {
             Log.write("debug: \(what) needs --drag-pasteboard (a test never touches the real drag pasteboard)")
@@ -393,7 +445,9 @@ final class DropZone {
     }
 
     // The `dump` zone line (tests): visible / highlighted / frame / screen / sharingType,
-    // plus the monitor's read counter (D3: an unchanged changeCount must not read again).
+    // the monitor's read counter (D3: an unchanged changeCount must not read again), the
+    // safety timer's state (D14: it runs only while the zone is visible) and the
+    // destination's pasteboard reads (D15: draggingUpdated must not re-read).
     func dumpLine() -> String {
         let frame = panel.frame
         let rect = "\(Int(frame.minX.rounded())),\(Int(frame.minY.rounded())),"
@@ -405,6 +459,8 @@ final class DropZone {
             + " screen=\(zoneScreenID.map(String.init) ?? "0")"
             + " sharingType=\(sharing)"
             + " reads=\(monitor?.reads ?? 0)"
+            + " safetyTimer=\(monitor?.safetyTimerOn == true ? "on" : "off")"
+            + " destReads=\(destReads)"
     }
 
     // `snapshot <folder>` also renders the zone (cacheDisplay, like the cards — no screen
