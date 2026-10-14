@@ -489,3 +489,11 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Snapshots (`/tmp/cloppy-qc/J06/snap-r2/`, montage `/tmp/cloppy-qc/J06/montage-white.png`): all card texts
   readable over white pages and light screenshots; Settings window shows the checkbox.
 - Merged: `c30d3e8` on 2026-10-15. Live reinstall = the user (J06 + clipboard switch + contract + readable cards).
+
+## Finishing up (2026-10-15)
+- User: "You are authorized to keep finishing what's left and merge the code. After you finish, set a timer at 3am
+  UTC+8 for a gpt astra high agent to do an independent audit (assuming all jobs would be finished before this
+  time. If not, dispatch gpt immediately after you finish)."
+- Clop's drop zone: about to switch it off (key `enableDragAndDrop` verified in Clop's binary; not set in its
+  defaults = default on; full defaults saved to `/tmp/cloppy-qc/J13/before-clop-defaults.txt`) — user: "Leave clop
+  as-is." → nothing changed in Clop. PLAN §7 and §3 updated.

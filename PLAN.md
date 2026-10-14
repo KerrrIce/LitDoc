@@ -58,7 +58,7 @@ All settled on 2026-10-11. New questions that come up while building go here.
 
 - (2026-10-13) Clipboard watching is deferred. At the cut-over (§7): should **Clop's own clipboard optimiser
   stay on** (it keeps optimising copied images, within its 5-files-per-session limit) or be switched off too?
-  Ask before J08.
+  Ask before J08. **Answered 2026-10-13: switch it off (done in J08).**
 
 ## 4. Architecture
 
@@ -309,6 +309,9 @@ must not both handle the ScreenShots folder or the clipboard, or both pop up a d
    $C settings set enableClipboardOptimiser false   # only if the user says so (§3: clipboard is deferred)
    $C settings set enableDragAndDrop false
    ```
+   **Done 2026-10-13 (J08):** the ScreenShots detach and `enableClipboardOptimiser = false` (user: "Switch it off").
+   **Clop's drop zone stays on — user, 2026-10-15: "Leave clop as-is."** (Clop is not running; if it is
+   opened for videos, its own zone can appear next to Cloppy's.)
    Verify with `$C pipeline list`, `defaults read com.lowtechguys.Clop imageDirs` (empty) and `videoDirs`
    (still `~/Desktop`), and by dragging a PNG and a video (Clop's zone never appears).
 3. Install Cloppy pointing at `~/Documents/ScreenShots`; approve the Documents-folder prompt.
