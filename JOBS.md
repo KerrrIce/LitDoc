@@ -458,3 +458,6 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   re-drop skip (marker xattr). Tests P1–P11 on copies of the four research PDFs.
 - Note: `~/Academía/TNG.pdf` is now 4,223,333 bytes (13.12 MB in the research) → its −92 % expectation dropped.
   sha256 of the four originals saved to `/tmp/cloppy-qc/J06/academia-before.sha` for the side-effect check.
+- User (2026-10-14), after asking whether Cloppy puts results on the clipboard by itself: "Yes, add the switch to
+  the setting window but keep the current setting as default." → PLAN §5.6 checkbox "Copy results to the
+  clipboard" (on by default). To be built in J06 round 2 (same files; one reinstall).

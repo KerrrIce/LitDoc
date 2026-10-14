@@ -243,6 +243,11 @@ never cleaned).
     `~/Documents/ScreenShots`. An empty list is allowed (then only the drop zone works).
   - **PNG output** — a folder with "Choose…". Default `~/Documents/CloppyBk`. Screenshot copies and dropped PNGs.
   - **PDF output** — a folder with "Choose…". Default `~/Documents/CloppyBk`. Used once J06 exists.
+  - **Copy results to the clipboard** — one checkbox (2026-10-14, user: "add the switch to the setting window but
+    keep the current setting as default"), **on by default**. Off: screenshot copies and dropped-PNG copies are
+    still written and get their cards, but nothing is put on the clipboard; "Restore original" still puts the
+    original there when clicked (an explicit action). Stored in settings.json (`copyToClipboard`; a file
+    without the key means on). PDFs never go on the clipboard anyway.
 - Rules: an output folder can never be a monitored folder (refused with a short inline message; the setting
   stays as it was). A monitored folder that is missing (at start or later) is shown as missing in the window and
   logged once; Cloppy keeps running, and picks the folder up again once it exists. Output folders are created
