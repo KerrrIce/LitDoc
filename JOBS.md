@@ -425,3 +425,11 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Side effects during the runs: ~/Academía (Thesis, graduation) and .DS_Store = the user. New
   `~/Library/LaunchAgents/sh.brew.autoraise.plist` (born 16:11:55, during the supervisor's own test run, no worker
   running; AutoRaise in the Cellar since 14:37; no Pi session mentions brew/autoraise) = the user's own install.
+- J11 round 2 (`91355c3`, `e23bed0` on merge `673e5fc`): fresh add time on re-add (S13 failing first), CloppyBk
+  defaults (Config, install.sh REAL_OPT, README), `--debug-no-drag-monitor` in every test launch incl. the I2/I4b test
+  agents + a no-real-monitor hygiene check per suite, flake fixes (J07 I2 waits for the restarted agent's observer;
+  J10 N8 waits ≤ 20 s for the pid file; J03 C3/C4 measured on the app's clock), plus a DropZone backstop: a lost
+  fade-out completion once left the zone visible forever → a guarded orderOut 0.15 s after the fade.
+  Supervisor: own runs J11 84/0, J05 85/0, J10 85/0, J02 76/0, J03 121/0, J07 65/0; all hygiene checks PASS.
+  Review: a folder monitored at launch, removed and re-added, still keeps the 10-min lookback (`initialFolders` never
+  shrinks) → round 3 (S14).
