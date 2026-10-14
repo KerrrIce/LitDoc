@@ -356,3 +356,13 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   pngquant level). No error lines. Clipboard not inspected (rule: never read the general pasteboard) → the user's paste.
 - Side-effect checker re-baselined for the live install (`/tmp/cloppy-qc/side-effects.sh`; old baselines in
   `baseline-pre-J08/`).
+
+## J05 — drop zone, PNGs only (started 2026-10-14)
+- User: "Yes, start J05." PLAN §5.5 details settled first (`ec72bfa`): PNG only (PDF with J06), dropped originals get
+  no marker, card drag-outs carry the marker type so they never show the zone, Pause doesn't affect drops,
+  placement above the card stack on the pointer's screen, hide rules incl. a 2 s safety net.
+- Brief `/tmp/cloppy-qc/briefs/J05.md`; worker `pi/zai/glm-5.3` (max), worktree `job/05-drop-zone`. Tests D1–D13 in a
+  new tests/J05.sh: named drag pasteboard (`--drag-pasteboard`), no global monitor in tests
+  (`--debug-no-drag-monitor`), drops through a fake NSDraggingInfo into the zone's real performDragOperation.
+  Real drags = hand check by the user (and whether macOS asks for a permission).
+- Pi model check 2026-10-14: still no GLM-5.4 (newest glm-5.3).
