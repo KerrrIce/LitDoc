@@ -85,3 +85,9 @@ Report real output only. Never claim a test passed that you did not run.
 - Ghostscript can **silently drop figures** (exit 0; `-q` hides even the message). Use Clop's exact
   recipe (`notes/clop-ghostscript-recipe.md`), never a bare `-dPDFSETTINGS` preset, never `-q`.
 - Validate every checker against known-bad input before trusting it.
+- **Every test instance passes `--debug-no-drag-monitor`** (since J05 the normal app installs a global drag monitor
+  that reads the REAL drag pasteboard; a test instance without the flag shows its drop zone on the user's screen
+  whenever they drag a PNG). That includes test LaunchAgents (the `--` extra args). Each suite checks at the end
+  that its logs contain no `drag monitor started (pasteboard=drag)` line. (2026-10-14, found in J11 QC.)
+- **Wait for a (re)started instance's `debug commands enabled` line before posting debug commands to it**: a pid
+  exists before the observer is registered, and a command posted in between is silently lost (J07 I2 flake).
