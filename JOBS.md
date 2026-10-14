@@ -470,3 +470,12 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   `com.lez.cloppy.restored`. Both go into J06 round 2 with the switch (`/tmp/cloppy-qc/briefs/J06-r2-clipboard-switch.md`).
 - User: the cbp requirements were written against an older Cloppy; PDF-on-clipboard is covered by J06 round 2.
   Confirmed: "Restore original should stop labelling the untouched original as an optimised file" (round-2 item 6).
+- J06 round 1 (`2ba2c9b`, `d7c173a`, `72bc2f1`): worker J06 85/0 and all suites pass (J02 76, J03 121, J05 85, J07 65,
+  J10 85, J11 88); DPI exactly as the research: paper 300 (−26 %), tng 150 (−74 %, file now 4.2 MB), thesis 150
+  (−51 %), manual 100 (−65 %); known-bad warns pages 9, 33; ~/Academía sha OK (supervisor re-checked). TNG.pdf was
+  rewritten by Clop's gs 10.09 (kMDItemEncodingApplications) — explains its size. Producer can't be blanked (gs
+  stamps it; Clop's output has the same) → PLAN §2 PDF metadata note. ebook15 debug recipe uses the research's
+  failure-#2 variant (LeaveColorUnchanged) — plain /ebook@1.5 lost nothing.
+  Supervisor snapshot review: card text is barely legible on light pictures (PDF pages, light screenshots): white
+  status text over a weak gradient; the PDF status wraps ("· 300 dpi" on its own line); the orange warning nearly
+  invisible on white. → round 2 together with the clipboard switch + §5.7 contract + Restore marker.

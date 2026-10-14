@@ -49,7 +49,7 @@ optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboa
 | PDF engine | **Clop's Ghostscript settings** (`notes/clop-ghostscript-recipe.md`). |
 | PDF resolution | **Clop's adaptive choice, exactly** (same notes file → "Adaptive DPI"; on LaTeX papers this means no downsampling, e.g. the paper only −25 %). |
 | PDF output | (2026-10-14) Copy in **`~/Documents/CloppyBk`** named **`<name>.pdf`** (clash → `<name> 2.pdf`, the same rule as PNG copies); the original stays untouched where it is. (Was: `<name>-optimised.pdf` next to the original.) |
-| PDF metadata | **Like Clop**: blank Producer, CreationDate, ModDate; keep Author/Title/Subject/Keywords. |
+| PDF metadata | **Like Clop**: blank Producer, CreationDate, ModDate; keep Author/Title/Subject/Keywords. (2026-10-14, J06: Ghostscript ≥ 10.08 always stamps its own Producer — Clop's own output carries the same stamp, e.g. TNG.pdf rewritten by Clop's gs 10.09 — so Producer = the gs stamp; dates blank, Author/Title kept.) |
 | Clop | Stays installed for **videos only**: its `~/Desktop` video automation is left alone; other videos via its CLI (`clop optimise video <file>`). Its **drop zone is switched off completely** and its clipboard optimiser too; Cloppy takes over the ScreenShots folder, the clipboard and drag-and-drop (§7). |
 
 ## 3. Open questions
