@@ -13,7 +13,7 @@ Cloppy is a small macOS menu-bar app that replaces part of Clop (whose free plan
 - **PNG, automatic**: optimises every new PNG in `~/Documents/ScreenShots` in place and every PNG copied
   to the clipboard, then puts the result on the clipboard and shows a floating result card.
 - **Drop zone**: while the user drags a PNG or PDF anywhere, a "Drag to optimize" area appears in the
-  card corner; a dropped PNG → optimised copy in `~/Documents/OptimizedPics`; a dropped PDF → compressed
+  card corner; a dropped PNG → optimised copy in `~/Documents/CloppyBk` (was OptimizedPics); a dropped PDF → compressed
   copy next to the original (the only way PDFs are handled).
 - Clop stays installed for videos only; Cloppy takes over its image, clipboard and drop-zone work.
 
@@ -105,7 +105,7 @@ End with the Report section from AGENTS.md.
 2. Build it yourself from the worktree; run every acceptance test yourself — don't trust pasted output.
 3. Side effects: nothing changed outside the repo and `/tmp/cloppy-*` — e.g. `ClopCLI pipeline list`
    unchanged, `launchctl list | grep -i cloppy` shows only the live `com.lez.cloppy` with the same pid as
-   before the job, no new files in `~/Documents/ScreenShots`, `~/Documents/OptimizedPics`, `~/Academía`,
+   before the job, no new files in `~/Documents/ScreenShots`, `~/Documents/CloppyBk` (was OptimizedPics), `~/Academía`,
    `~/Library/LaunchAgents` (apart from the user's own screenshots and what the live Cloppy writes for them).
 4. Visual parts (cards, drop zone): capture with `screencapture -x /tmp/cloppy-qc/<name>.png` and look at
    it; Cloppy's panels are hidden from screenshots by design, so check them with that turned off in a

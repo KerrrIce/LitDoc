@@ -18,7 +18,7 @@ into a copy. A supervisor gives you **one job at a time**; do that job and nothi
 - **Stay inside the repository** you were started in. Do not edit files anywhere else.
 - **Test only on copies in a scratch folder** you create under `/tmp/cloppy-<job>/`. Never write to,
   move, or delete the user's real files. In particular do **not** touch `~/Documents/ScreenShots`,
-  `~/Documents/OptimizedPics`, `~/Academía`, the Desktop or Downloads, except **reading** the test PDFs
+  `~/Documents/CloppyBk` (formerly `~/Documents/OptimizedPics`), `~/Academía`, the Desktop or Downloads, except **reading** the test PDFs
   listed in `notes/pdf-research.md` (copy them to your scratch folder first).
 - **Do not change the live system** unless the job explicitly says so: no Clop settings
   (`ClopCLI settings set`, `pipeline attach/detach`), no `launchctl`, nothing under

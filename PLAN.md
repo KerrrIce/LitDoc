@@ -8,16 +8,22 @@ setup (§10). Nothing is built yet. All questions are settled; start only after 
 Replace Clop's image/PDF work for the user's own needs, without Clop's 5-files-per-session limit:
 
 1. **PNG, automatic** — same behaviour as the current Clop setup (`notes/clop-current-config.md`):
-   - new PNGs in `~/Documents/ScreenShots` → an optimised **copy** in `~/Documents/OptimizedPics` (the original
+   - new PNGs in `~/Documents/ScreenShots` → an optimised **copy** in `~/Documents/CloppyBk` (the original
      stays in ScreenShots, unchanged — user, 2026-10-13) → the copy is put on the clipboard → result card;
    - ~~PNGs copied to the clipboard~~ — **deferred (user, 2026-10-13: "for now only monitor screenshots")**; the
      clipboard design is kept in §5.2 for later.
 2. **Drop zone** — while the user drags a PNG or PDF file anywhere on screen, a **"Drag to optimize"**
    area appears in the card corner:
-   - a dropped **PNG** → optimised copy saved in **`~/Documents/OptimizedPics`** (original untouched) and
+   - a dropped **PNG** → optimised copy saved in **`~/Documents/CloppyBk`** (original untouched) and
      put on the clipboard;
-   - a dropped **PDF** → compressed copy **next to the original** using Clop's Ghostscript recipe and
-     Clop's own resolution choice. This is the only way PDFs are handled.
+   - a dropped **PDF** → compressed copy in **`~/Documents/CloppyBk`** too (2026-10-14; was: next to the
+     original) using Clop's Ghostscript recipe and Clop's own resolution choice. This is the only way PDFs are
+     handled.
+
+**Output folder** (2026-10-14, user: "I will rename the OptimizedPics to CloppyBk. The optimized .pdf files also
+go to there."): every result Cloppy writes — screenshot copies, dropped PNGs, compressed PDFs — goes to
+`~/Documents/CloppyBk` (the user renames the existing `~/Documents/OptimizedPics`). Older notes and job logs say
+OptimizedPics; it is the same folder.
 
 Clop stays installed for videos only: its `~/Desktop` video automation is left untouched, and the user
 optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboard optimiser are switched off.
@@ -31,18 +37,18 @@ optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboa
 | PNG quality | **Clop's setting**: `pngquant --speed 4 --quality 0-100` (256 colours), then `oxipng -o 2 --strip safe`. ≈ −73 % on a real screenshot with no visible loss (`notes/png-research.md`). Lower ceilings were rejected: they drop rare colours. |
 | PNG metadata | Strip EXIF/text, **keep `pHYs`** (144 dpi Retina marker) — never `pngquant --strip`. |
 | PNG resolution | **Never changed** (same as Clop: no DPI target for PNGs, pixels kept). |
-| Folder watch | `~/Documents/ScreenShots`; **(2026-10-13) the original stays untouched there, the optimised copy goes to `~/Documents/OptimizedPics`** and onto the clipboard (was: replace in place). |
-| Clipboard | Copied PNGs are optimised and the clipboard is **replaced** with the optimised version. **Latest only** — no accumulation (Clop's `copyConsecutiveClipboardImages` is not carried over). **(2026-10-13) The optimised image is also saved in OptimizedPics.** **Deferred 2026-10-13: Cloppy watches screenshots only for now.** |
+| Folder watch | `~/Documents/ScreenShots`; **(2026-10-13) the original stays untouched there, the optimised copy goes to `~/Documents/CloppyBk`** and onto the clipboard (was: replace in place). |
+| Clipboard | Copied PNGs are optimised and the clipboard is **replaced** with the optimised version. **Latest only** — no accumulation (Clop's `copyConsecutiveClipboardImages` is not carried over). **(2026-10-13) The optimised image is also saved in CloppyBk.** **Deferred 2026-10-13: Cloppy watches screenshots only for now.** |
 | Result card | Floating card, **bottom-right**, auto-hides after **8 s**, stays while hovered. |
 | Card actions | (2026-10-13) **Clop-like** card: picture as background, buttons float on it on hover — red ⓧ close (top-left), Restore original, Show in Finder, Share (AirDrop, Mail, Blip, LocalSend); **click = open** in the default app; drag = file drag-out. Removed: ⌘C, Space/Quick Look, double-click, selection, Open button, drag-right-to-close. "Already optimal" keeps a greyed-out Restore; error cards keep the technical message. |
 | Full-screen screenshots | (2026-10-12) ⌘⇧3 saves one file per display (macOS behaviour; no setting limits it to the pointer's display). **Left as is**: Cloppy optimises every file macOS saves; for one display use ⌘⇧5 → Capture Entire Screen → click the display, or ⌘⇧4. |
 | Drop zone | Appears while a **PNG or PDF** file is being dragged, showing "Drag to optimize". |
-| Dropped PNG | Optimised **copy** in **`/Users/lez/Documents/OptimizedPics`**; original untouched; result on the clipboard; name clash → `<name> 2.png`. |
-| OptimizedPics cleanup | **Yes**: the login cleanup trashes files there older than 30 days, same rule as ScreenShots (§8). |
+| Dropped PNG | Optimised **copy** in **`/Users/lez/Documents/CloppyBk`**; original untouched; result on the clipboard; name clash → `<name> 2.png`. |
+| CloppyBk cleanup | **Yes**: the login cleanup trashes files there older than 30 days, same rule as ScreenShots (§8) — **PDFs included** (user, 2026-10-14: "Everything after 30 days"). |
 | PDF trigger | **Drag-and-drop onto the drop zone only.** No PDF automation, no menu item, no Finder action. |
 | PDF engine | **Clop's Ghostscript settings** (`notes/clop-ghostscript-recipe.md`). |
 | PDF resolution | **Clop's adaptive choice, exactly** (same notes file → "Adaptive DPI"; on LaTeX papers this means no downsampling, e.g. the paper only −25 %). |
-| PDF output | Copy next to the original named **`<name>-optimised.pdf`** (clash → `<name>-optimised 2.pdf`). |
+| PDF output | (2026-10-14) Copy in **`~/Documents/CloppyBk`** named **`<name>.pdf`** (clash → `<name> 2.pdf`, the same rule as PNG copies); the original stays untouched where it is. (Was: `<name>-optimised.pdf` next to the original.) |
 | PDF metadata | **Like Clop**: blank Producer, CreationDate, ModDate; keep Author/Title/Subject/Keywords. |
 | Clop | Stays installed for **videos only**: its `~/Desktop` video automation is left alone; other videos via its CLI (`clop optimise video <file>`). Its **drop zone is switched off completely** and its clipboard optimiser too; Cloppy takes over the ScreenShots folder, the clipboard and drag-and-drop (§7). |
 
@@ -65,7 +71,7 @@ menu-bar icon, started at login by a LaunchAgent. Same build/install pattern as
 | `FolderWatcher` | FSEvents on the watched folder (pattern from `dmg-watch.swift`): `.png` created/renamed directly in the folder, not hidden, 50 KB–50 MB (Clop's filters), not tagged; waits until the size is stable. Plus a **safety rescan every 60 s** for untagged PNGs added in the last 10 min (Clop's watcher once died silently) and a stream restart on FSEvents error flags. |
 | `ClipboardWatcher` | Polls `NSPasteboard.general.changeCount` every 0.5 s (macOS has no clipboard notification). Applies Clop's filters (one item; skip concealed/transient/remote/design-app types; skip our own marker). Takes `public.png` data, or a file URL to an existing `.png`. |
 | `DragMonitor` + `DropZone` | Global `.leftMouseDragged` monitor → reads `NSPasteboard(name: .drag)` off the main thread when its `changeCount` changes (Clop's approach, §5.5) → shows/hides the drop zone. |
-| `PNGOptimizer` | Serial queue. `pngquant` (Clop's setting) → `oxipng`, keep only when smaller, xattr tag. Output modes (in place is no longer used since 2026-10-13): in place (folder), clipboard cache, OptimizedPics copy. |
+| `PNGOptimizer` | Serial queue. `pngquant` (Clop's setting) → `oxipng`, keep only when smaller, xattr tag. Output modes (in place is no longer used since 2026-10-13): in place (folder), clipboard cache, CloppyBk copy. |
 | `PDFCompressor` | Clop's adaptive DPI (`notes/clop-adaptive-dpi.swift`) + Clop's Ghostscript recipe, render check, writes the `-optimised` copy. |
 | `RenderCheck` | Port of `notes/pdf-render-check.swift` (validated; warn above 10 % ink lost per page). |
 | `ResultCards` | Floating cards (§5.4). |
@@ -96,35 +102,35 @@ the fix job): the source must be a regular file — a symlink (or anything else)
 nothing is written; the work file is always a new regular file that Cloppy creates from the source's bytes, so
 no tool can ever reach the original. Every tool run has a time limit (default 120 s); a tool that exceeds it is
 terminated, the file fails with an error card, and the queue carries on. The size limit (50 MB) is checked
-again just before optimising. A copy in OptimizedPics is published only complete and already tagged, and
+again just before optimising. A copy in CloppyBk is published only complete and already tagged, and
 **never replaces an existing file** — the free name is claimed atomically, also against another process
-writing the same name at the same moment; when anything fails, nothing is left in OptimizedPics.
+writing the same name at the same moment; when anything fails, nothing is left in CloppyBk.
 
 ### 5.2 Where the result goes, per source
 
 - **Watched folder** (changed 2026-10-13, user: "the optimized pictures should appear in OptimizedPics") —
   the original in ScreenShots is **not modified** (bytes, dates and its xattrs stay); Cloppy only adds its
   marker xattr `com.lez.cloppy.optimised` to it, so it is never processed twice. The optimised result is
-  written as a copy to `~/Documents/OptimizedPics/<name>.png` (same naming/clash rule as dropped PNGs; folder
+  written as a copy to `~/Documents/CloppyBk/<name>.png` (same naming/clash rule as dropped PNGs; folder
   created if missing; the copy is tagged too) and that copy goes on the clipboard. Not smaller → the copy is
-  written unchanged ("Already optimal"), so OptimizedPics always holds every screenshot. No backups are needed:
+  written unchanged ("Already optimal"), so CloppyBk always holds every screenshot. No backups are needed:
   the original itself is the backup. (Superseded: in-place overwrite with a backup in the cache.)
 - **Clipboard** — **deferred (2026-10-13, user: "for now only monitor screenshots"); design kept for later**
-  (updated 2026-10-13: the user wants optimised clipboard images **also saved in OptimizedPics**) —
+  (updated 2026-10-13: the user wants optimised clipboard images **also saved in CloppyBk**) —
   latest only: each new copy replaces the previous one. The optimised version is written to
-  `~/Documents/OptimizedPics` (image data, e.g. ⌘⌃⇧4 to clipboard or "Copy Image": `Clipboard <yyyy-MM-dd> at
+  `~/Documents/CloppyBk` (image data, e.g. ⌘⌃⇧4 to clipboard or "Copy Image": `Clipboard <yyyy-MM-dd> at
   <HH.mm.ss>.png`; a PNG copied in Finder: its own name; clash → `<name> 2.png`) and that file replaces the clipboard
   as soon as it is ready (typically under a second; pasting before that gives the original). The result replaces the
   clipboard **only if the clipboard still holds what Cloppy read** (changeCount unchanged) — a newer copy by the user
-  is never overwritten; the card and the OptimizedPics file still appear. Finder-copied `.png`: the original file is
+  is never overwritten; the card and the CloppyBk file still appear. Finder-copied `.png`: the original file is
   never touched (a work copy is optimised). The original clipboard image is kept in
   `~/Library/Caches/Cloppy/clipboard/` for "Restore original" (puts it back on the clipboard; emptied at login).
   TIFF/JPEG-only clipboard content is ignored. Filters as Clop (exactly one item; concealed/transient/auto-generated,
   remote, design-app types skipped; Cloppy's own marker type skipped); no minimum size, maximum 50 MB.
-- **Dropped on the drop zone** — write `~/Documents/OptimizedPics/<name>.png` (folder created if missing;
+- **Dropped on the drop zone** — write `~/Documents/CloppyBk/<name>.png` (folder created if missing;
   clash → `<name> 2.png`, `<name> 3.png`, …); original untouched; tag the new file. If the result is not
   smaller, the copy is still written (unchanged) so the folder always holds what was dropped.
-  OptimizedPics is never watched.
+  CloppyBk is never watched.
 
 ### 5.3 PDF (dropped on the drop zone)
 
@@ -133,7 +139,7 @@ writing the same name at the same moment; when anything fails, nothing is left i
 3. Run Ghostscript with Clop's full recipe — including its `pdfmark` handling, so Producer/dates are
    blanked and Author/Title kept — on a work copy, **without `-q`**, capturing stderr.
 4. If the result is not smaller → no copy, card "Already optimal".
-5. Render check against the original. Write `<name>-optimised.pdf` next to the original either way,
+5. Render check against the original. Write the copy to `~/Documents/CloppyBk/<name>.pdf` (2026-10-14) either way,
    but if any page lost > 10 % of its ink or Ghostscript reported an error, the card shows a **warning
    naming the pages** to look at.
 6. Card: sizes and saving, chosen DPI, Open, Show in Finder.
@@ -155,7 +161,7 @@ writing the same name at the same moment; when anything fails, nothing is left i
     card (also running and error cards) — replaces drag-right-to-close, which the screen edge made unusable;
   - dragging the card (any direction) drags the file out to other apps (Finder, Mail, …).
 - Buttons (changed 2026-10-12 after the user tried the Phase 2 cards):
-  - folder PNG (card file = the copy in OptimizedPics): **Restore original** (puts the untouched original from
+  - folder PNG (card file = the copy in CloppyBk): **Restore original** (puts the untouched original from
     ScreenShots on the clipboard; greyed out when there is nothing to restore, e.g. "Already optimal"),
     Show in Finder (the copy), Share (the copy);
   - clipboard PNG: **Restore original** (puts the original back on the clipboard), Show in Finder, Share;
@@ -197,13 +203,13 @@ writing the same name at the same moment; when anything fails, nothing is left i
   monitor hides it again unless a drop is in progress.
 - Look: a rounded panel in the bottom-right card corner (above any cards) reading **"Drag to optimize"**
   with PNG/PDF icons; highlights while hovered. Non-activating, hidden from screenshots, all Spaces.
-- On drop: each PNG → §5.1 + §5.2 (OptimizedPics), each PDF → §5.3, anything else ignored (folders too,
+- On drop: each PNG → §5.1 + §5.2 (CloppyBk), each PDF → §5.3, anything else ignored (folders too,
   in v1). Several files at once are queued; each gets its own card; the clipboard ends up with the last PNG.
 - Details settled for J05 (2026-10-14, user: "Yes, start J05"):
   - **J05 handles PNGs only**; J06 adds PDFs (the zone then also appears for PDF drags). Until J06 a drag with
     only PDFs shows no zone.
   - A dropped original stays **completely** untouched — no marker xattr either (unlike screenshots); only the
-    copy in OptimizedPics is tagged. Its card appears at once with the progress ring (§5.4), buttons Show in
+    copy in CloppyBk is tagged. Its card appears at once with the progress ring (§5.4), buttons Show in
     Finder and Share.
   - Drags **from Cloppy's own cards** (drag-out) never show the zone: the card's drag item carries Cloppy's
     pasteboard marker type `com.lez.cloppy.optimised`, and the zone ignores drags that contain it.
@@ -222,7 +228,7 @@ writing the same name at the same moment; when anything fails, nothing is left i
 | LaunchAgent | `~/Library/LaunchAgents/com.lez.cloppy.plist`, `RunAtLoad`, `KeepAlive {SuccessfulExit: false}` so "Quit" stays quit but crashes restart |
 | Installer safety | (2026-10-13, audit A03/A10) test overrides `--label` and `--prefix` only together (a test install never shares the real app, plist, cache or log); every value XML-escaped; the new plist is written and validated before the old job is booted out |
 | Watched folder | `~/Documents/ScreenShots` |
-| Dropped-PNG output | `~/Documents/OptimizedPics` |
+| Output folder | `~/Documents/CloppyBk` (2026-10-14; was `~/Documents/OptimizedPics`): screenshot copies, dropped PNGs, compressed PDFs |
 | Caches | `~/Library/Caches/Cloppy/{backups,clipboard,work}` |
 | Log | `~/Library/Logs/cloppy.log` |
 | Markers | xattr `com.lez.cloppy.optimised` on files; pasteboard type `com.lez.cloppy.optimised` |
@@ -255,7 +261,7 @@ must not both handle the ScreenShots folder or the clipboard, or both pop up a d
 - Clear `~/Library/Caches/Cloppy/backups` and `~/Library/Caches/Cloppy/clipboard` at login (keep clearing
   Clop's backups too — Clop still makes them for videos). A missing folder is not an error. **Done early, on the
   user's request (2026-10-13), as job J09.**
-- Trash files in `~/Documents/OptimizedPics` created more than 30 days ago, with the same rule as
+- (Done in J09 for OptimizedPics; 2026-10-14: the path becomes `~/Documents/CloppyBk`, PDFs included.) Trash files in `~/Documents/CloppyBk` created more than 30 days ago, with the same rule as
   ScreenShots (top level only, hidden files skipped, `/usr/bin/trash`). A missing folder is not an error.
 - Its "Screenshot Cleanup.app" already has Documents access; check the run log after the change.
 - Update its README, re-run its `install.sh`, commit (push when asked).
@@ -278,11 +284,11 @@ unchanged); two copies in a row (only the latest on the clipboard); a password f
 (ignored); text (ignored); Cloppy's own output (no loop); Restore puts the original back.
 
 **Drop zone** — appears only while dragging a PNG or PDF (not a .txt, not text selections, not a folder);
-disappears on release outside; "Drag to optimize" visible; a dropped PNG lands in OptimizedPics with the
+disappears on release outside; "Drag to optimize" visible; a dropped PNG lands in CloppyBk with the
 original unchanged; name clash → `<name> 2.png`; several files at once; no UI freeze while dragging;
 not visible in screenshots; Clop's zone never appears.
 
-**Cleanup** — a file in OptimizedPics back-dated 40 days is trashed at the next cleanup run; a recent one
+**Cleanup** — a file in CloppyBk back-dated 40 days is trashed at the next cleanup run; a recent one
 stays; Cloppy's backups/clipboard caches are emptied.
 
 **PDF** — the 4 test PDFs in `notes/pdf-research.md` with Clop's adaptive DPI: expected paper ≈ −25 %
@@ -309,11 +315,12 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J02 | 1 | `PNGOptimizer` (§5.1, three output modes) + `FolderWatcher` (§4) on a scratch folder given as argument; headless | PNG quality + PNG folder tests that don't need UI (sizes, `pHYs`, pixel size, creation date, xattrs, no re-processing, burst of 5, ignored files, safety rescan) | — |
 | J03 | 2 | `ResultCards` (§5.4) incl. a debug flag `--show-in-screenshots` so QC can capture them | card position/stacking/hover/8 s/drag-out; Restore for folder PNGs | **show user** |
 | J04 | 3 | `ClipboardWatcher` (§5.2) | PNG clipboard tests | **deferred 2026-10-13** (user: screenshots only for now; started and stopped before any code) |
-| J05 | 4 | `DragMonitor` + `DropZone` (§5.5) + OptimizedPics output — PNGs only; PDFs come with J06 | drop zone tests | started 2026-10-14; live install later (user OK) |
+| J05 | 4 | `DragMonitor` + `DropZone` (§5.5) + CloppyBk output — PNGs only; PDFs come with J06 | drop zone tests | started 2026-10-14; live install later (user OK) |
 | J06 | 4 | `PDFCompressor` (Clop adaptive DPI + recipe) + `RenderCheck` (§5.3) | PDF tests incl. the known-bad warning | **show user** |
 | J07 | 5 | `MenuBar` + `install.sh` (`--uninstall`) + LaunchAgent plist + README | install/uninstall into a **test** label and scratch folder first (plist and app under /tmp; `launchctl bootstrap` of the test label only) | — (user chose "install screenshots first", 2026-10-13) |
 | J08 | 5 | Live install (§6 paths) + Clop cut-over (§7) | §7 verification steps | **done 2026-10-13/14 (user OK)**; reinstalled with J10 2026-10-14 |
 | J09 | 5 | `~/Customization/screenshot-cleanup` changes (§8), in that repo | cleanup tests | **done early 2026-10-13 (user OK); installed** |
+| J09b | 5 | `~/Customization/screenshot-cleanup`: OptimizedPics → `~/Documents/CloppyBk` (2026-10-14; PDFs included, same 30-day rule) | cleanup tests | reinstall: **user OK first** |
 | J10 | 5 | Audit fixes (AUDIT-1: A01–A06, A09, A10; §5.1 Safety rules, §6 installer row) before J05 | failing-first tests per finding; J02/J03/J07 all pass | **merged 2026-10-14**; reinstalling the live app: **user OK first** |
 
 Jobs may be split further if a worker struggles; record that in `JOBS.md`. Pushing / creating the GitHub
@@ -325,8 +332,8 @@ repo only when the user asks.
   programmatically. Verify early in phase 3; may need "Allow" in Privacy & Security.
 - **Global drag monitoring**: mouse-event monitors normally need no permission (keyboard ones do) —
   verify on this macOS version in phase 4.
-- **Permission prompts**: Documents (watched folder, OptimizedPics), plus one per protected folder where
-  a dropped PDF's copy is written.
+- **Permission prompts**: Documents (watched folder, CloppyBk — PDF copies go there too since 2026-10-14, so no
+  prompt per source folder is expected; reading a dropped file is covered by the drop itself).
 - **Ghostscript** can still drop content on unseen PDFs → mitigated by writing a copy and the render-check warning.
 - **PNG-only clipboard**: apps that only offer TIFF (some Safari copies) won't be optimised — by decision.
 - **Licensing**: Clop's recipe and DPI algorithm come from GPL-3.0 code; fine privately — revisit before
