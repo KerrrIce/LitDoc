@@ -1,17 +1,22 @@
-// The drop zone (PLAN.md §5.5, job J05): while a drag anywhere on the Mac holds at least
-// one PNG file, a "Drag to optimize" panel appears in the cards' bottom-right corner; files
-// dropped on it are optimised into copies in the optimized dir (§5.2), originals completely
-// untouched, one card per file, the last copy on the clipboard. PDFs arrive with job J06 —
-// a PDF-only drag shows no zone yet.
+// The drop zone (PLAN.md §5.5, jobs J05+J06): while a drag anywhere on the Mac holds at
+// least one PNG or PDF file, a "Drag to optimize" panel appears in the cards' bottom-right
+// corner; dropped files are handled by type, in order — each PNG is optimised into a copy
+// in the PNG output folder (§5.2) and the last one goes on the clipboard, each PDF is
+// compressed into a copy in the PDF output folder (§5.3) and that copy goes on the
+// clipboard as a file item (§5.7, J06 r2);
+// anything else is ignored. Originals are completely untouched; a dropped file that
+// already carries Cloppy's marker xattr is SKIPPED (§5.5, J06): nothing is written, a
+// short "Already optimised by Cloppy" card, one log line. One card per file.
 // Two parts, like Clop's dragMonitor (Clop/ClopApp.swift, method described in PLAN §5.5):
 //   DragMonitor — global NSEvent monitors for .leftMouseDragged / .leftMouseUp. A drag
 //     event only acts when the drag pasteboard's changeCount CHANGED since the last one
 //     seen; the items are read on a BACKGROUND queue (pasteboard reads can block for
 //     30 s+ when the pasteboard server is slow) and the zone shows only when at least one
-//     item is a file URL to an existing regular .png file. A drag carrying Cloppy's marker
-//     type (a card's own drag-out) never shows it. Mouse-up hides the zone again unless a
-//     drop is in progress; a safety net hides it when no drag event arrived for 2 s and no
-//     mouse button is pressed, so a missed mouse-up can never leave it on screen forever.
+//     item is a file URL to an existing regular .png or .pdf file (J06). A drag carrying
+//     Cloppy's marker type (a card's own drag-out) never shows it. Mouse-up hides the zone
+//     again unless a drop is in progress; a safety net hides it when no drag event arrived
+//     for 2 s and no mouse button is pressed, so a missed mouse-up can never leave it on
+//     screen forever.
 //   DropZone — the panel itself: borderless, non-activating, all Spaces, floating, hidden
 //     from screenshots unless --show-in-screenshots — everything the cards are — 196×120 pt,
 //     rounded, dark translucent, a dashed outline, a photo symbol and "Drag to optimize";
@@ -103,8 +108,8 @@ final class DragMonitor {
     }
 
     // Reads the dragged items on the background queue. Shows the zone only when at least
-    // one item is a file URL to an existing regular .png file (case-insensitive extension)
-    // — not a folder, not a .txt, not text or an image without a file.
+    // one item is a file URL to an existing regular .png or .pdf file (case-insensitive;
+    // J06 added PDFs) — not a folder, not a .txt, not text or an image without a file.
     private func readDraggedFiles(screen: NSScreen?) {
         if config.debugSlowDragRead > 0 {
             // Tests only: prove the main thread stays responsive while a read is pending.
@@ -124,12 +129,12 @@ final class DragMonitor {
         }
         let files = (pasteboard.readObjects(forClasses: [NSURL.self],
                                             options: [.urlReadingFileURLsOnly: true]) as? [NSURL]) ?? []
-        var hasPNG = false
-        for file in files where DragMonitor.isRegularPNG(file.path ?? "") {
-            hasPNG = true
+        var hasDroppable = false
+        for file in files where DragMonitor.isRegularDraggable(file.path ?? "") {
+            hasDroppable = true
         }
-        guard hasPNG else {
-            DispatchQueue.main.async { Log.write("drag ignored (no PNG in drag)") }
+        guard hasDroppable else {
+            DispatchQueue.main.async { Log.write("drag ignored (no PNG or PDF in drag)") }
             return
         }
         DispatchQueue.main.async { [weak self] in
@@ -137,13 +142,15 @@ final class DragMonitor {
         }
     }
 
-    // "An existing regular .png file": lstat, so a folder or a symlink is NOT regular. The
-    // drop itself re-checks more leniently (DropZone.isPNGPath) — a symlink to a PNG can be
-    // dropped, and the optimiser's own audit-A01 guard refuses it with the error card.
-    static func isRegularPNG(_ path: String) -> Bool {
+    // "An existing regular .png or .pdf file": lstat, so a folder or a symlink is NOT
+    // regular. The drop itself re-checks more leniently (DropZone.isDroppablePath) — a
+    // symlink to a PNG/PDF can be dropped, and the optimiser's own audit-A01 guard refuses
+    // it with the error card.
+    static func isRegularDraggable(_ path: String) -> Bool {
         var st = stat()
         guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { return false }
-        return (path as NSString).pathExtension.lowercased() == "png"
+        let ext = (path as NSString).pathExtension.lowercased()
+        return ext == "png" || ext == "pdf"
     }
 
     // The 2 s safety net (§5.5): no drag event for 2 s and no mouse button pressed → hide.
@@ -184,6 +191,7 @@ final class DropZone {
 
     private let config: Config
     private let optimizer: PNGOptimizer
+    private let pdfCompressor: PDFCompressor   // J06: dropped PDFs (§5.3)
     private let cards: ResultCards
     private let settings: Settings      // J11: the PNG output folder, read per drop
     let panel: NSPanel
@@ -200,9 +208,11 @@ final class DropZone {
                                             // per drag (J05 r2) — draggingUpdated must not
                                             // re-read the pasteboard at ~60 Hz while hovering
 
-    init(config: Config, optimizer: PNGOptimizer, cards: ResultCards, settings: Settings) {
+    init(config: Config, optimizer: PNGOptimizer, pdfCompressor: PDFCompressor,
+         cards: ResultCards, settings: Settings) {
         self.config = config
         self.optimizer = optimizer
+        self.pdfCompressor = pdfCompressor
         self.cards = cards
         self.settings = settings
         let panel = NSPanel(
@@ -318,7 +328,8 @@ final class DropZone {
             accepts = decided.accepts
         } else {
             destReads += 1
-            accepts = !DropZone.pngURLs(from: sender.draggingPasteboard, logOthers: false).isEmpty
+            accepts = !DropZone.droppableURLs(from: sender.draggingPasteboard,
+                                               logOthers: false).isEmpty
             enteredDrag = (sender.draggingSequenceNumber, accepts)
         }
         model.highlighted = accepts
@@ -340,7 +351,7 @@ final class DropZone {
     @discardableResult
     func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         destReads += 1
-        let urls = DropZone.pngURLs(from: sender.draggingPasteboard, logOthers: true)
+        let urls = DropZone.droppableURLs(from: sender.draggingPasteboard, logOthers: true)
         enteredDrag = nil
         model.highlighted = false
         dropInProgress = false
@@ -350,37 +361,38 @@ final class DropZone {
         return true
     }
 
-    // The drag's PNG file URLs, in order. Anything else is ignored — one log line each when
-    // this is the actual drop (§5.5: folders, .txt files, items without a file URL). A
-    // symlink to a PNG passes here; the optimiser's own guard (audit A01) then refuses it
-    // with the error card, which is the D9 flow. Read via readObjects(NSURL) — the canonical
-    // file-URL read; fetching raw .fileURL strings made the pasteboard server emit
-    // "sandbox_extension_consume failed" on stderr for every read.
-    static func pngURLs(from pasteboard: NSPasteboard, logOthers: Bool) -> [URL] {
+    // The drag's PNG/PDF file URLs, in order. Anything else is ignored — one log line each
+    // when this is the actual drop (§5.5: folders, .txt files, items without a file URL).
+    // A symlink to a PNG/PDF passes here; the optimiser's own guard (audit A01) then
+    // refuses it with the error card, which is the D9 flow. Read via readObjects(NSURL) —
+    // the canonical file-URL read; fetching raw .fileURL strings made the pasteboard
+    // server emit "sandbox_extension_consume failed" on stderr for every read.
+    static func droppableURLs(from pasteboard: NSPasteboard, logOthers: Bool) -> [URL] {
         let files = (pasteboard.readObjects(forClasses: [NSURL.self],
                                             options: [.urlReadingFileURLsOnly: true]) as? [NSURL]) ?? []
         var urls: [URL] = []
         for file in files {
             let path = file.path ?? ""
-            if DropZone.isPNGPath(path) {
+            if DropZone.isDroppablePath(path) {
                 urls.append(file as URL)
             } else if logOthers {
-                Log.write("ignored \(path): not a PNG")
+                Log.write("ignored \(path): not a PNG or PDF")
             }
         }
         if logOthers {
             let items = pasteboard.pasteboardItems?.count ?? 0
             if items > files.count {
-                Log.write("ignored non-file item: not a PNG")   // text and other drags
+                Log.write("ignored non-file item: not a PNG or PDF")   // text and other drags
             }
         }
         return urls
     }
 
-    // ".png" (case-insensitive) pointing at something that exists as a FILE — a folder
-    // named *.png is not one. fileExists follows symlinks; see the note above.
-    static func isPNGPath(_ path: String) -> Bool {
-        guard (path as NSString).pathExtension.lowercased() == "png" else { return false }
+    // ".png" or ".pdf" (case-insensitive) pointing at something that exists as a FILE — a
+    // folder named *.png is not one. fileExists follows symlinks; see the note above.
+    static func isDroppablePath(_ path: String) -> Bool {
+        let ext = (path as NSString).pathExtension.lowercased()
+        guard ext == "png" || ext == "pdf" else { return false }
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else {
             return false
@@ -390,20 +402,40 @@ final class DropZone {
 
     // MARK: - the drop
 
-    // What a drop does (§5.2 "Dropped on the drop zone"): one card per file AT ONCE — the
-    // running card with the progress ring, exactly like a screenshot (J03d) — then the
-    // optimiser's existing .copy(to:) mode on the same serial queue, so every §5.1 safety
-    // rule applies unchanged: symlinks are refused with an error card, the name is claimed
-    // exclusively ("<name> 2.png" on a clash), nothing is left behind on failure. The
-    // original is never modified and gets NO marker xattr (unlike screenshots); each copy
-    // goes on the clipboard when ready, so the LAST PNG of the drop ends up there. Pause
-    // does NOT gate drops — a drop is a manual action, not automatic optimisation (§5.5).
+    // What a drop does (§5.2 "Dropped on the drop zone" + §5.3): one card per file AT ONCE —
+    // the running card with the progress ring, exactly like a screenshot (J03d) — then, per
+    // type and in drag order: each PNG through the optimiser's existing .copy(to:) mode, each
+    // PDF through PDFCompressor (its OWN serial queue — a long gs run never holds the PNGs
+    // up), so every §5.1/§5.3 safety rule applies unchanged: symlinks are refused with an
+    // error card, the name is claimed exclusively ("<name> 2.pdf" on a clash), nothing is
+    // left behind on failure. The original is never modified and gets NO marker xattr
+    // (unlike screenshots). Each copy goes on the clipboard when ready (§5.6 switch), so
+    // the drop ends with the LAST result there — PNG or PDF (§5.7). Pause does NOT gate drops —
+    // a drop is a manual action, not automatic optimisation (§5.5).
+    // J06 re-drop skip (§5.5, user 2026-10-14 "Skip it"): a dropped file that already carries
+    // Cloppy's marker xattr (one of Cloppy's own results, e.g. from the output folder) is
+    // skipped entirely — nothing is written, a short "Already optimised by Cloppy" card
+    // (Close, Show in Finder), one log line.
     func handleDroppedFiles(_ urls: [URL]) {
         Log.write("dropped \(urls.count) file(s)")
         for url in urls {
-            cards.showRunning(path: url.path)
-            // J11: the PNG output folder comes from the Settings store at drop time.
-            optimizer.optimise(path: url.path, mode: .copy(to: settings.pngOutput, forDrop: true)) { _ in }
+            let path = url.path
+            if Xattr.has(PNGOptimizer.tag, path: path) {
+                Log.write("skipped \(path): already optimised by Cloppy")
+                cards.show(ResultEvent(kind: .skipped, path: path,
+                                       status: "Already optimised by Cloppy",
+                                       source: nil, original: nil))
+                continue
+            }
+            if (path as NSString).pathExtension.lowercased() == "pdf" {
+                cards.showRunning(path: path, pdf: true)
+                // The PDF output folder comes from the Settings store at drop time (J11/J06).
+                pdfCompressor.compress(path: path, forDrop: true) { _ in }
+            } else {
+                cards.showRunning(path: path)
+                // J11: the PNG output folder comes from the Settings store at drop time.
+                optimizer.optimise(path: path, mode: .copy(to: settings.pngOutput, forDrop: true)) { _ in }
+            }
         }
     }
 
@@ -556,9 +588,14 @@ private struct DropZoneContent: View {
                     style: StrokeStyle(lineWidth: model.highlighted ? 2 : 1.5, dash: [6, 4])
                 )
             VStack(spacing: 9) {
-                Image(systemName: "photo")
-                    .font(.system(size: 30, weight: .medium))
-                    .foregroundStyle(model.highlighted ? accent : Color.white.opacity(0.92))
+                HStack(spacing: 10) {
+                    Image(systemName: "photo")
+                        .font(.system(size: 26, weight: .medium))
+                        .foregroundStyle(model.highlighted ? accent : Color.white.opacity(0.92))
+                    Image(systemName: "doc")
+                        .font(.system(size: 26, weight: .medium))
+                        .foregroundStyle(model.highlighted ? accent : Color.white.opacity(0.92))
+                }
                 Text("Drag to optimize")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)

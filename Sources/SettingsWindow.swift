@@ -34,6 +34,7 @@ final class SettingsModel: ObservableObject {
     @Published var rows: [Row] = []
     @Published var pngOutput = ""
     @Published var pdfOutput = ""
+    @Published var copyToClipboard = true   // J06 r2 (§5.6): the checkbox's state
     @Published var message: String?
     @Published var readOnly = false
     @Published var selection: UUID?
@@ -129,6 +130,11 @@ final class SettingsUI {
         apply(settings.setPdfOutput(path))
     }
 
+    // J06 r2 (§5.6): the checkbox and `settings clipboard on|off` both land here.
+    func setCopyToClipboard(_ on: Bool) {
+        apply(settings.setCopyToClipboard(on))
+    }
+
     private func apply(_ result: Settings.ChangeResult) {
         switch result {
         case .applied:
@@ -156,6 +162,7 @@ final class SettingsUI {
         }
         model.pngOutput = SettingsUI.abbreviate(settings.pngOutput)
         model.pdfOutput = SettingsUI.abbreviate(settings.pdfOutput)
+        model.copyToClipboard = settings.copyToClipboard
         model.readOnly = settings.mode == .commandLine
     }
 
@@ -224,6 +231,12 @@ final class SettingsUI {
         case "pdf-out":
             guard !argument.isEmpty else { Log.write("debug: settings pdf-out needs a path"); return }
             setPdfOutput(path: argument)
+        case "clipboard":   // J06 r2: exactly what the checkbox calls (K2/K6)
+            guard argument == "on" || argument == "off" else {
+                Log.write("debug: settings clipboard needs on or off, got: \(argument)")
+                return
+            }
+            setCopyToClipboard(argument == "on")
         default:
             Log.write("debug: unknown command: \(command)")
         }
@@ -240,6 +253,7 @@ final class SettingsUI {
                   + " watch=[\(folders.joined(separator: " "))]"
                   + " png=\(settings.pngOutput)"
                   + " pdf=\(settings.pdfOutput)"
+                  + " clipboard=\(settings.copyToClipboard ? "on" : "off")"
                   + " lastError=\(settings.lastError ?? "none")"
                   + " window=\(windowVisible ? 1 : 0)")
     }
@@ -336,6 +350,11 @@ private struct SettingsContent: View {
             Text("PDF output").font(.headline)
             outputRow(model.pdfOutput) { actions.choosePdfOutput() }
 
+            // J06 r2 (§5.6): off → results (PNG and PDF alike) never touch the clipboard;
+            // "Restore original" is an explicit action and still writes.
+            Toggle("Copy results to the clipboard", isOn: clipboardBinding)
+                .disabled(model.readOnly)
+
             if let message = model.message {
                 Text(message)                       // the one-line refusal message
                     .font(.callout)
@@ -346,6 +365,10 @@ private struct SettingsContent: View {
         }
         .padding(16)
         .frame(width: SettingsUI.windowWidth, alignment: .leading)
+    }
+
+    private var clipboardBinding: Binding<Bool> {
+        Binding(get: { model.copyToClipboard }, set: { actions.setCopyToClipboard($0) })
     }
 
     private func outputRow(_ path: String, choose: @escaping () -> Void) -> some View {

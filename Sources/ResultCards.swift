@@ -53,19 +53,38 @@ import Combine
 import ImageIO
 import SwiftUI
 
-// What one card shows. Built by PNGOptimizer right where it writes its result log line,
-// so there is exactly one card per logged result.
+// What one card shows. Built by PNGOptimizer/PDFCompressor right where they write their
+// result log line, so there is exactly one card per logged result.
 struct ResultEvent {
-    enum Kind { case folder, dropped, error }
+    enum Kind {
+        case folder     // a screenshot from a monitored folder (card file = the COPY)
+        case dropped    // a PNG dropped on the zone (card file = the copy; no Restore)
+        case pdf        // a compressed PDF (card file = the copy; warning when flagged)
+        case skipped    // a re-dropped file that already carries the marker (J06, §5.5)
+        case error
+    }
     let kind: Kind
     let path: String        // the file the card is about (picture, drag-out, Show in Finder,
                             // click-open, Share) — for folder results the COPY in the optimized dir
     let status: String      // the status line, exactly as the card shows it
     let source: String?     // folder results: the untouched ORIGINAL in the watched folder; also
                             // the key that ties a result to its running card (which shows the original).
-                            // Dropped PNGs (J05): the dropped original, same tie to its running card
+                            // Dropped PNGs (J05): the dropped original, same tie to its running card.
+                            // PDFs (J06): the dropped original, same tie
     let original: String?   // "Restore original" puts this file on the pasteboard; nil = nothing
                             // to restore ("Already optimal", dropped PNGs — nothing was changed)
+    let warning: String?    // J06 (§5.3 step 6): an orange line under the status naming the pages
+                            // the render check flagged ("Check pages 9, 33"); nil = no warning
+
+    init(kind: Kind, path: String, status: String, source: String?, original: String?,
+         warning: String? = nil) {
+        self.kind = kind
+        self.path = path
+        self.status = status
+        self.source = source
+        self.original = original
+        self.warning = warning
+    }
 
     var fileName: String { (path as NSString).lastPathComponent }
 }
@@ -126,11 +145,13 @@ final class ResultCards {
     // FolderWatcher's accept callback (main thread, J03d r2): the card appears NOW — while the
     // file may still be settling and the tools have not run — with the picture ImageIO can
     // decode so far (a dark placeholder when it cannot) and the progress ring. A repeat call
-    // for a path that is already running does nothing.
-    func showRunning(path: String) {
+    // for a path that is already running does nothing. J06: PDF drops use the same path with
+    // pdf: true — a "Compressing…" card whose picture is the first page (loaded off-main).
+    func showRunning(path: String, pdf: Bool = false) {
         closedRunningPaths.remove(path)   // a genuinely new run of this path shows its card again
         guard !cards.contains(where: { !$0.isDone && $0.event.path == path }) else { return }
-        addCard(event: ResultEvent(kind: .folder, path: path, status: "Optimising…",
+        addCard(event: ResultEvent(kind: pdf ? .pdf : .folder, path: path,
+                                   status: pdf ? "Compressing…" : "Optimising…",
                                    source: nil, original: nil),
                 running: true)
     }
@@ -145,6 +166,13 @@ final class ResultCards {
     // PNGOptimizer.onStage delivers here (main thread): advance that file's running card.
     func setStage(path: String, stage: PNGOptimizer.Stage) {
         cards.first(where: { !$0.isDone && $0.event.path == path })?.setOptimiseStage(stage)
+    }
+
+    // PDFCompressor.onStage delivers here (main thread, J06): advance that PDF's running
+    // card. `pages` scales the ring's estimate (§5.3 step 7).
+    func setCompressStage(path: String, stage: PDFCompressor.Stage, pages: Int) {
+        cards.first(where: { !$0.isDone && $0.event.path == path })?
+            .setCompressStage(stage, pages: pages)
     }
 
     private func addCard(event: ResultEvent, running: Bool) {
@@ -373,11 +401,20 @@ final class ResultCards {
         let visibleText = currentStackScreen().map { rectText($0.visibleFrame) } ?? "0,0,0,0"
         for (index, card) in cards.enumerated() {
             let frame = card.panel.frame
-            let kind = card.model.isError ? "error" : (card.event.kind == .dropped ? "dropped" : "folder")
+            let kind: String
+            switch card.event.kind {
+            case .folder: kind = "folder"
+            case .dropped: kind = "dropped"
+            case .pdf: kind = "pdf"
+            case .skipped: kind = "skipped"
+            case .error: kind = "error"
+            }
             let sharing = card.panel.sharingType == .readOnly ? "readOnly" : "none"
+            let warning = card.model.warning.map { " warning=\"\($0)\"" } ?? ""
             let line = "card \(index) kind=\(kind)"
                 + " file=\(card.event.fileName)"
                 + " status=\"\(card.status)\""
+                + warning
                 + " frame=\(rectText(frame))"
                 + " visible=\(visibleText)"
                 + " sharing=\(sharing)"
@@ -433,6 +470,7 @@ final class CardModel: ObservableObject {
     @Published private(set) var thumbnail: NSImage?   // replaced when a better decode is possible
     @Published private(set) var status: String
     @Published private(set) var restoreDisabled: Bool
+    @Published private(set) var warning: String?    // J06: the orange line under the status
     @Published private(set) var overlayShown = false  // the hover veil + button row (J03e r2: no collapsed state any more)
     @Published private(set) var state: CardState = .done          // J03d r2
     @Published private(set) var progress: Double = 0              // the ring, 0…1 (J03d r2)
@@ -459,11 +497,12 @@ final class CardModel: ObservableObject {
 
     // The optimisation result replaces the running face: status, error/restore state and a
     // fresh picture of the finished file (for folder results the copy in the optimized dir);
-    // the ring completes (J03d r2).
+    // the ring completes (J03d r2). J06: the render-check warning lands with it.
     fileprivate func apply(_ event: ResultEvent, thumbnail: NSImage?) {
         isError = event.kind == .error
         restoreDisabled = event.original == nil
         status = event.status
+        warning = event.warning
         actions = Card.actions(for: event.kind)   // J05: a dropped result drops the Restore button
         if let thumbnail { self.thumbnail = thumbnail }   // nil keeps the running card's picture
         state = .done
@@ -514,9 +553,14 @@ final class Card: NSObject {
     }
 
     // The action row for a result kind (J05): dropped PNGs have NO Restore — the original
-    // was never changed, there is nothing to put back.
+    // was never changed, there is nothing to put back. PDFs likewise (§5.4). A skipped
+    // re-drop (J06) only gets Show in Finder — there is no result to share.
     static func actions(for kind: ResultEvent.Kind) -> [CardAction] {
-        kind == .dropped ? [.show, .share] : Card.buttonActions
+        switch kind {
+        case .dropped, .pdf: return [.show, .share]
+        case .skipped: return [.show]
+        case .folder, .error: return Card.buttonActions
+        }
     }
 
     var overlayText: String { model.overlayShown ? "shown" : "hidden" }
@@ -547,11 +591,17 @@ final class Card: NSObject {
     // a real stage transition arrives early, never goes backwards, and never reaches 100 %
     // before the result (the whole timeline stops at 0.95); the result completes it to 1.
     private var progressTimer: Timer?
-    private var optimiseStage: PNGOptimizer.Stage = .waiting
     private var stageStartedAt = Date()
     private var progressSoFar: Double = 0
     private var pixelCount: Int?
     private var progressPlan = Card.progressPlan(pixels: nil)
+    // The PDF pipeline's twin state (J06) — whichever pipeline owns the card, beginStage()
+    // funnels both into the same ring.
+    private var pdfPages: Int?
+    private var compressPlan = Card.compressPlan(pages: nil)
+    // The CURRENT stage's slice of the ring (start…end) and its creep speed; set by every
+    // stage transition, read by the tick.
+    private var stageSpan = (start: 0.0, end: 0.95, tau: 0.5)
 
     init(event: ResultEvent, config: Config, owner: ResultCards, running: Bool = false) {
         self.event = event
@@ -567,6 +617,12 @@ final class Card: NSObject {
             actions: Card.actions(for: event.kind)
         )
         self.model = model
+        // J06: a PDF's picture is its first page, rendered off the main thread (CGPDFDocument
+        // via PDFThumbnail — ImageIO cannot read PDFs); the card shows the dark placeholder
+        // until it lands. Skipped re-drop cards benefit too (they may be PDFs).
+        if (event.path as NSString).pathExtension.lowercased() == "pdf" {
+            Card.loadPDFThumbnail(into: model, path: event.path)
+        }
 
         // Borderless + nonactivating: showing or clicking the card never activates Cloppy.
         // Nothing needs key focus any more (J03e r2: selection, ⌘C and Space/Quick Look are
@@ -672,6 +728,23 @@ final class Card: NSObject {
         return image
     }
 
+    // A PDF's first page as the card picture, off the main thread (§5.4: "PDF cards use
+    // the first page as the picture"). The model is captured strongly — without the card it
+    // is the only owner left, and it dies with the block; setThumbnail hops back to main.
+    private static func loadPDFThumbnail(into model: CardModel, path: String) {
+        let scale = ResultCards.pointerScreen()?.backingScaleFactor ?? 2
+        DispatchQueue.global(qos: .userInitiated).async {
+            let image = PDFThumbnail.firstPage(
+                path: path,
+                width: Int(ResultCards.cardWidth * scale),
+                height: Int(ResultCards.cardHeight * scale),
+                scale: scale
+            )
+            guard let image else { return }
+            DispatchQueue.main.async { model.setThumbnail(image) }
+        }
+    }
+
     // The image's pixel count, for scaling the ring's stage estimates (J03d r2). The IHDR is
     // the first thing a PNG writer writes, so this usually works even while the file is still
     // being written; nil when nothing is decodable yet.
@@ -693,13 +766,13 @@ final class Card: NSObject {
     // and the result write is a fixed short moment. tau is the exponential approach speed:
     // deliberately gradual (1.6× a stage's expected duration), so the ring keeps visibly
     // moving while a stage runs long and jumps forward at the real transition instead.
-    private struct ProgressPlan {
-        let starts: [PNGOptimizer.Stage: Double]
-        let ends: [PNGOptimizer.Stage: Double]
-        let taus: [PNGOptimizer.Stage: TimeInterval]
+    private struct ProgressPlan<Stage: Hashable> {
+        let starts: [Stage: Double]
+        let ends: [Stage: Double]
+        let taus: [Stage: TimeInterval]
     }
 
-    private static func progressPlan(pixels: Int?) -> ProgressPlan {
+    private static func progressPlan(pixels: Int?) -> ProgressPlan<PNGOptimizer.Stage> {
         let px = Double(pixels ?? 2_500_000)
         let durations: [PNGOptimizer.Stage: TimeInterval] = [
             .waiting: 0.75,
@@ -707,12 +780,37 @@ final class Card: NSObject {
             .oxipng: max(0.15, 1.40e-7 * px),
             .writing: 0.35,
         ]
+        return Card.makePlan(durations: durations,
+                             stages: [PNGOptimizer.Stage.waiting, .pngquant, .oxipng, .writing])
+    }
+
+    // The PDF pipeline's plan (J06, §5.3 step 7: "its estimate based on the page count").
+    // Measured 2026-10-14 on the four test PDFs: gs 0.4 s + ~1.5·√pages (paper 41 p ≈ 9.4 s,
+    // thesis 128 p ≈ 1.5 s, manual 33 p ≈ 0.7 s, tng 17 p ≈ 0.5 s — the sqrt keeps the
+    // 23 MB paper honest without letting page count alone dominate), render check
+    // 0.2 s + 0.025 s/page, analysis under 0.35 s, the publish a fixed short moment.
+    // Overshooting is the safe direction: the ring creeps within a stage and jumps at the
+    // real transition, so a fast gs just completes early.
+    private static func compressPlan(pages: Int?) -> ProgressPlan<PDFCompressor.Stage> {
+        let pages = Double(pages ?? 64)
+        let durations: [PDFCompressor.Stage: TimeInterval] = [
+            .analysing: 0.35,
+            .runningGS: 0.4 + 1.5 * pages.squareRoot(),
+            .checking: 0.2 + 0.025 * pages,
+            .writing: 0.35,
+        ]
+        return Card.makePlan(durations: durations,
+                             stages: [PDFCompressor.Stage.analysing, .runningGS, .checking, .writing])
+    }
+
+    private static func makePlan<Stage: Hashable>(durations: [Stage: TimeInterval], stages: [Stage])
+        -> ProgressPlan<Stage> {
         let total = durations.values.reduce(0, +)
-        var starts: [PNGOptimizer.Stage: Double] = [:]
-        var ends: [PNGOptimizer.Stage: Double] = [:]
-        var taus: [PNGOptimizer.Stage: TimeInterval] = [:]
+        var starts: [Stage: Double] = [:]
+        var ends: [Stage: Double] = [:]
+        var taus: [Stage: TimeInterval] = [:]
         var start = 0.0
-        for stage in [PNGOptimizer.Stage.waiting, .pngquant, .oxipng, .writing] {
+        for stage in stages {
             let span = durations[stage]! / total * 0.95
             starts[stage] = start
             ends[stage] = start + span
@@ -737,9 +835,31 @@ final class Card: NSObject {
             pixelCount = pixels
             progressPlan = Card.progressPlan(pixels: pixels)
         }
-        optimiseStage = stage
         stageStartedAt = Date()
-        setProgress(max(progressSoFar, progressPlan.starts[stage] ?? 0))
+        beginStage(start: progressPlan.starts[stage] ?? 0,
+                   end: progressPlan.ends[stage] ?? 0.95,
+                   tau: max(0.05, progressPlan.taus[stage] ?? 0.5))
+    }
+
+    // The PDF pipeline's stage transitions (J06): analysing → gs → render check → writing.
+    // The page count arrives with the first real transition and re-scales the plan once.
+    func setCompressStage(_ stage: PDFCompressor.Stage, pages: Int) {
+        guard model.isRunning else { return }
+        if pdfPages == nil, pages > 0 {
+            pdfPages = pages
+            compressPlan = Card.compressPlan(pages: pages)
+        }
+        stageStartedAt = Date()
+        beginStage(start: compressPlan.starts[stage] ?? 0,
+                   end: compressPlan.ends[stage] ?? 0.95,
+                   tau: max(0.05, compressPlan.taus[stage] ?? 0.5))
+    }
+
+    // Both pipelines land here: remember the new stage's slice, jump the ring forward to
+    // its start — never backwards (max with progressSoFar).
+    private func beginStage(start: Double, end: Double, tau: TimeInterval) {
+        stageSpan = (start, end, tau)
+        setProgress(max(progressSoFar, start))
     }
 
     // The optimisation finished (any outcome): the SAME card switches to the result — status
@@ -774,9 +894,9 @@ final class Card: NSObject {
     private func progressTick() {
         guard model.isRunning else { return }
         let elapsed = Date().timeIntervalSince(stageStartedAt)
-        let start = progressPlan.starts[optimiseStage] ?? 0
-        let end = progressPlan.ends[optimiseStage] ?? 0.95
-        let tau = max(0.05, progressPlan.taus[optimiseStage] ?? 0.5)
+        let start = stageSpan.start
+        let end = stageSpan.end
+        let tau = max(0.05, stageSpan.tau)
         let value = start + (end - start) * (1 - exp(-elapsed / tau))
         setProgress(min(max(value, progressSoFar), 0.95))
     }
@@ -831,7 +951,9 @@ final class Card: NSObject {
 
     // "Restore original" (§5.4, J02b): folder cards hold the COPY in the optimized dir, so
     // restoring changes no file at all — the untouched original from the watched folder is
-    // put on the pasteboard as the usual 4-type item, pointing at the original.
+    // put on the pasteboard as the usual 4-type item, pointing at the original. J06 r2
+    // (§5.7): the item carries com.lez.cloppy.restored, NOT the optimised marker — it is
+    // not an optimised file.
     private func restoreOriginal() {
         guard !model.restoreDisabled, let original = event.original else { return }
         guard let data = FileManager.default.contents(atPath: original) else {
@@ -839,7 +961,8 @@ final class Card: NSObject {
             Log.write("error \(event.path): restore failed: cannot read \(original)")
             return
         }
-        guard PNGOptimizer.Pasteboard.writeItem(path: original, data: data, name: owner.pasteboardName)
+        guard PNGOptimizer.Pasteboard.writeItem(path: original, data: data, name: owner.pasteboardName,
+                                                marker: PNGOptimizer.restoredTag)
         else {
             Log.write("error \(original): pasteboard write failed")
             return
@@ -1609,30 +1732,54 @@ private struct CardView: View {
         }
     }
 
-    // At rest: a dark bottom gradient with the size line in white. ~70 % black at the bottom
-    // edge, fading to 0 at ~55 % of the card height, so the text line sits on ~70–45 % black
-    // even over a busy light screenshot (J03b QC #2); the text keeps its shadow.
+    // At rest: a solid dark caption band over the bottom of the card (J06 r2: white text
+    // on the old bottom-only gradient was barely readable over light pictures — white PDF
+    // pages, light screenshots) with the status line in white on it, an orange warning line
+    // for flagged PDFs (§5.3 step 6), and a soft gradient fading the band's top into the
+    // picture. PDF statuses are two lines ("23.3 → 17.3 MB" / "−26 % · 300 dpi") so nothing
+    // wraps mid-phrase on the 196 pt card; the band's fixed 58 pt height keeps the dark
+    // area — and the text — in the same place on every card, whatever the line count.
     private var restFace: some View {
         ZStack {
             LinearGradient(
-                stops: [
-                    .init(color: .black.opacity(0.7), location: 0),
-                    .init(color: .black.opacity(0), location: 0.55),
+                stops: [   // locations run bottom → top (startPoint .bottom): dark at the
+                    .init(color: .black.opacity(0.85), location: 0),   // bottom edge,
+                    .init(color: .black.opacity(0.45), location: 0.42),
+                    .init(color: .black.opacity(0), location: 0.58),   // bare picture above
                 ],
                 startPoint: .bottom, endPoint: .top
             )
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
-                Text(model.status)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.6), radius: 2)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 10)
+                VStack(spacing: 2) {
+                    Text(model.status)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.6), radius: 2)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 10)
+                    if let warning = model.warning {
+                        Text(warning)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Color.orange)
+                            .shadow(color: .black.opacity(0.6), radius: 2)
+                            .lineLimit(1)
+                            .padding(.horizontal, 10)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 58, alignment: .bottom)
+                .background(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black.opacity(0.62), location: 0),
+                            .init(color: .black.opacity(0.86), location: 1),
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                )
             }
-            .frame(maxWidth: .infinity)
         }
     }
 

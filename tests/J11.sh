@@ -47,6 +47,14 @@
 #   S14 the same for a folder monitored AT LAUNCH (S13's runtime add, but starting from
 #       the settings file): leaving the list also drops the launch lookback — a PNG from
 #       the un-monitored gap stays untouched after the re-add
+#   K1–K6  the "Copy results to the clipboard" switch (§5.6/§5.7, J06 r2): K1 fresh
+#       settings → clipboard=on and a screenshot's copy lands on the test pasteboard;
+#       K2 `settings clipboard off` → the next screenshot AND the next PNG drop leave the
+#       test pasteboard's changeCount unchanged while their copies are written and cards
+#       shown; K3 with it off, Restore original still writes the original; K4 a store
+#       without the key → on, and after one toggle the file contains the key; K5 the
+#       setting survives a restart; K6 command-line mode with --no-clipboard → off and
+#       `settings clipboard on` refused
 # Re-runnable: wipes the scratch folder at the start.
 
 set -u
@@ -101,6 +109,7 @@ count_log() { grep -cF -- "$1" "$LOG" }   # 0 when absent (grep prints 0, exit 1
 
 sha() { shasum -a 256 -- "$1" 2>/dev/null | awk '{print $1}' }
 sha_same() { [[ $(sha "$1") == "$2" ]] && echo 1 || echo 0 }   # a file vs a recorded sha
+pbfield() { print -r -- "$1" | sed -n "s/^$2=//p" | head -1 }   # K block: pbdump fields
 
 agent_pid_of() {  # read-only: the pid launchd reports for a label ("" when not loaded)
   launchctl print "gui/$(id -u)/$1" 2>/dev/null \
@@ -215,6 +224,11 @@ fi
 if ! swiftc -O -swift-version 5 -o "$S/postdebug" "$ROOT/tests/postdebug.swift" 2> "$S/postdebug-build.err"; then
   print "FAIL setup — postdebug build failed"; cat "$S/postdebug-build.err"; exit 1
 fi
+for tool in pbdump; do
+  swiftc -O -swift-version 5 -o "$S/$tool" "$ROOT/tests/$tool.swift" 2> "$S/$tool-build.err" \
+    || { print "FAIL setup — $tool build failed"; cat "$S/$tool-build.err"; exit 1 }
+done
+PB="$S/pbdump"
 
 REF=$(echo "$FIX"/Screenshot\ 2026-10-07\ at\ 7.55.04*PM.png)
 [[ -f $REF ]] || { print "FAIL setup — reference fixture not found: $REF"; exit 1 }
@@ -246,6 +260,7 @@ want = {
     "monitoredFolders": [root + "/Documents/ScreenShots"],
     "pngOutputFolder": root + "/Documents/CloppyBk",
     "pdfOutputFolder": root + "/Documents/CloppyBk",
+    "copyToClipboard": True,   # J06 r2 (§5.6): on by default
 }
 ok = d == want
 pretty = open(path).read()
@@ -270,9 +285,17 @@ grep -qF "settingsMode: file" <<< "$S1_PC_OUT" \
   && grep -qF "pdfOutputFolder: $HOME/Documents/CloppyBk" <<< "$S1_PC_OUT" && S1_HOME=1
 check S1-print-config $(( S1_PC_RC == 0 && S1_HOME && S1_NONE )) \
   "--print-config (rc=$S1_PC_RC) shows the real-home defaults and creates no file"
-# and the real store is still absent (this suite must never create it)
-S1_REAL=0; [[ ! -e $REAL_SETTINGS ]] && S1_REAL=1
-check S1-real-store-untouched $S1_REAL "the REAL $REAL_SETTINGS does not exist"
+# and the real store is untouched (this suite must never create or write it). It EXISTS
+# since the live J11 install created it with its defaults (2026-10-14) — so the check is
+# byte-identity, not absence.
+REAL_SETTINGS_SHA0=$(sha "$REAL_SETTINGS" 2>/dev/null || true)
+S1_REAL=0
+if [[ ! -e $REAL_SETTINGS ]]; then
+  S1_REAL=1
+elif [[ $(sha "$REAL_SETTINGS") == "$REAL_SETTINGS_SHA0" ]]; then
+  S1_REAL=1
+fi
+check S1-real-store-untouched $S1_REAL "the REAL $REAL_SETTINGS is untouched (byte-identical: ${REAL_SETTINGS_SHA0:0:12}…)"
 
 # ================================================================ S2 two monitored folders
 
@@ -810,6 +833,130 @@ check S14-arriving-optimised $(( $(stat -f %z $W14/out/after14.png 2>/dev/null |
   "a PNG arriving after the re-add IS optimised ($(stat -f %z $W14/out/after14.png 2>/dev/null) bytes)"
 stop_app_checked S14-stop
 
+# ================================================================ K1–K6 the clipboard switch (§5.6/§5.7, J06 r2)
+
+WK=$S/kblock; mkdir -p $WK/dir $WK/out $WK/drop
+SETTINGS=$WK/settings.json
+# K4 part 1: a store WITHOUT the key — it must mean ON
+printf '{\n  "pdfOutputFolder" : "%s/out",\n  "monitoredFolders" : [ "%s/dir" ],\n  "pngOutputFolder" : "%s/out",\n  "version" : 1\n}\n' $WK $WK $WK > $SETTINGS
+RESCAN=2
+start_app
+wait_started 15 || check K0-start 0 "app did not start (K block)"
+wait_for "Z watching $(realpath $WK/dir)" 5
+DUMP=$(settings_dump)
+K4_ON=$(settings_field "$DUMP" clipboard)
+K4_ONOK=0; [[ $K4_ON == on ]] && K4_ONOK=1
+check K4-absent-key-means-on $K4_ONOK "a settings.json without copyToClipboard → clipboard=$K4_ON (need on)"
+
+# K1: on → a screenshot's copy lands on the test pasteboard
+K1_PB_BEFORE=$($PB "$PBNAME" | sed -n 's/^changecount=//p')
+cp "$REF" $WK/dir/k1.png; chmod u+w $WK/dir/k1.png
+wait_for "optimised $WK/out/k1.png " 20
+sleep 0.8   # the write hops to the main thread just after the log line
+K1_OUT=$($PB "$PBNAME")
+K1_OK=0
+if [[ $(pbfield "$K1_OUT" items) == 1 \
+      && $(pbfield "$K1_OUT" item0-png-sha256) == $(sha $WK/out/k1.png) \
+      && $(pbfield "$K1_OUT" item0-fileurl) == "file://$WK/out/k1.png" \
+      && $(pbfield "$K1_OUT" item0-marker) == true ]]; then K1_OK=1; fi
+check K1-screenshot-copied $K1_OK "clipboard=on: the screenshot's copy is on the test pasteboard (item + marker)"
+
+# K2: off → the next screenshot AND the next PNG drop write nothing, files and cards stay
+settings_cmd "clipboard off"
+wait_for "settings: copy to clipboard off" 5
+check K2-switch-line $(( $(count_log "settings: copy to clipboard off") == 1 )) "log: settings: copy to clipboard off"
+sleep 0.3
+K2_CC0=$($PB "$PBNAME" | sed -n 's/^changecount=//p')
+cp "$REF2" $WK/dir/k2-shot.png; chmod u+w $WK/dir/k2-shot.png
+wait_for "optimised $WK/out/k2-shot.png " 20
+cp "$REF" $WK/drop/k2-drop.png; chmod u+w $WK/drop/k2-drop.png
+"$S/postdebug" "drop-sim $WK/drop/k2-drop.png" >/dev/null 2>&1
+wait_for "optimised $WK/out/k2-drop.png " 20
+sleep 0.8
+K2_CC1=$($PB "$PBNAME" | sed -n 's/^changecount=//p')
+K2_FILES=0
+[[ -f $WK/out/k2-shot.png && -f $WK/out/k2-drop.png ]] && K2_FILES=1
+K2_PB_ITEM=$(pbfield "$($PB "$PBNAME")" item0-fileurl)
+K2_ITEM_OK=0; [[ $K2_PB_ITEM == "file://$WK/out/k1.png" ]] && K2_ITEM_OK=1   # still K1's — nothing new
+check K2-no-clipboard-writes $(( K2_CC0 == K2_CC1 && K2_ITEM_OK )) \
+  "off: changeCount $K2_CC0 -> $K2_CC1 and the pasteboard still holds K1's item ($K2_ITEM_OK)"
+check K2-files-and-cards $K2_FILES "off: both copies still written ($K2_FILES)"
+
+# K3: off + Restore original still writes (an explicit action, §5.6)
+dump_now_cards() { "$S/postdebug" dump >/dev/null 2>&1; sleep 0.4; }
+# (the K2 cards may have auto-hidden; re-drop the screenshot to get a fresh card, then restore)
+cp "$REF" $WK/drop/k3.png; chmod u+w $WK/drop/k3.png
+# a FOLDER card is needed for Restore: use a fresh screenshot
+cp "$REF2" $WK/dir/k3-shot.png; chmod u+w $WK/dir/k3-shot.png
+wait_for "optimised $WK/out/k3-shot.png " 20
+sleep 0.3
+K3_INDEX=
+for i in 0 1 2 3 4; do
+  dump_now_cards
+  LINE=$(grep -E "Z card $i kind=[^ ]+ file=k3-shot.png " "$LOG" | tail -1)
+  [[ -n "$LINE" ]] && { K3_INDEX=$i; break; }
+done
+if [[ -n $K3_INDEX ]]; then
+  "$S/postdebug" "action $K3_INDEX restore" >/dev/null 2>&1
+  sleep 0.5
+  K3_OUT=$($PB "$PBNAME")
+  K3_ORIG=$(realpath $WK/dir/k3-shot.png)   # the watcher canonicalises /tmp → /private/tmp
+  K3_OK=0
+  if [[ $(pbfield "$K3_OUT" items) == 1 \
+        && $(pbfield "$K3_OUT" item0-restored) == true \
+        && $(pbfield "$K3_OUT" item0-png-sha256) == $(sha $WK/dir/k3-shot.png) \
+        && $(pbfield "$K3_OUT" item0-string) == "$K3_ORIG" ]]; then K3_OK=1; fi
+  K3_NOMARK=0; [[ $(pbfield "$K3_OUT" item0-marker) == "" ]] && K3_NOMARK=1
+  check K3-restore-still-writes $(( K3_OK && K3_NOMARK )) \
+    "off + Restore original: the original goes on the pasteboard (restored type, no optimised marker)"
+else
+  check K3-restore-still-writes 0 "no folder card found for k3-shot.png"
+fi
+
+# K4 part 2: after one toggle the file contains the key
+K4_KEY=$(python3 -I - "$SETTINGS" <<'PY'
+import json, sys
+print(1 if json.load(open(sys.argv[1])).get("copyToClipboard") is False else 0)
+PY
+)
+check K4-key-written $K4_KEY "after one toggle the store carries \"copyToClipboard\": false"
+
+# K5: the setting survives a restart
+stop_app_checked K5-stop
+start_app
+wait_started 15 || check K5-start 0 "app did not restart (K block)"
+DUMP=$(settings_dump)
+K5_OFF=$(settings_field "$DUMP" clipboard)
+K5_OK=0; [[ $K5_OFF == off ]] && K5_OK=1
+check K5-survives-restart $K5_OK "after a restart: clipboard=$K5_OFF (need off)"
+stop_app_checked K5b-stop
+
+# K6: command-line mode with --no-clipboard → off; `settings clipboard on` refused
+K6_SETTINGS=$WK/ignored.json
+STARTED_AT_COUNT=$(grep -c 'started Cloppy' "$LOG")
+"$APP_BIN" --watch "$(realpath $WK/dir)" --optimized-dir $WK/out \
+  --no-clipboard --cache-dir $S/cache-k6 --log "$LOG" --pasteboard "$PBNAME" --debug-commands \
+  --debug-dry-open --debug-no-drag-monitor --debug-no-activate --settings-file "$K6_SETTINGS" \
+  --rescan-interval 5 \
+  >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
+K6_PID=$!
+APP_PIDS+=($K6_PID)
+APP_PID=$K6_PID
+wait_started 15 || check K6-start 0 "--no-clipboard instance did not start"
+DUMP=$(settings_dump)
+K6_MODE=$(settings_field "$DUMP" mode)
+K6_CLIP=$(settings_field "$DUMP" clipboard)
+K6_OK=0; [[ $K6_MODE == commandline && $K6_CLIP == off ]] && K6_OK=1
+check K6-commandline-off $K6_OK \
+  "command-line mode + --no-clipboard: mode=$K6_MODE clipboard=$K6_CLIP"
+settings_cmd "clipboard on"
+sleep 0.8
+DUMP=$(settings_dump)
+K6_ERR=$(settings_field "$DUMP" lastError)
+K6_REFUSED=0; [[ -n $K6_ERR && $K6_ERR != none ]] && K6_REFUSED=1
+check K6-toggle-refused $K6_REFUSED "settings clipboard on refused in command-line mode (lastError='$K6_ERR')"
+stop_app_checked K6-stop
+
 # ================================================================ hygiene
 
 REAL_AGENT_AFTER=$(agent_pid_of "$REAL_LABEL")
@@ -819,8 +966,14 @@ if [[ -n $REAL_AGENT_PID ]]; then
 else
   print "info: real agent not installed (check skipped)"
 fi
-S_REAL_SETTINGS=0; [[ ! -e $REAL_SETTINGS ]] && S_REAL_SETTINGS=1
-check Z-real-settings $S_REAL_SETTINGS "the REAL settings.json ($REAL_SETTINGS) still does not exist"
+S_REAL_SETTINGS=0
+if [[ ! -e $REAL_SETTINGS ]]; then
+  S_REAL_SETTINGS=1
+elif [[ $(sha "$REAL_SETTINGS") == "$REAL_SETTINGS_SHA0" ]]; then
+  S_REAL_SETTINGS=1
+fi
+check Z-real-settings $S_REAL_SETTINGS \
+  "the REAL settings.json ($REAL_SETTINGS) untouched by this suite (sha ${REAL_SETTINGS_SHA0:0:12}…)"
 
 LEFT=0; LEFT_DETAIL=""
 for pid in "${APP_PIDS[@]}"; do

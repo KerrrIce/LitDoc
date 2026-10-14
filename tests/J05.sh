@@ -15,8 +15,9 @@
 #   D1  drag-moved with a PNG on the drag pasteboard → zone visible, bottom-right of ITS
 #       screen, 196 pt wide (± height ~120); with 2 cards on screen directly above the top
 #       card (same 8 pt gap); sharingType none (D13's first half)
-#   D2  never for a .txt, a folder, a folder NAMED .png, plain text, a PDF, a missing PNG,
-#       a marker drag; a mixed PNG + .txt drag does show it
+#   D2  never for a .txt, a folder, a folder NAMED .png, plain text, a missing PNG, a
+#       marker drag; a mixed PNG + .txt drag does show it. (J06 changed the spec: a PDF
+#       drag DOES show the zone now — checked here as D2-pdf-shows.)
 #   D3  drag-up without a drop hides it; an unchanged changeCount does not read again
 #   D4  safety net: --debug-mouse-buttons-up, one drag-moved, then nothing → hidden ≤ 3 s
 #   D5  --debug-slow-drag-read 3: dump answers within 0.3 s while the read is pending
@@ -404,12 +405,19 @@ d2_case txt "file=$S/drop/notes.txt"
 d2_case folder "file=$S/drop/subdir"
 d2_case folder-named-png "file=$S/drop/dir.png"
 d2_case text "text=just some selected text"
-d2_case pdf "file=$S/drop/paper.pdf"
 d2_case missing "file=$S/drop/missing.png"
 d2_case marker "file=$S/drop/ref.png,marker"
-check D2-ignore-lines $(( $(count_log "drag ignored (no PNG in drag)") >= 6 \
+check D2-ignore-lines $(( $(count_log "drag ignored (no PNG or PDF in drag)") >= 5 \
                         && $(count_log "drag ignored (Cloppy marker)") >= 1 )) \
-  "$(count_log 'drag ignored (no PNG in drag)') 'no PNG' + $(count_log 'drag ignored (Cloppy marker)') 'marker' line(s)"
+  "$(count_log 'drag ignored (no PNG or PDF in drag)') 'no PNG or PDF' + $(count_log 'drag ignored (Cloppy marker)') 'marker' line(s)"
+
+# … a PDF drag shows the zone since J06 (§5.5: PNG and PDF)
+"$PBWRITE" "$DRAGPB" "file=$S/drop/paper.pdf"
+post_and_wait drag-moved "zone shown" 5
+dump_now
+check D2-pdf-shows $(( $(zone_field visible) == 1 )) "drag-moved with a PDF → zone visible (J06): $ZONE"
+"$S/postdebug" drag-up
+sleep 0.3
 
 # … but a mixed PNG + .txt drag shows it
 "$PBWRITE" "$DRAGPB" "file=$S/drop/notes.txt" "file=$S/drop/ref.png"
@@ -582,8 +590,8 @@ for n in d7a d7b d7c; do
 done
 check D7-three-copies $(( D7_OK && $(ls "$OPT" | grep -c '^d7[abc]\.png$') == 3 )) \
   "3 copies in opt/: $(ls "$OPT" | grep '^d7' | tr '\n' ' ')"
-check D7-ignored-one $(( $(count_log "ignored $S/drop/notes.txt: not a PNG") == 1 )) \
-  "$(count_log "ignored $S/drop/notes.txt: not a PNG") ignored line for the .txt: $(grep -F "ignored $S/drop/notes.txt" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+check D7-ignored-one $(( $(count_log "ignored $S/drop/notes.txt: not a PNG or PDF") == 1 )) \
+  "$(count_log "ignored $S/drop/notes.txt: not a PNG or PDF") ignored line for the .txt: $(grep -F "ignored $S/drop/notes.txt" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 sleep 0.8   # all three results are on the pasteboard by now — the LAST one wins
 dump_now
 D7_CARDS=0

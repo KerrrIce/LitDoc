@@ -32,6 +32,9 @@ struct SettingsValues: Codable {
     var monitoredFolders: [String]
     var pngOutputFolder: String
     var pdfOutputFolder: String
+    // nil = the key is not in the file yet → ON (§5.6, J06 r2); the next write of the
+    // store persists the resolved value, so the key appears then.
+    var copyToClipboard: Bool?
 }
 
 final class Settings {
@@ -68,13 +71,15 @@ final class Settings {
         self.config = config
         if config.settingsFromCommandLine {
             // Command-line overrides (tests, PLAN §5.6): the file is not touched at all.
+            // J06 r2: the clipboard switch is on unless --no-clipboard says otherwise.
             mode = .commandLine
             file = nil
             values = SettingsValues(
                 version: Settings.currentVersion,
                 monitoredFolders: config.watch.map { [$0] } ?? [],
                 pngOutputFolder: config.optimizedDir,
-                pdfOutputFolder: config.pdfDir ?? config.optimizedDir
+                pdfOutputFolder: config.pdfDir ?? config.optimizedDir,
+                copyToClipboard: !config.noClipboard
             )
             storedError = nil
             return
@@ -126,7 +131,8 @@ final class Settings {
             version: Settings.currentVersion,
             monitoredFolders: [base.appendingPathComponent("Documents/ScreenShots").path],
             pngOutputFolder: base.appendingPathComponent("Documents/CloppyBk").path,
-            pdfOutputFolder: base.appendingPathComponent("Documents/CloppyBk").path
+            pdfOutputFolder: base.appendingPathComponent("Documents/CloppyBk").path,
+            copyToClipboard: true   // §5.6: on by default (user, 2026-10-14)
         )
     }
 
@@ -139,6 +145,7 @@ final class Settings {
             var monitoredFolders: [String]?
             var pngOutputFolder: String?
             var pdfOutputFolder: String?
+            var copyToClipboard: Bool?   // absent → on (§5.6)
         }
         guard let dto = try? JSONDecoder().decode(FileDTO.self, from: data) else { return nil }
         if let version = dto.version, version > Settings.currentVersion { return nil }
@@ -146,7 +153,9 @@ final class Settings {
             version: Settings.currentVersion,
             monitoredFolders: dto.monitoredFolders ?? defaults.monitoredFolders,
             pngOutputFolder: dto.pngOutputFolder ?? defaults.pngOutputFolder,
-            pdfOutputFolder: dto.pdfOutputFolder ?? defaults.pdfOutputFolder
+            pdfOutputFolder: dto.pdfOutputFolder ?? defaults.pdfOutputFolder,
+            copyToClipboard: dto.copyToClipboard   // nil kept: the file gains the key on
+                                                   // its next write, not by a rewrite now
         )
     }
 
@@ -186,6 +195,13 @@ final class Settings {
     var monitored: [String] {
         lock.lock(); defer { lock.unlock() }
         return values.monitoredFolders
+    }
+
+    // The clipboard switch (§5.6/§5.7, J06 r2), read at the moment a result is ready —
+    // so a change applies from the next result on. A store without the key means ON.
+    var copyToClipboard: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return values.copyToClipboard ?? true
     }
 
     var lastError: String? {
@@ -274,6 +290,29 @@ final class Settings {
     @discardableResult
     func setPdfOutput(_ raw: String) -> ChangeResult { setOutput(raw, png: false) }
 
+    // The clipboard switch (§5.6): saved at once; the log line `settings: copy to clipboard
+    // on|off` is what both the checkbox and `settings clipboard on|off` produce.
+    @discardableResult
+    func setCopyToClipboard(_ on: Bool) -> ChangeResult {
+        var reason: String?
+        lock.lock()
+        if mode == .commandLine { reason = "the switch is set by the command line" }
+        guard reason == nil else {
+            lock.unlock()
+            return refuse(reason!)
+        }
+        let old = values.copyToClipboard
+        values.copyToClipboard = on
+        let saved = writeLocked()
+        if !saved { values.copyToClipboard = old }
+        lock.unlock()
+        if !saved { return refuse("cannot write \(file!)") }
+        Log.write("settings: copy to clipboard \(on ? "on" : "off")")
+        clearError()
+        onApplied?()
+        return .applied
+    }
+
     private func setOutput(_ raw: String, png: Bool) -> ChangeResult {
         let path = Settings.expand(raw)
         let what = png ? "PNG output" : "PDF output"
@@ -324,9 +363,12 @@ final class Settings {
         return writeLocked()
     }
 
-    /// Caller holds `lock` (or is init, which owns everything exclusively).
+    /// Caller holds `lock` (or is init, which owns everything exclusively). Writes the
+    /// RESOLVED clipboard switch (a file without the key gains it on its next write).
     private func writeLocked() -> Bool {
         guard let file else { return false }
+        var writing = values
+        writing.copyToClipboard = writing.copyToClipboard ?? true
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
                                                                           // stable, diff-friendly

@@ -1,0 +1,595 @@
+// PDF compression (PLAN.md §5.3, job J06): a faithful port of Clop's method — the adaptive
+// resolution choice (notes/clop-adaptive-dpi.swift, GPL-3.0, exactly) and Clop's FULL
+// Ghostscript recipe (notes/clop-ghostscript-recipe.md) — run on a work copy under
+// <cache>/work/<UUID>/, the result published like a PNG copy into the PDF output folder
+// (Settings.pdfOutput, read when the file is processed). Everything runs on its OWN serial
+// queue ("com.lez.cloppy.pdf"), so a long Ghostscript run never holds up screenshots or PNG
+// drops (§5.3 step 7). The original is never modified and gets no marker; a symlink is
+// refused (§5.1 safety rules: O_NOFOLLOW, regular file, exclusive work file). Encrypted
+// PDFs are refused with PDFKit before gs runs. Ghostscript and the render check each get a
+// deadline (--gs-timeout, default 10 min); a timed-out gs is terminated and reaped exactly
+// as PNGOptimizer does, and only its file fails — the queue carries on.
+// Known-bad reproduction for tests: --debug-pdf-recipe ebook15 replaces Clop's recipe with
+// the research's documented figure-dropping variant (notes/pdf-research.md failure #2:
+// /ebook + PDF 1.5 + LeaveColorUnchanged — plain /ebook with its default sRGB handling was
+// re-measured 2026-10-14 and does NOT drop the paper's figures, worst page 0.9 %).
+// Logging (§5.3, grep-able like the PNG lines):
+//   "source <original>"                                       before the result line (drops)
+//   "compressed <copy> <before> -> <after> bytes (-NN%) dpi=<n>[ warning pages=9, 33]"
+//   "already optimal <original> [pdf]"                        not smaller → NO copy
+//   "error <original>: <message>"                             any failure
+
+import Foundation
+import PDFKit
+
+final class PDFCompressor {
+    // The running card's stages (§5.3 step 7: the card appears at once with the ring).
+    enum Stage {
+        case analysing   // PDFKit open, encryption check, adaptive DPI scan
+        case runningGS
+        case checking    // the render check
+        case writing
+    }
+
+    enum Outcome {
+        case compressed(before: Int, after: Int, dpi: Int, output: String, warning: String?)
+        case alreadyOptimal(original: String, size: Int, dpi: Int)
+        case failed(String)
+    }
+
+    // Clop's DPI machinery, verbatim from notes/clop-adaptive-dpi.swift.
+    static let noDownsampleDPI = 300
+    static let dpiStops: [Int] = [300, 250, 200, 150, 100, 72, 48]
+
+    private let config: Config
+    private let pdfOutput: () -> String   // the PDF output folder, read when a file is
+                                          // processed, so a Settings change applies at once
+                                          // (the app passes Settings.pdfOutput; the one-shot
+                                          // passes the --pdf-dir/--optimized-dir fallback)
+    private let queue = DispatchQueue(label: "com.lez.cloppy.pdf")   // serial, PNG-independent
+
+    // Job J06: set by the app delegate — one event per result line, delivered on the main
+    // thread (cards are main-thread only); nil (one-shot --compress-pdf) means no UI.
+    var onResult: ((ResultEvent) -> Void)?
+    // Stage transitions for the running card, also on the main thread; `pages` is the
+    // document's page count once known (0 before) so the ring's estimate can scale by it.
+    var onStage: ((String, Stage, Int) -> Void)?
+
+    // J06 r2 (§5.6/§5.7): the "Copy results to the clipboard" switch, read when a result
+    // is ready — the published copy then goes on the clipboard as a file item (§5.7).
+    var clipboardEnabled: () -> Bool = { true }
+
+    init(config: Config, pdfOutput: @escaping () -> String) {
+        self.config = config
+        self.pdfOutput = pdfOutput
+    }
+
+    private func emit(_ event: ResultEvent) {
+        guard onResult != nil else { return }
+        DispatchQueue.main.async { [weak self, event] in self?.onResult?(event) }
+    }
+
+    private func emitStage(_ path: String, _ stage: Stage, pages: Int) {
+        guard onStage != nil else { return }
+        DispatchQueue.main.async { [weak self, path, stage, pages] in
+            self?.onStage?(path, stage, pages)
+        }
+    }
+
+    // Drop-zone entry: enqueues on the PDF queue. The completion fires once the file is
+    // fully done — any outcome, including errors.
+    func compress(path: String, forDrop: Bool, completion: @escaping (Outcome) -> Void) {
+        queue.async {
+            completion(self.run(sourcePath: path, forDrop: forDrop))
+        }
+    }
+
+    // One-shot entry (--compress-pdf): synchronous, no UI.
+    func compressSync(path: String) -> Outcome {
+        queue.sync { run(sourcePath: path, forDrop: false) }
+    }
+
+    // MARK: - the pipeline (§5.3)
+
+    private func run(sourcePath: String, forDrop: Bool) -> Outcome {
+        // A missing or non-executable gs is an error for this file only (PLAN.md §4).
+        let gs = URL(fileURLWithPath: config.toolsDir).appendingPathComponent("gs")
+        guard FileManager.default.isExecutableFile(atPath: gs.path) else {
+            return fail(sourcePath, "tool not found or not executable: \(gs.path)")
+        }
+
+        // (§5.1 safety rules) The source must be a REGULAR FILE, opened WITHOUT following
+        // symlinks; its bytes are copied into a brand-new exclusive work file, so gs can
+        // never reach the original, which is never modified and gets no marker.
+        let fd = open(sourcePath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else {
+            let reason = errno == ELOOP
+                ? "not a regular file (symbolic link)"
+                : "cannot read file (\(String(cString: strerror(errno))))"
+            return fail(sourcePath, reason)
+        }
+        var st = stat()
+        guard fstat(fd, &st) == 0 else {
+            close(fd)
+            return fail(sourcePath, "cannot read file (\(String(cString: strerror(errno))))")
+        }
+        guard (st.st_mode & S_IFMT) == S_IFREG else {
+            let kind = PNGOptimizer.fileKindName(st.st_mode)
+            close(fd)
+            return fail(sourcePath, "not a regular file (\(kind))")
+        }
+        guard let sourceData = PNGOptimizer.readAll(fd: fd), !sourceData.isEmpty else {
+            close(fd)
+            return fail(sourcePath, "cannot read file")
+        }
+        close(fd)
+        let before = sourceData.count
+
+        // 1. Work copy under <cache>/work/<UUID>/ — gs only ever touches files in there.
+        let fm = FileManager.default
+        let workDir = URL(fileURLWithPath: config.cacheDir)
+            .appendingPathComponent("work/\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: workDir) }
+        do {
+            try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
+            let inURL = workDir.appendingPathComponent("in.pdf")
+            guard PNGOptimizer.writeNewFile(at: inURL.path, data: sourceData, mode: 0o600) else {
+                return fail(sourcePath, "cannot write work file \(inURL.path)")
+            }
+
+            // 2. PDFKit BEFORE gs (§5.3 step 1): refuse encrypted PDFs outright; a document
+            //    PDFKit cannot open at all is refused too (the render check relies on it).
+            emitStage(sourcePath, .analysing, pages: 0)
+            guard let document = PDFDocument(url: inURL) else {
+                return fail(sourcePath, "cannot read PDF (not a readable PDF)")
+            }
+            if document.isEncrypted {
+                return fail(sourcePath, "encrypted PDF — not compressed")
+            }
+            let pages = document.pageCount
+
+            // 3. Clop's adaptive resolution choice (notes/clop-adaptive-dpi.swift, exactly).
+            //    300 → the lossless pass: no downsampling, JPEGs passed through untouched.
+            let dpi = PDFCompressor.chooseDPI(at: inURL.path)
+            emitStage(sourcePath, .runningGS, pages: pages)
+
+            // 4. Ghostscript, Clop's full recipe (never -q, stderr captured and bounded).
+            let outURL = workDir.appendingPathComponent("out.pdf")
+            let gsRun = runGS(gs, input: inURL.path, output: outURL.path, dpi: dpi)
+            if gsRun.timedOut {
+                return fail(sourcePath, "gs timed out after \(PNGOptimizer.secondsText(config.gsTimeout)) s")
+            }
+            guard gsRun.code == 0 else {
+                return fail(sourcePath, "gs exited \(gsRun.code)\(detail(gsRun.stderr))")
+            }
+            guard fm.fileExists(atPath: outURL.path),
+                  let gsSize = (try? fm.attributesOfItem(atPath: outURL.path))?[.size] as? Int,
+                  gsSize > 0 else {
+                return fail(sourcePath, "gs wrote no output")
+            }
+            // Metadata (§5.2 "Like Clop"): the recipe's DOCINFO pdfmark blanks
+            // CreationDate/ModDate and keeps Author/Title/Subject/Keywords (verified on
+            // the test PDFs). gs ≥10.08 additionally hard-stamps its own /Producer into the
+            // Info dict at close — nothing reachable through PostScript prevents it
+            // (re-measured 2026-10-14; even Clop's own current output — today's TNG.pdf,
+            // written by Clop's bundled gs 10.09 — carries that stamp), so the copy's
+            // Producer reads "GPL Ghostscript <version>", exactly like Clop's real output.
+            guard let result = fm.contents(atPath: outURL.path), !result.isEmpty else {
+                return fail(sourcePath, "cannot read compressed work file")
+            }
+
+            // 5. Not smaller → NO copy, "Already optimal", the card's file is the original
+            //    (§5.3 step 4). The render check never runs in that case.
+            guard result.count < before else {
+                Log.write("already optimal \(sourcePath) [pdf]")
+                emit(ResultEvent(kind: .pdf, path: sourcePath, status: "Already optimal",
+                                 source: forDrop ? sourcePath : nil, original: nil, warning: nil))
+                return .alreadyOptimal(original: sourcePath, size: before, dpi: dpi)
+            }
+
+            // 6. The render check (§5.3 step 5): every page, 10 % ink threshold; and an
+            //    exit-0 gs run that still reported an error line gets the same warning.
+            emitStage(sourcePath, .checking, pages: pages)
+            var warningPages: [Int] = []
+            var gsError = false
+            switch RenderCheck.compare(original: inURL.path, candidate: outURL.path,
+                                       deadline: Date().addingTimeInterval(config.gsTimeout)) {
+            case .done(let report):
+                warningPages = report.flaggedPages
+            case .timedOut:
+                return fail(sourcePath,
+                            "render check timed out after \(PNGOptimizer.secondsText(config.gsTimeout)) s")
+            case .unreadableCandidate:
+                return fail(sourcePath, "gs output is not a readable PDF")
+            }
+            if warningPages.isEmpty, PDFCompressor.stderrReportsError(gsRun.stderr) {
+                // gs exit 0 but its stderr says something went wrong (the known-bad runs
+                // print "recoverable image error"): warn without page numbers — check it all.
+                gsError = true
+                Log.write("gs reported an error (exit 0): \(oneLine(gsRun.stderr))")
+            }
+
+            // 7. Publish the copy exactly like a PNG copy (§5.3 step 7): hidden temp in the
+            //    destination, marker xattr on it, exclusive rename, nothing on failure.
+            emitStage(sourcePath, .writing, pages: pages)
+            return finish(sourcePath: sourcePath, forDrop: forDrop, dpi: dpi, before: before,
+                          result: result, outputDir: pdfOutput(),
+                          warningPages: warningPages, gsError: gsError)
+        } catch {
+            return fail(sourcePath, "\(error)")
+        }
+    }
+
+    // Steps 7–8 shared by both warning paths: publish, log, card event.
+    private func finish(sourcePath: String, forDrop: Bool, dpi: Int, before: Int, result: Data,
+                        outputDir: String, warningPages: [Int], gsError: Bool) -> Outcome {
+        let written = PNGOptimizer.writeCopy(source: sourcePath, dir: outputDir, data: result,
+                                             ext: "pdf")
+        guard let target = written.target else {
+            return fail(sourcePath, written.error ?? "cannot write copy")
+        }
+        if forDrop { Log.write("source \(sourcePath)") }
+        var line = "compressed \(target) \(before) -> \(result.count) bytes "
+            + "(\(PDFCompressor.percent(before, result.count))) dpi=\(dpi)"
+        var warning: String?
+        if gsError {
+            line += " warning (gs reported an error)"
+            warning = "Check the whole document (gs reported an error)"
+        } else if !warningPages.isEmpty {
+            line += " warning pages=\(warningPages.map(String.init).joined(separator: ", "))"
+            warning = "Check pages \(warningPages.map(String.init).joined(separator: ", "))"
+        }
+        Log.write(line)
+        let status = PDFCompressor.statusLine(before: before, after: result.count)
+            + "\n\(PDFCompressor.percentText(before, result.count)) · \(dpi) dpi"
+        emit(ResultEvent(kind: .pdf, path: target, status: status,
+                         source: forDrop ? sourcePath : nil, original: nil, warning: warning))
+        // §5.7 (user 2026-10-14: "Yes, like PNGs"): the published copy goes on the
+        // clipboard as a FILE item (URL + path + marker, no PDF data) — only after the
+        // publish (the marker was set on the temp before the exclusive rename), only for
+        // drops (the one-shot has no pasteboard side effects) and only with the switch on.
+        if forDrop, clipboardEnabled() {
+            let name = config.pasteboardName
+            DispatchQueue.main.async {
+                if !PNGOptimizer.Pasteboard.writeFileItem(path: target, name: name) {
+                    Log.write("error \(target): pasteboard write failed")
+                }
+            }
+        }
+        return .compressed(before: before, after: result.count, dpi: dpi, output: target,
+                           warning: warning)
+    }
+
+    private func fail(_ path: String, _ message: String) -> Outcome {
+        Log.write("error \(path): \(message)")
+        emit(ResultEvent(kind: .error, path: path, status: message, source: nil, original: nil,
+                         warning: nil))
+        return .failed(message)
+    }
+
+    // MARK: - Clop's adaptive DPI (notes/clop-adaptive-dpi.swift, ported verbatim)
+
+    private struct ImageDimensions {
+        let widthPx: Int
+        let heightPx: Int
+        let pageWidthIn: Double
+        let pageHeightIn: Double
+
+        var dpi: Double {
+            let wide = Double(widthPx) / pageWidthIn
+            let high = Double(heightPx) / pageHeightIn
+            return (wide + high) / 2
+        }
+    }
+
+    // For every page, the images placed DIRECTLY on it (page-level XObjects with
+    // Subtype /Image; images nested inside form XObjects are not seen), each given a DPI as
+    // if it covered the whole page.
+    private static func collectImageDimensions(at path: String) -> [ImageDimensions] {
+        guard let document = CGPDFDocument(URL(fileURLWithPath: path) as CFURL),
+              document.numberOfPages > 0 else { return [] }
+        var images: [ImageDimensions] = []
+        var pageWidthIn = 0.0
+        var pageHeightIn = 0.0
+        for pageNumber in 1...document.numberOfPages {
+            guard let page = document.page(at: pageNumber) else { continue }
+            let mediaBox = page.getBoxRect(.mediaBox)
+            guard mediaBox.width > 0, mediaBox.height > 0 else { continue }
+            pageWidthIn = Double(mediaBox.width) / 72.0
+            pageHeightIn = Double(mediaBox.height) / 72.0
+            guard let pageDict = page.dictionary else { continue }
+            var resourcesDict: CGPDFDictionaryRef?
+            guard CGPDFDictionaryGetDictionary(pageDict, "Resources", &resourcesDict),
+                  let resourcesDict else { continue }
+            var xobjectDict: CGPDFDictionaryRef?
+            guard CGPDFDictionaryGetDictionary(resourcesDict, "XObject", &xobjectDict),
+                  let xobjectDict else { continue }
+            CGPDFDictionaryApplyBlock(xobjectDict, { _, object, _ in
+                var stream: CGPDFStreamRef?
+                guard CGPDFObjectGetValue(object, .stream, &stream),
+                      let stream,
+                      let streamDict = CGPDFStreamGetDictionary(stream) else { return true }
+                var subtypeName: UnsafePointer<CChar>?
+                guard CGPDFDictionaryGetName(streamDict, "Subtype", &subtypeName),
+                      let subtypeName,
+                      String(cString: subtypeName) == "Image" else { return true }
+                var widthInt: CGPDFInteger = 0
+                var heightInt: CGPDFInteger = 0
+                guard CGPDFDictionaryGetInteger(streamDict, "Width", &widthInt),
+                      CGPDFDictionaryGetInteger(streamDict, "Height", &heightInt) else { return true }
+                images.append(ImageDimensions(widthPx: Int(widthInt), heightPx: Int(heightInt),
+                                              pageWidthIn: pageWidthIn, pageHeightIn: pageHeightIn))
+                return true
+            }, nil)
+        }
+        return images
+    }
+
+    /// Lower Tukey fence: drops abnormally low DPI values that come from small partial-page
+    /// images mis-counted as low-DPI by the full-page heuristic (only with ≥ 4 images).
+    private static func dropLowDPIOutliers(_ values: [Double]) -> [Double] {
+        guard values.count >= 4 else { return values }
+        let sorted = values.sorted()
+        func percentile(_ p: Double) -> Double {
+            let index = max(0, min(Double(sorted.count - 1), Double(sorted.count - 1) * p))
+            let low = Int(index.rounded(.down))
+            let high = Int(index.rounded(.up))
+            let fraction = index - Double(low)
+            return sorted[low] * (1 - fraction) + sorted[high] * fraction
+        }
+        let q1 = percentile(0.25)
+        let q3 = percentile(0.75)
+        let fence = q1 - 1.5 * (q3 - q1)
+        return values.filter { $0 >= fence }
+    }
+
+    private static let minImagesAtStop = 3
+
+    /// The highest stop (300…48) where the cumulative count of images at or above it
+    /// exceeds 3; 300 (the lossless pass) when the PDF has no countable images or no stop
+    /// qualifies — Clop's `pdfDPI = 0` adaptive choice, cap 300.
+    static func chooseDPI(at path: String) -> Int {
+        let images = PDFCompressor.collectImageDimensions(at: path)
+        guard !images.isEmpty else { return PDFCompressor.noDownsampleDPI }
+        let dpis = PDFCompressor.dropLowDPIOutliers(images.map(\.dpi))
+        guard !dpis.isEmpty else { return PDFCompressor.noDownsampleDPI }
+        let stops = PDFCompressor.dpiStops
+        var frequency: [Int: Int] = [:]
+        for dpi in dpis {
+            guard let bucket = stops.first(where: { Double($0) <= dpi }) else { continue }
+            frequency[bucket, default: 0] += 1
+        }
+        var imagesAtOrAboveStop = 0
+        for stop in stops {
+            imagesAtOrAboveStop += frequency[stop] ?? 0
+            if imagesAtOrAboveStop > PDFCompressor.minImagesAtStop {
+                return stop
+            }
+        }
+        return PDFCompressor.noDownsampleDPI
+    }
+
+    // MARK: - Clop's Ghostscript recipe (notes/clop-ghostscript-recipe.md)
+
+    // gs is built as: BASE + resolution(dpi) + lossy(downsample) + out + qFactor(≤100)
+    // + PRE + [input] + POST. Never a bare -dPDFSETTINGS preset on its own, never -q.
+    private func gsArguments(input: String, output: String, dpi: Int) -> [String] {
+        if config.debugPdfRecipe == "ebook15" {
+            // Tests only (--debug-pdf-recipe ebook15): the research's known-bad variant —
+            // /ebook at PDF 1.5 with the colour left unchanged drops the paper's figures
+            // (pages 9 and 33) with exit 0, so the warning path runs end to end.
+            return ["-dPDFSETTINGS=/ebook", "-dCompatibilityLevel=1.5",
+                    "-sColorConversionStrategy=LeaveColorUnchanged",
+                    "-sDEVICE=pdfwrite", "-o", output, input]
+        }
+        var arguments = PDFCompressor.gsBaseArgs
+        arguments += PDFCompressor.resolutionArgs(dpi)
+        arguments += PDFCompressor.lossyArgs(downsample: dpi < PDFCompressor.noDownsampleDPI)
+        arguments += PDFCompressor.outArgs(output)
+        if dpi <= 100 { arguments += PDFCompressor.qFactorArgs(dpi) }
+        arguments += PDFCompressor.gsPreArgs
+        arguments.append(input)
+        arguments += PDFCompressor.gsPostArgs
+        return arguments
+    }
+
+    // /RGB (DeviceRGB), NOT /sRGB ("Ghostscript's ICC/sRGB conversion silently drops
+    // isolated transparency-group form XObjects" — the option that kept the paper's Fig. 5);
+    // repeated in outArgs AFTER -dPDFSETTINGS=/screen, which re-forces sRGB.
+    // TransferFunctionInfo=/Preserve, not /Apply ("/Apply erased masked images").
+    private static let gsBaseArgs: [String] = [
+        "-dALLOWPSTRANSPARENCY", "-dAutoRotatePages=/None", "-dBATCH",
+        "-dCannotEmbedFontPolicy=/Warning", "-dColorConversionStrategy=/RGB",
+        "-dCompatibilityLevel=1.6", "-dCompressFonts=true", "-dCompressPages=true",
+        "-dCompressStreams=true", "-dConvertCMYKImagesToRGB=true",
+        "-dConvertImagesToIndexed=false", "-dCreateJobTicket=false",
+        "-dDetectDuplicateImages=true", "-dDoThumbnails=false", "-dEmbedAllFonts=true",
+        "-dEncodeColorImages=true", "-dEncodeGrayImages=true", "-dEncodeMonoImages=true",
+        "-dFastWebView=false", "-dGrayDetection=true", "-dHaveTransparency=true",
+        "-dLZWEncodePages=true", "-dMaxBitmap=0", "-dMonoImageFilter=/CCITTFaxEncode",
+        "-dNOPAUSE", "-dNOPROMPT", "-dOptimize=true", "-dParseDSCComments=false",
+        "-dParseDSCCommentsForDocInfo=false", "-dPDFNOCIDFALLBACK", "-dPDFSETTINGS=/screen",
+        "-dPreserveAnnots=true", "-dPreserveCopyPage=false", "-dPreserveDeviceN=true",
+        "-dPreserveEPSInfo=false", "-dPreserveHalftoneInfo=false", "-dPreserveOPIComments=false",
+        "-dPreserveOverprintSettings=true", "-dPreserveSeparation=true", "-dPrinted=false",
+        "-dProcessColorModel=/DeviceRGB", "-dSAFER", "-dSubsetFonts=true",
+        "-dTransferFunctionInfo=/Preserve", "-dUCRandBGInfo=/Remove",
+    ]
+
+    private static func resolutionArgs(_ dpi: Int) -> [String] {
+        let mono = max(dpi, 300)
+        return [
+            "-dColorImageDownsampleThreshold=1.0", "-dColorImageDownsampleType=/Bicubic",
+            "-dColorImageResolution=\(dpi)",
+            "-dGrayImageDownsampleThreshold=1.0", "-dGrayImageDownsampleType=/Bicubic",
+            "-dGrayImageResolution=\(dpi)",
+            "-dMonoImageDownsampleThreshold=1.0", "-dMonoImageDownsampleType=/Bicubic",
+            "-dMonoImageResolution=\(mono)",
+        ]
+    }
+
+    // downsample: true — Clop's lossy pass. false — the 300-dpi LOSSLESS pass: no
+    // downsampling, JPEG/JPX images passed through untouched, AutoFilter on; only
+    // structure, fonts and streams get smaller (notes/clop-adaptive-dpi.swift §5).
+    private static func lossyArgs(downsample: Bool) -> [String] {
+        downsample
+            ? [
+                "-dAutoFilterColorImages=false", "-dAutoFilterGrayImages=false",
+                "-dAutoFilterMonoImages=true", "-dColorImageFilter=/DCTEncode",
+                "-dDownsampleColorImages=true", "-dDownsampleGrayImages=true",
+                "-dDownsampleMonoImages=true", "-dGrayImageFilter=/DCTEncode",
+                "-dPassThroughJPEGImages=false", "-dPassThroughJPXImages=false",
+                "-dShowAcroForm=false",
+            ]
+            : [
+                "-dAutoFilterColorImages=true", "-dAutoFilterGrayImages=true",
+                "-dAutoFilterMonoImages=true",
+                "-dDownsampleColorImages=false", "-dDownsampleGrayImages=false",
+                "-dDownsampleMonoImages=false",
+                "-dPassThroughJPEGImages=true", "-dPassThroughJPXImages=true",
+                "-dShowAcroForm=false",
+            ]
+    }
+
+    private static func outArgs(_ output: String) -> [String] {
+        ["-dColorConversionStrategy=/RGB", "-sDEVICE=pdfwrite", "-o", output]
+    }
+
+    // Only at dpi ≤ 100: 1.3 (≤48), 1.0 (≤72), 0.76 (≤100) — lower JPEG quality on top.
+    private static func qFactorArgs(_ dpi: Int) -> [String] {
+        let factor = dpi <= 48 ? "1.3" : (dpi <= 72 ? "1.0" : "0.76")
+        let dict = "<< /QFactor \(factor) /Blend 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2] >>"
+        return ["-c", "<< /ColorImageDict \(dict) >> setdistillerparams"
+                    + " << /GrayImageDict \(dict) >> setdistillerparams", "-f"]
+    }
+
+    // Clop's QFactor-0.68 default distiller params, its font embedding lists, and the
+    // pdfmark override that swallows every DOCINFO pdfmark while the file is processed
+    // ("Skipping DOCINFO pdfmark") so gs's own Producer/dates never land (each -c string
+    // is one single line in the real command).
+    private static let gsPreArgs: [String] = [
+        "-c",
+        "<< /ColorImageDict << /QFactor 0.68 /Blend 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2] >> >> setdistillerparams "
+            + "<< /ColorACSImageDict << /QFactor 0.68 /Blend 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2] >> >> setdistillerparams "
+            + "<< /GrayImageDict << /QFactor 0.68 /Blend 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2] >> >> setdistillerparams "
+            + "<< /GrayACSImageDict << /QFactor 0.68 /Blend 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2] >> >> setdistillerparams "
+            + "<< /AlwaysEmbed [ ] >> setdistillerparams "
+            + "<< /NeverEmbed [/Courier /Courier-Bold /Courier-Oblique /Courier-BoldOblique /Helvetica /Helvetica-Bold /Helvetica-Oblique /Helvetica-BoldOblique /Times-Roman /Times-Bold /Times-Italic /Times-BoldItalic /Symbol /ZapfDingbats /Arial] >> setdistillerparams",
+        "-f",
+        "-c",
+        "/originalpdfmark { //pdfmark } bind def /pdfmark { { { counttomark pop } stopped "
+            + "{ /pdfmark errordict /unmatchedmark get exec stop } if "
+            + "dup type /nametype ne { /pdfmark errordict /typecheck get exec stop } if "
+            + "dup /DOCINFO eq { (Skipping DOCINFO pdfmark\\n) print cleartomark exit } if "
+            + "originalpdfmark exit } loop } def",
+        "-f",
+    ]
+
+    // The real pdfmark back, then blank Producer/ModDate/CreationDate — Author, Title,
+    // Subject and Keywords are never touched, so they are kept.
+    private static let gsPostArgs: [String] = [
+        "-c", "/pdfmark { originalpdfmark } bind def", "-f",
+        "-c", "[ /Producer () /ModDate () /CreationDate () /DOCINFO pdfmark", "-f",
+    ]
+
+    // MARK: - running gs (PNGOptimizer's discipline: deadline, SIGTERM → SIGKILL, bounded stderr)
+
+    private struct GSRun {
+        let code: Int32
+        let stderr: String
+        let timedOut: Bool
+    }
+
+    private static let stderrLimit = 16 * 1024
+
+    private func runGS(_ tool: URL, input: String, output: String, dpi: Int) -> GSRun {
+        let process = Process()
+        process.executableURL = tool
+        process.arguments = gsArguments(input: input, output: output, dpi: dpi)
+        let stderrPipe = Pipe()
+        process.standardError = stderrPipe
+        process.standardOutput = FileHandle.nullDevice   // gs prints page progress on stderr
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
+        do {
+            try process.run()
+        } catch {
+            return GSRun(code: -1, stderr: " \(error)", timedOut: false)
+        }
+        // Drain stderr WHILE gs runs; only the first stderrLimit bytes are kept (a chatty
+        // gs must neither block on a full pipe nor grow the error card without bound).
+        final class Capture { var data = Data() }
+        let capture = Capture()
+        let drained = DispatchSemaphore(value: 0)
+        DispatchQueue(label: "com.lez.cloppy.pdf.gs.stderr").async {
+            let handle = stderrPipe.fileHandleForReading
+            while true {
+                let chunk = handle.availableData
+                if chunk.isEmpty { break }
+                if capture.data.count < PDFCompressor.stderrLimit {
+                    capture.data.append(chunk.prefix(PDFCompressor.stderrLimit - capture.data.count))
+                }
+            }
+            drained.signal()
+        }
+        var timedOut = false
+        if done.wait(timeout: .now() + config.gsTimeout) == .timedOut {
+            timedOut = true
+            process.terminate()   // SIGTERM first …
+            if done.wait(timeout: .now() + 2) == .timedOut {
+                kill(process.processIdentifier, SIGKILL)   // … SIGKILL after 2 more seconds
+                done.wait()   // SIGKILL cannot be ignored; reaped as soon as it lands
+            }
+        }
+        drained.wait()
+        return GSRun(code: process.terminationStatus,
+                     stderr: String(data: capture.data, encoding: .utf8) ?? "",
+                     timedOut: timedOut)
+    }
+
+    // An exit-0 run whose stderr still mentions an error ("recoverable image error" is how
+    // the known-bad runs announce dropped figures) gets the card warning. Validated on the
+    // four test PDFs: Clop's recipe prints no such line on any of them; the /ebook
+    // known-bad run prints the summary.
+    static func stderrReportsError(_ stderr: String) -> Bool {
+        stderr.lowercased().contains("error")
+    }
+
+    private func oneLine(_ message: String) -> String {
+        message.trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: "\n").filter { !$0.isEmpty }.last ?? ""
+    }
+
+    private func detail(_ message: String) -> String {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "" : ": \(trimmed)"
+    }
+
+    // MARK: - helpers
+
+    // "23.3 → 17.3 MB" on line 1 — the CARD's status is two lines (J06 r2: on a 196 pt
+    // card the one-line "23.3 MB → 17.3 MB (−26 %) · 300 dpi" wrapped mid-phrase), with
+    // "−26 % · 300 dpi" on line 2; ByteCountFormatter .file style (the unit named once,
+    // from the second value), true minus sign (§5.4).
+    static func statusLine(before: Int, after: Int) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        func parts(_ count: Int) -> (value: String, unit: String) {
+            let pieces = formatter.string(fromByteCount: Int64(count)).split(separator: " ")
+            return (String(pieces.first ?? ""), pieces.count > 1 ? String(pieces[1]) : "")
+        }
+        let afterParts = parts(after)
+        return "\(parts(before).value) → \(afterParts.value) \(afterParts.unit)"
+    }
+
+    // "−26 %" with the true minus sign, matching the PNG cards.
+    static func percentText(_ before: Int, _ after: Int) -> String {
+        let percent = before > 0 ? Int((Double(before - after) / Double(before) * 100).rounded()) : 0
+        return "−\(percent) %"
+    }
+
+    static func percent(_ before: Int, _ after: Int) -> String {
+        guard before > 0 else { return "-0%" }
+        return "-\(Int((Double(before - after) / Double(before) * 100).rounded()))%"
+    }
+}

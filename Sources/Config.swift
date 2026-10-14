@@ -28,8 +28,14 @@ struct Config {
     let toolTimeout: Double       // per-tool deadline in seconds (audit A04); SIGTERM, then SIGKILL
     let debugFail: DebugFail?     // tests only (audit A06): fail one publishing step on purpose
     let pdfDir: String?           // J11: command-line PDF output (default: --optimized-dir's)
+    let gsTimeout: Double         // J06: Ghostscript AND render-check deadline (default 600 s)
+    let debugPdfRecipe: String?   // J06 tests: --debug-pdf-recipe ebook15 = the known-bad variant
+    let compressPdf: String?      // J06 one-shot: compress a copy of this PDF into the PDF
+                                  // output folder, print path/dpi/check, exit
     let settingsFile: String      // J11: the settings store (file mode only)
     let debugDefaultRoot: String? // J11 tests: build the store defaults under this root, not ~
+    let noClipboard: Bool         // J06 r2: command-line mode's clipboard switch off (§5.6);
+                                  // file mode ignores this and reads the store
     let debugNoActivate: Bool     // J11 tests: show windows without activating Cloppy
     let settingsFromCommandLine: Bool  // J11: --watch/--optimized-dir given → the store is
                                        // neither read nor written; folders come from the flags
@@ -48,8 +54,9 @@ struct Config {
         "                              mode; the installed app uses the Settings window);",
         "                              must NOT be the --watch folder",
         "                              (default: ~/Documents/CloppyBk)",
-        "  --pdf-dir <folder>          PDF output folder (command-line mode only; defaults to",
-        "                              --optimized-dir; stored and shown until job J06 uses it)",
+        "  --pdf-dir <folder>          PDF output folder for dropped PDFs (command-line mode",
+        "                              only; defaults to --optimized-dir; the installed app",
+        "                              stores it in its Settings window, §5.6)",
         "  --settings-file <path>      the settings store (default:",
         "                              ~/Library/Application Support/Cloppy/settings.json);",
         "                              ignored — never read, never written — with",
@@ -70,6 +77,15 @@ struct Config {
         "                              (default 120)",
         "  --optimise-copy <file>      one-shot: optimise a copy of <file> into --optimized-dir,",
         "                              print its path and exit (no watching, no pasteboard)",
+        "  --compress-pdf <file>       one-shot (J06): compress a copy of <file> with Clop's",
+        "                              Ghostscript recipe into the PDF output folder, print the",
+        "                              copy's path, DPI and render-check result, exit",
+        "  --gs-timeout <seconds>      Ghostscript and render-check deadline: a run longer than",
+        "                              this is killed and fails that PDF; the queue carries on",
+        "                              (default 600)",
+        "  --debug-pdf-recipe <name>   tests only: use a different Ghostscript recipe —",
+        "                              'ebook15' is the known-bad /ebook+1.5+LeaveColorUnchanged",
+        "                              variant that drops figures, exercising the warning path",
         "  --show-in-screenshots       let result cards appear in screenshots (debug)",
         "  --debug-no-fsevents         don't start the FSEvents stream; rely on rescans (tests)",
         "  --debug-commands            accept com.lez.cloppy.debug distributed notifications that", 
@@ -93,6 +109,8 @@ struct Config {
         "                              output folders) under <dir> instead of the home folder",
         "  --debug-no-activate         tests: bring Cloppy's windows to the front WITHOUT",
         "                              activating the app or touching the user's front app",
+        "  --no-clipboard              command-line mode: the 'Copy results to the clipboard'",
+        "                              switch starts OFF (file mode reads it from settings.json)",
         "  --print-config              print the resolved settings and exit",
         "  --help                      show this help and exit",
     ].joined(separator: "\n")
@@ -124,6 +142,10 @@ struct Config {
         var settingsFile: String?
         var debugDefaultRoot: String?
         var debugNoActivate = false
+        var noClipboard = false
+        var gsTimeout: Double?
+        var debugPdfRecipe: String?
+        var compressPdf: String?
 
         var i = 1
         var gaveOptimizedDir = false
@@ -133,7 +155,8 @@ struct Config {
             case "--watch", "--optimized-dir", "--cache-dir", "--log", "--tools-dir",
                  "--pasteboard", "--rescan-interval", "--optimise-copy", "--debug-slow-tools",
                  "--tool-timeout", "--debug-fail", "--drag-pasteboard", "--debug-slow-drag-read",
-                 "--pdf-dir", "--settings-file", "--debug-default-root":
+                 "--pdf-dir", "--settings-file", "--debug-default-root", "--gs-timeout",
+                 "--debug-pdf-recipe", "--compress-pdf":
                 guard i + 1 < args.count, !args[i + 1].hasPrefix("-") else {
                     usageError("missing value for \(arg)")
                 }
@@ -149,6 +172,17 @@ struct Config {
                 case "--pdf-dir": pdfDir = expand(value)
                 case "--settings-file": settingsFile = expand(value)
                 case "--debug-default-root": debugDefaultRoot = expand(value)
+                case "--debug-pdf-recipe":
+                    guard value == "ebook15" else {
+                        usageError("--debug-pdf-recipe needs ebook15, got: \(value)")
+                    }
+                    debugPdfRecipe = value
+                case "--gs-timeout":
+                    guard let seconds = Double(value), seconds > 0 else {
+                        usageError("--gs-timeout needs a positive number of seconds, got: \(value)")
+                    }
+                    gsTimeout = seconds
+                case "--compress-pdf": compressPdf = expand(value)
                 case "--rescan-interval":
                     guard let seconds = Double(value), seconds > 0 else {
                         usageError("--rescan-interval needs a positive number of seconds, got: \(value)")
@@ -198,6 +232,9 @@ struct Config {
             case "--debug-no-activate":
                 debugNoActivate = true
                 i += 1
+            case "--no-clipboard":
+                noClipboard = true
+                i += 1
             case "--print-config":
                 printConfig = true
                 i += 1
@@ -233,8 +270,12 @@ struct Config {
             toolTimeout: toolTimeout ?? 120,
             debugFail: debugFail,
             pdfDir: pdfDir,
+            gsTimeout: gsTimeout ?? 600,
+            debugPdfRecipe: debugPdfRecipe,
+            compressPdf: compressPdf,
             settingsFile: settingsFile ?? expand("~/Library/Application Support/Cloppy/settings.json"),
             debugDefaultRoot: debugDefaultRoot,
+            noClipboard: noClipboard,
             debugNoActivate: debugNoActivate,
             settingsFromCommandLine: watch != nil || gaveOptimizedDir
         )
@@ -270,7 +311,11 @@ struct Config {
             print("toolTimeout: \(config.toolTimeout)")
             print("debugFail: \(debugFail?.rawValue ?? "none")")
             print("pdfDir: \(pdfDir ?? "same as optimizedDir")")
+            print("gsTimeout: \(config.gsTimeout)")
+            print("debugPdfRecipe: \(debugPdfRecipe ?? "none")")
+            print("compressPdf: \(compressPdf ?? "none")")
             print("debugNoActivate: \(debugNoActivate)")
+            print("clipboard: \(noClipboard ? "off (--no-clipboard)" : "on")")
             // J11: the settings the app would run with (read-only — nothing is created)
             let preview = Settings.peek(config: config)
             print("settingsMode: \(preview.mode)")
