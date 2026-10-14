@@ -424,10 +424,11 @@ final class WatchManager {
         let live = Set(canonical)
 
         // Watchers for folders that are no longer monitored stop (in-flight files finish
-        // normally — the optimiser runs on its own queue).
-        for (folder, watcher) in watchers where !live.contains(folder) {
-            watcher.stop()
-            watchers.removeValue(forKey: folder)
+        // normally — the optimiser runs on its own queue). The doomed keys are collected
+        // first: a Swift dictionary must not be mutated while it is being iterated.
+        let stale = watchers.keys.filter { !live.contains($0) }
+        for folder in stale {
+            watchers.removeValue(forKey: folder)?.stop()
         }
 
         var newStates: [String: String] = [:]
