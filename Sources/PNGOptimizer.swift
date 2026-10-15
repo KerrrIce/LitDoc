@@ -231,8 +231,8 @@ final class PNGOptimizer {
         do {
             try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
             let inURL = workDir.appendingPathComponent("in.png")
-            guard PNGOptimizer.writeNewFile(at: inURL.path, data: sourceData, mode: 0o600) else {
-                return fail(sourcePath, "cannot write work file \(inURL.path)")
+            if let reason = PNGOptimizer.writeNewFile(at: inURL.path, data: sourceData, mode: 0o600) {
+                return fail(sourcePath, "cannot write work file \(inURL.path): \(reason)")
             }
 
             // 2. pngquant, Clop's exact setting (notes/png-research.md). Never --strip (it drops
@@ -393,9 +393,9 @@ final class PNGOptimizer {
         }
         let base = ((source as NSString).deletingPathExtension as NSString).lastPathComponent
         let tmp = (dir as NSString).appendingPathComponent(".cloppy-\(UUID().uuidString).tmp")
-        guard PNGOptimizer.writeNewFile(at: tmp, data: data, mode: 0o644) else {
+        if let reason = PNGOptimizer.writeNewFile(at: tmp, data: data, mode: 0o644) {
             try? fm.removeItem(atPath: tmp)
-            return (nil, "cannot write into \(dir): \(String(cString: strerror(errno)))")
+            return (nil, "cannot write into \(dir): \(reason)")
         }
         var tagError = Xattr.set(PNGOptimizer.tag, path: tmp)
         if debugFail == .tagCopy { tagError = "debug-fail tag-copy" }
@@ -432,15 +432,19 @@ final class PNGOptimizer {
     }
 
     // (audit A01/A02) A brand-new file, created with O_CREAT|O_EXCL — it can never replace,
-    // and never follow, anything that already sits at the path. Nil/error handling by the
-    // caller; returns false without leaving a half-written file behind on a failed write.
-    static func writeNewFile(at path: String, data: Data, mode: mode_t) -> Bool {
+    // and never follow, anything that already sits at the path. J14 (audit C05): the
+    // failing call's OWN errno is returned (nil = success) — the open's errno when the
+    // file cannot be created, the write's errno otherwise — captured BEFORE the cleanup
+    // (close/unlink here, removeItem at the caller), so nothing can mask the real cause
+    // with a later "No such file or directory".
+    static func writeNewFile(at path: String, data: Data, mode: mode_t) -> String? {
         let fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode)
-        guard fd >= 0 else { return false }
+        guard fd >= 0 else { return String(cString: strerror(errno)) }
         let ok = writeAll(fd: fd, data: data)
+        let reason = ok ? nil : String(cString: strerror(errno))   // close() must not touch it
         close(fd)
         if !ok { unlink(path) }
-        return ok
+        return reason
     }
 
     // (audit B05) Opening a source with O_NONBLOCK keeps a FIFO (no writer) from blocking
@@ -597,7 +601,7 @@ final class PNGOptimizer {
         unlink(path)
         if asSymlink {
             let bait = path + ".bait"
-            if PNGOptimizer.writeNewFile(at: bait, data: data, mode: 0o644) {
+            if PNGOptimizer.writeNewFile(at: bait, data: data, mode: 0o644) == nil {
                 symlink(bait, path)
                 Log.write("debug: source replaced by a symlink right before tagging: \(path)")
             }
