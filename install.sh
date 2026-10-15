@@ -19,18 +19,18 @@
 #                     label must be com.lez.cloppy.<something>, never exactly com.lez.cloppy.
 #   --prefix <dir>    test layout: app at <dir>/Cloppy.app AND plist at <dir>/<label>.plist
 #                     (i.e. NOT in ~/Library/LaunchAgents); the agent's stdout/stderr go to
-#                     <dir>/launchd.out. --watch must be given and must NOT resolve to
-#                     ~/Documents/ScreenShots; any --cache-dir/--log/--optimized-dir NOT
-#                     given is appended under <dir>, and one that resolves to the real
-#                     ~/Library/Caches/Cloppy, ~/Library/Logs/cloppy.log or
-#                     ~/Documents/CloppyBk is refused — a test never shares anything
-#                     with the live install. --print shows (and checks) exactly the same
-#                     plan, appended arguments included.
+#                     <dir>/launchd.out. --watch must be given and must NOT resolve (through
+#                     existing symlinks) to ~/Documents/ScreenShots; any --cache-dir/--log/
+#                     --optimized-dir NOT given is appended under <dir>, and every effective
+#                     destination — --watch, the explicit AND appended --cache-dir/--log/
+#                     --optimized-dir/--pdf-dir/--settings-file — is refused when it equals
+#                     or lies inside a live location (audit C01, see the block below).
+#                     --print shows (and checks) exactly the same plan.
 #   --watch <dir>     watched folder — TEST LAYOUTS ONLY (with --label/--prefix; must
 #                     exist); without them it is refused: folders are set in Cloppy's
 #                     Settings window now (settings.json, job J11). Any --cache-dir/
 #                     --log/--optimized-dir not given lands under the prefix; one pointing
-#                     at the real cache, log, CloppyBk or ScreenShots is refused
+#                     at (or inside) the real cache, log, CloppyBk or ScreenShots is refused
 #   -- <args…>        extra app arguments appended after the fixed ones (a test layout's
 #                     --debug-commands follows --watch <dir>). Each isolation-critical
 #                     option (--cache-dir, --log, --optimized-dir, --pdf-dir,
@@ -41,6 +41,18 @@
 # inside it, or ~/Library/LaunchAgents — in install, uninstall and --print mode alike,
 # before any launchctl call or deletion; a --settings-file pointing at the real store is
 # refused the same way (audit B01).
+#
+# (audit C01) The same physical resolution covers EVERY effective resource destination of
+# a test layout — the --watch folder and the effective --cache-dir/--log/--optimized-dir/
+# --pdf-dir/--settings-file, the explicit extras AND the ones install.sh appends — and
+# refuses (exit 64, install/uninstall/print alike, before any launchctl call or deletion)
+# any that equals or lies inside a LIVE location: ~/Documents/ScreenShots,
+# ~/Documents/CloppyBk, ~/Library/Caches/Cloppy, ~/Library/Logs/cloppy.log,
+# ~/Library/Application Support/Cloppy (settings.json included) and ~/Library/LaunchAgents,
+# plus the folders the REAL settings.json lists today (monitored folders, both outputs —
+# read read-only): the app resolves path aliases and performs real IO at these
+# destinations, so a test plan naming one of them (however spelled) could process real
+# screenshots or write its results/logs/cache into the live install.
 #
 # Every value that lands in the plist is XML-escaped (audit A10), and the new plist is
 # written to <plist>.tmp and `plutil -lint`ed BEFORE the old job is booted out — a plist
@@ -217,14 +229,17 @@ else
 fi
 GUI="gui/$(id -u)"
 
-# (audit A03) A test layout never shares ANYTHING with the real install: its own watch
-# folder (never ~/Documents/ScreenShots), and cache/log/optimized dirs under the prefix
-# unless the caller isolates them elsewhere — never the real ones.
+# (audit A03 + C01) A test layout never shares ANYTHING with the real install: its own
+# watch folder (never ~/Documents/ScreenShots), and cache/log/optimized dirs under the
+# prefix unless the caller isolates them elsewhere — never the real ones. C01 adds the
+# folders the REAL settings.json lists (monitored + both outputs) to the live locations
+# below; they are read READ-ONLY when the file exists.
 REAL_WATCH="$HOME/Documents/ScreenShots"
 REAL_CACHE="$HOME/Library/Caches/Cloppy"
 REAL_LOG="$HOME/Library/Logs/cloppy.log"
 REAL_OPT="$HOME/Documents/CloppyBk"   # the user renamed OptimizedPics (PLAN §1/§6)
-REAL_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"
+REAL_APP_SUPPORT="$HOME/Library/Application Support/Cloppy"
+REAL_SETTINGS="$REAL_APP_SUPPORT/settings.json"
 
 # The value given to <flag> in EXTRA_ARGS ("--flag value"), empty when absent.
 extra_arg_value() {
@@ -273,40 +288,78 @@ if (( TEST_LAYOUT )) && [[ $MODE == install || $MODE == print ]]; then
     echo "install.sh: refusing: a test layout (--prefix) needs its own --watch folder (never the default)" >&2
     exit 64
   fi
-  if [[ $(resolved_path "$WATCH") == $(resolved_path "$REAL_WATCH") ]]; then
-    echo "install.sh: refusing: test --watch must not be $REAL_WATCH" >&2
-    exit 64
-  fi
+  # (audit B01) the extras carry each isolation-critical option at most once, and --watch
+  # never there (only via install.sh's own flag).
+  check_extra_duplicates
   ARG_CACHE=$(extra_arg_value --cache-dir)
   ARG_LOG=$(extra_arg_value --log)
   ARG_OPT=$(extra_arg_value --optimized-dir)
-  if [[ -n $ARG_CACHE && $(resolved_path "$ARG_CACHE") == $(resolved_path "$REAL_CACHE") ]]; then
-    echo "install.sh: refusing: test --cache-dir must not be $REAL_CACHE" >&2
-    exit 64
-  fi
-  if [[ -n $ARG_LOG && $(resolved_path "$ARG_LOG") == $(resolved_path "$REAL_LOG") ]]; then
-    echo "install.sh: refusing: test --log must not be $REAL_LOG" >&2
-    exit 64
-  fi
-  if [[ -n $ARG_OPT && $(resolved_path "$ARG_OPT") == $(resolved_path "$REAL_OPT") ]]; then
-    echo "install.sh: refusing: test --optimized-dir must not be the real output folder $REAL_OPT" >&2
-    exit 64
-  fi
-  # (audit B01) the extras carry each isolation-critical option at most once, and --watch
-  # never; and a --settings-file must not point at the real store (the test agent would
-  # read and rewrite the live settings).
-  check_extra_duplicates
-  ARG_SETTINGS=$(extra_arg_value --settings-file)
-  if [[ -n $ARG_SETTINGS ]] \
-     && [[ $(resolve_existing "$ARG_SETTINGS") == $(resolve_existing "$REAL_SETTINGS") ]]; then
-    echo "install.sh: refusing: test --settings-file must not be the real store $REAL_SETTINGS" >&2
-    exit 64
-  fi
   # Anything not given moves under the prefix, so a test agent never writes into the real
   # cache/log/CloppyBk either (append-only: given values are kept as they are).
   [[ -z $ARG_CACHE ]] && EXTRA_ARGS+=(--cache-dir "$PREFIX/cache")
   [[ -z $ARG_LOG ]] && EXTRA_ARGS+=(--log "$PREFIX/cloppy.log")
   [[ -z $ARG_OPT ]] && EXTRA_ARGS+=(--optimized-dir "$PREFIX/opt")
+fi
+
+# (audit C01) Every EFFECTIVE resource destination of a test layout — the --watch folder
+# and each isolation-critical option, explicit in the extras AND appended just above — is
+# resolved PHYSICALLY (resolve_existing, the same helper the prefix uses, so symlink
+# aliases count) and refused when it equals or lies inside a live location. Checked in
+# install, uninstall and print mode alike, BEFORE any launchctl call or deletion; an
+# uninstall also refuses the explicitly given values (they do not drive the deletion, but
+# a plan that names a live path is refused all the same).
+typeset -a LIVE_LOCATIONS LIVE_RESOLVED
+LIVE_LOCATIONS=(
+  "$REAL_WATCH"
+  "$REAL_OPT"
+  "$REAL_CACHE"
+  "$REAL_LOG"
+  "$REAL_APP_SUPPORT"
+  "$LAUNCHAGENTS"
+)
+if [[ -r $REAL_SETTINGS ]]; then
+  # The live store's folders, read READ-ONLY (a parse failure adds nothing); a missing
+  # file simply leaves the fixed production paths above.
+  while IFS= read -r LIVE_FROM_SETTINGS; do
+    [[ -n $LIVE_FROM_SETTINGS ]] && LIVE_LOCATIONS+=("$LIVE_FROM_SETTINGS")
+  done < <(python3 -I -c '
+import json, sys
+try:
+    store = json.load(open(sys.argv[1]))
+except Exception:
+    sys.exit(0)
+for key in ("monitoredFolders", "pngOutputFolder", "pdfOutputFolder"):
+    value = store.get(key)
+    if isinstance(value, list):
+        for folder in value:
+            if isinstance(folder, str):
+                print(folder)
+    elif isinstance(value, str):
+        print(value)
+' "$REAL_SETTINGS" 2>/dev/null)
+fi
+for LIVE in "${LIVE_LOCATIONS[@]}"; do
+  LIVE_RESOLVED+=("$(resolve_existing "$LIVE")")
+done
+
+refuse_live_destination() {  # refuse_live_destination <flag name> <value>
+  local what=$1 value=$2 resolved i
+  [[ -z $value ]] && return 0
+  resolved=$(resolve_existing "$value")
+  for (( i = 1; i <= ${#LIVE_RESOLVED[@]}; i++ )); do
+    if [[ $resolved == "${LIVE_RESOLVED[i]}" || $resolved == "${LIVE_RESOLVED[i]}"/* ]]; then
+      echo "install.sh: refusing: test $what must not be ${LIVE_LOCATIONS[i]} or inside it" >&2
+      echo "  (resolved to $resolved; a test layout never shares a live path)" >&2
+      exit 64
+    fi
+  done
+}
+
+if (( TEST_LAYOUT )); then
+  (( GAVE_WATCH )) && refuse_live_destination --watch "$WATCH"
+  for LIVE_FLAG in --cache-dir --log --optimized-dir --pdf-dir --settings-file; do
+    refuse_live_destination "$LIVE_FLAG" "$(extra_arg_value $LIVE_FLAG)"
+  done
 fi
 
 if [[ $MODE == print ]]; then
