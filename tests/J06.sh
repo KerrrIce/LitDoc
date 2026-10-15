@@ -38,7 +38,7 @@
 #       the test pasteboard ends with the LAST result (§5.7 — PNG item or PDF file item)
 #   P9  re-drop: a marked PNG and a marked PDF dropped → two "Already optimised by Cloppy"
 #       cards (buttons Close|Show in Finder), nothing new written, two log lines
-#   P10 a symlink to a PDF → error card, target unchanged
+#   P10 a symlink to a PDF → ignored at the door (lstat regular required, J13), target unchanged
 #   P11 PDF and PNG outputs set to different folders (settings pdf-out) → each lands in
 #       its own folder
 #   C1–C4  the clipboard contract (§5.7, round 2): C1 a screenshot's item has EXACTLY
@@ -516,19 +516,17 @@ check P9-nothing-written $P9_NOTHING "nothing new written (pngout $PNG_BEFORE fi
 "$S/postdebug" "snapshot $SNAP/skipped"; sleep 0.6
 
 # ---------------------------------------------------------------- P10 a symlink to a PDF
+# J13 (audit B05): the droppable check requires a REGULAR file (lstat) — a dropped
+# symlink is ignored at the door (one log line, no card); the target is untouched.
 
 P10_SHA=$(sha "$SRC/手册2023.pdf")
 ln -s "$SRC/手册2023.pdf" "$S/drop/manuallink.pdf"
 "$S/postdebug" "drop-sim $S/drop/manuallink.pdf"
-wait_for "error $S/drop/manuallink.pdf: not a regular file (symbolic link)" 15
-check P10-error-line $(( $? == 0 )) "error line: $(grep -F "error $S/drop/manuallink.pdf" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
-sleep 0.4; dump_now
+wait_for "ignored $S/drop/manuallink.pdf: not a PNG or PDF" 15
+check P10-ignored-line $(( $? == 0 )) "ignored line: $(grep -F "ignored $S/drop/manuallink.pdf" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+sleep 0.8; dump_now
 index_of_file "manuallink.pdf"
-P10_CARD=0
-if [[ -n $INDEX ]]; then
-  [[ $(card_field $INDEX kind) == error ]] && P10_CARD=1
-fi
-check P10-error-card $P10_CARD "error card for the symlink (kind=$( [[ -n $INDEX ]] && card_field $INDEX kind ))"
+check P10-no-card $(( ${#INDEX} == 0 )) "no card for the dropped symlink (index=${INDEX:-none}, need none)"
 P10_SAME=0; [[ $(sha "$SRC/手册2023.pdf") == "$P10_SHA" ]] && P10_SAME=1
 check P10-target-unchanged $P10_SAME "the symlink's target is byte-identical"
 check P10-nothing-written $(( $(ls "$PDFFOUT" | grep -c '^manuallink') == 0 )) "no manuallink* copy in the PDF output"
