@@ -300,6 +300,18 @@ else
   check M2b-inflight-finishes 0 "in-flight file never finished after pause (running seen=$RUN_SEEN)"
   check M2b-pause-before-finish 0 "no optimised line for inflight.png within 40 s"
 fi
+# J12 (A07): the pause now survives a restart via <cache>/pause.json, and the I2 launchd
+# agent below shares this cache dir — resume before stopping, so it starts RUNNING. The
+# before-count is taken BEFORE the post (a warm app can log faster than a count taken
+# after it, like wait_started).
+RESUMED_BEFORE=$(grep -c 'Z resumed' "$LOG")
+menu resume
+for i in {1..12}; do
+  (( $(grep -c 'Z resumed' "$LOG") > RESUMED_BEFORE )) && break
+  sleep 0.25
+done
+check M2b-resumed $(( $(grep -c 'Z resumed' "$LOG") > RESUMED_BEFORE )) \
+  "resumed again before the stop: $(grep -F 'Z resumed' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 stop_app_checked M2b-stop
 
 # ================================================================ L1 single instance

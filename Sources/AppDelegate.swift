@@ -94,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             PNGOptimizer.Pasteboard.debugVerifyMarker = true
             debugCommands = DebugCommands(cards: cards, menuBar: menuBar,
                                           dragMonitor: dragMonitor, dropZone: dropZone,
-                                          settings: settingsUI)
+                                          settings: settingsUI, watchers: manager)
         }
         if !config.debugNoDragMonitor {
             dragMonitor.start()

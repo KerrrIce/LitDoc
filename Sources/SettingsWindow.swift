@@ -243,7 +243,8 @@ final class SettingsUI {
     }
 
     // One line (tests/J11.sh parses this): mode, the store's file, the monitored folders
-    // with their state, the two outputs, the last refusal, and whether the window is up.
+    // with their state, the two outputs, the last refusal, whether the window is up — and
+    // (J12, audit A12) the per-watcher failure counts.
     private func dump() {
         let folders = settings.monitored.map { path in
             "\(path):\(manager.state(of: path).isEmpty ? "?" : manager.state(of: path))"
@@ -255,7 +256,8 @@ final class SettingsUI {
                   + " pdf=\(settings.pdfOutput)"
                   + " clipboard=\(settings.copyToClipboard ? "on" : "off")"
                   + " lastError=\(settings.lastError ?? "none")"
-                  + " window=\(windowVisible ? 1 : 0)")
+                  + " window=\(windowVisible ? 1 : 0)"
+                  + " \(manager.failuresLine())")
     }
 
     // `snapshot <folder>`: render the window (if open) to <folder>/settings.png with

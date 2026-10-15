@@ -39,6 +39,8 @@ struct Config {
     let debugNoActivate: Bool     // J11 tests: show windows without activating Cloppy
     let settingsFromCommandLine: Bool  // J11: --watch/--optimized-dir given → the store is
                                        // neither read nor written; folders come from the flags
+    let debugFailureCap: Int?          // J12 tests (audit A12): cap the failure memory at
+                                       // <n> records instead of 1000 (oldest drop first)
 
     private static let usage = [
         "usage: Cloppy [--watch <folder>] [--optimized-dir <folder>] [--cache-dir <folder>]",
@@ -105,6 +107,8 @@ struct Config {
         "                              (tests)",
         "  --debug-fail <step>         tests only: make one publishing step fail — tag-copy,",
         "                              publish or tag-original (nothing may be left behind)",
+        "  --debug-failure-cap <n>     tests only: cap the failure memory at <n> records",
+        "                              instead of 1000 (the oldest records drop first)",
         "  --debug-default-root <dir>  tests: build the default settings (monitored folder,",
         "                              output folders) under <dir> instead of the home folder",
         "  --debug-no-activate         tests: bring Cloppy's windows to the front WITHOUT",
@@ -146,6 +150,7 @@ struct Config {
         var gsTimeout: Double?
         var debugPdfRecipe: String?
         var compressPdf: String?
+        var debugFailureCap: Int?
 
         var i = 1
         var gaveOptimizedDir = false
@@ -156,7 +161,7 @@ struct Config {
                  "--pasteboard", "--rescan-interval", "--optimise-copy", "--debug-slow-tools",
                  "--tool-timeout", "--debug-fail", "--drag-pasteboard", "--debug-slow-drag-read",
                  "--pdf-dir", "--settings-file", "--debug-default-root", "--gs-timeout",
-                 "--debug-pdf-recipe", "--compress-pdf":
+                 "--debug-pdf-recipe", "--compress-pdf", "--debug-failure-cap":
                 guard i + 1 < args.count, !args[i + 1].hasPrefix("-") else {
                     usageError("missing value for \(arg)")
                 }
@@ -208,6 +213,11 @@ struct Config {
                         usageError("--debug-fail needs tag-copy, publish or tag-original, got: \(value)")
                     }
                     debugFail = step
+                case "--debug-failure-cap":
+                    guard let cap = Int(value), cap >= 1 else {
+                        usageError("--debug-failure-cap needs a positive number, got: \(value)")
+                    }
+                    debugFailureCap = cap
                 default: optimiseCopy = expand(value)
                 }
                 i += 2
@@ -277,7 +287,8 @@ struct Config {
             debugDefaultRoot: debugDefaultRoot,
             noClipboard: noClipboard,
             debugNoActivate: debugNoActivate,
-            settingsFromCommandLine: watch != nil || gaveOptimizedDir
+            settingsFromCommandLine: watch != nil || gaveOptimizedDir,
+            debugFailureCap: debugFailureCap
         )
         // J02b: the optimized dir must never be the watched folder — Cloppy would watch (and
         // re-process) its own tagged copies, and a screenshot would collide with itself.
@@ -316,6 +327,7 @@ struct Config {
             print("compressPdf: \(compressPdf ?? "none")")
             print("debugNoActivate: \(debugNoActivate)")
             print("clipboard: \(noClipboard ? "off (--no-clipboard)" : "on")")
+            print("debugFailureCap: \(debugFailureCap.map(String.init) ?? "1000")")
             // J11: the settings the app would run with (read-only — nothing is created)
             let preview = Settings.peek(config: config)
             print("settingsMode: \(preview.mode)")

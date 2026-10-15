@@ -57,6 +57,10 @@
 //   menu pause|resume             the Pause item's action (MenuBar.swift, J07)
 //   menu open-log                 the Open-log item's action (log-only with --debug-dry-open)
 //   menu quit                     the Quit item's action: logs "stopped (quit)" and exit 0
+//   fsevent <path> [flags]       feed <path> to exactly the code the FSEvents callback runs
+//                                 (on the watcher's event queue), with the chosen flags —
+//                                 created (default), removed, renamed, or a comma list (a
+//                                 coalesced set); no real FSEvents needed (J12)
 //   screen-change [drop]          post the display-parameter change notification the system
 //                                 sends; `drop` first forgets the stack's screen like a real
 //                                 disconnect would (J10: with no cards, nothing happens)
@@ -100,18 +104,20 @@ final class DebugCommands {
     private let dragMonitor: DragMonitor
     private let dropZone: DropZone
     private let settings: SettingsUI   // J11: the settings window + its adapters
+    private weak var watchers: WatchManager?   // J12: `fsevent` routing + the dump failures line
     private var observer: NSObjectProtocol?
 
     init(cards: ResultCards, menuBar: MenuBar, dragMonitor: DragMonitor, dropZone: DropZone,
-         settings: SettingsUI) {
+         settings: SettingsUI, watchers: WatchManager) {
         self.cards = cards
         self.menuBar = menuBar
         self.dragMonitor = dragMonitor
         self.dropZone = dropZone
         self.settings = settings
+        self.watchers = watchers
         observer = DistributedNotificationCenter.default().addObserver(
             forName: DebugCommands.notificationName, object: nil, queue: .main
-        ) { [weak cards, weak menuBar, weak dragMonitor, weak dropZone, weak settings] note in
+        ) { [weak cards, weak menuBar, weak dragMonitor, weak dropZone, weak settings, weak watchers] note in
             guard let command = note.object as? String else { return }
             Log.write("debug \(command)")
             // `menu …` drives the menu bar (J07), the drag/drop commands drive the drop zone
@@ -136,9 +142,28 @@ final class DebugCommands {
                 // J11: the settings store and its window (dump/open/close/add-folder/
                 // remove-folder/png-out/pdf-out — thin adapters over the window's actions)
                 settings?.handle(command)
+            } else if command.hasPrefix("fsevent ") {
+                // J12 (audit A07): simulate ONE FSEvents event through the exact code the
+                // real callback runs — `fsevent <path> [created|removed|renamed,…]`
+                // (default created; a comma list coalesces flags the way FSEvents does;
+                // the path may contain spaces — the flags word, when given, is the last
+                // token and never contains a slash).
+                let rest = String(command.dropFirst("fsevent ".count))
+                var path = rest
+                var flags = FolderWatcher.debugFlags("created") ?? 0
+                let tokens = rest.split(separator: " ")
+                if tokens.count > 1, let last = tokens.last, !last.contains("/"),
+                   let parsed = FolderWatcher.debugFlags(String(last)) {
+                    flags = parsed
+                    path = String(rest.dropLast(last.count)).trimmingCharacters(in: .whitespaces)
+                }
+                if !FolderWatcher.debugProcessEvent(path: path, flags: flags) {
+                    Log.write("debug: fsevent: no watcher for \(path)")
+                }
             } else if command == "dump" {
                 cards?.handle(command)
                 Log.write(dropZone?.dumpLine() ?? "zone absent")
+                Log.write(watchers?.failuresLine() ?? "failures=[]")   // J12 (audit A12)
             } else if command.hasPrefix("snapshot "), let folder = command.split(separator: " ").last {
                 cards?.handle(command)
                 dropZone?.debugSnapshot(to: String(folder))

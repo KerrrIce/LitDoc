@@ -53,6 +53,35 @@ final class FolderWatcher {
         return registry[(path as NSString).deletingLastPathComponent]
     }
 
+    // J12: the `fsevent <path> [created|removed|renamed,…]` debug command — hands <path>,
+    // with the chosen flags (plus the file flag, like a real file event), to exactly the
+    // code the FSEvents callback runs (on eventQueue), so a "late" arrival, a removal or
+    // a coalesced flag set can be simulated without real FSEvents (tests/J12.sh). False
+    // when no watcher owns the path's folder.
+    @discardableResult
+    static func debugProcessEvent(path: String, flags: Int) -> Bool {
+        guard let watcher = FolderWatcher.watcher(forEventPath: path) else { return false }
+        watcher.eventQueue.async { _ = watcher.processEvent(path: path, flags: flags) }
+        return true
+    }
+
+    // J12 r2: the flags word of that command — "created", "removed", "renamed", or a
+    // comma-separated combination (FSEvents coalesces flags per path just like that);
+    // the file flag is always added. Nil when the word is not a flag list — the caller
+    // then treats it as part of the path.
+    static func debugFlags(_ word: String) -> Int? {
+        var flags = Int(kFSEventStreamEventFlagItemIsFile)
+        for part in word.split(separator: ",", omittingEmptySubsequences: false) {
+            switch part {
+            case "created": flags |= Int(kFSEventStreamEventFlagItemCreated)
+            case "removed": flags |= Int(kFSEventStreamEventFlagItemRemoved)
+            case "renamed": flags |= Int(kFSEventStreamEventFlagItemRenamed)
+            default: return nil
+            }
+        }
+        return flags
+    }
+
     private let folder: String          // realpath'd (Config), like dmg-watch: FSEvents reports /private/…
     private let config: Config
     private let optimizer: PNGOptimizer
@@ -73,9 +102,13 @@ final class FolderWatcher {
 
     // One error line per failure: a file that failed optimisation is remembered by size +
     // modification date and skipped by events and rescans until it actually changes.
+    // J12 (audit A12): `recordedAt` orders the memory for its hard cap (1000 records,
+    // --debug-failure-cap in tests — the oldest drop first), and records for paths that no
+    // longer exist are pruned on every rescan (and on a removed/renamed-out event).
     private struct FailureRecord {
         let size: Int
         let modified: Date
+        let recordedAt: Date
 
         init?(path: String) {
             guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
@@ -84,9 +117,13 @@ final class FolderWatcher {
                   let modified = attributes[.modificationDate] as? Date else { return nil }
             self.size = size.intValue
             self.modified = modified
+            self.recordedAt = Date()
         }
     }
     private var failures: [String: FailureRecord] = [:]
+
+    // The failure-memory cap: 1000 records, or --debug-failure-cap in tests.
+    static let failureCapDefault = 1000
 
     init(folder: String, config: Config, optimizer: PNGOptimizer, pause: PauseState,
          settings: Settings, since: Date? = nil) {
@@ -169,6 +206,18 @@ final class FolderWatcher {
     private func processEvent(path: String, flags: Int) -> Bool {
         dispatchPrecondition(condition: .onQueue(eventQueue))
         if flags & FolderWatcher.troubleFlags != 0 { return true }
+        // J12 (audit A12): when the watcher sees a path GO AWAY — a Removed or Renamed
+        // event whose path no longer exists — its failure record is dropped at once
+        // instead of waiting for the next rescan's sweep. The existence check is the
+        // whole point (r2): FSEvents coalesces flags per path, so a delete + re-create
+        // (or a fresh file in a busy folder) can deliver Created|Removed together — an
+        // event whose file EXISTS is an arrival, never a removal, or a brand-new
+        // screenshot would be dropped until the next rescan.
+        if flags & (Int(kFSEventStreamEventFlagItemRemoved) | Int(kFSEventStreamEventFlagItemRenamed)) != 0,
+           !FileManager.default.fileExists(atPath: path) {
+            failures.removeValue(forKey: path)
+            return false
+        }
         guard flags & FolderWatcher.appearedFlags != 0,
               flags & Int(kFSEventStreamEventFlagItemIsFile) != 0,
               (path as NSString).deletingLastPathComponent == folder,   // not subfolders
@@ -181,6 +230,14 @@ final class FolderWatcher {
         // rescans off it after Resume, so this event is simply dropped (one line, once).
         if pause.isPaused {
             Log.write("ignored \(path): paused")
+            return false
+        }
+        // J12 (audit A07): the SAME pause-window test the rescan uses — a file whose "date
+        // added" falls inside a pause window (closed, or still open) is skipped even when
+        // its FSEvents event is delivered only after the Resume (the ~0.5 s stream
+        // latency; one line, once per event, unlike the rescan's silent skip).
+        if let added = addedOn(path), pause.covers(added) {
+            Log.write("ignored \(path): added during pause")
             return false
         }
         acceptPending(path)
@@ -337,9 +394,11 @@ final class FolderWatcher {
             failures.removeValue(forKey: path)
         case .failed:
             // Remember the failure so events/rescans skip this file until it changes; if it is
-            // already gone, forget it instead.
+            // already gone, forget it instead. The cap then drops the oldest records first
+            // (J12, audit A12).
             if let record = FailureRecord(path: path) { failures[path] = record }
             else { failures.removeValue(forKey: path) }
+            enforceFailureCap()
         case .retry:
             // The source changed while the tools ran (logged by the optimiser): a fresh
             // wait-until-stable round; pending was removed above, so re-queue it. The card
@@ -361,6 +420,25 @@ final class FolderWatcher {
         return now.size == record.size && now.modified == record.modified
     }
 
+    // J12 (audit A12): a hard cap on the failure memory — when it is exceeded the OLDEST
+    // records (by record time) drop first, so a folder that fails everything cannot grow
+    // the memory without bound. 1000 by default; --debug-failure-cap lowers it in tests.
+    private func enforceFailureCap() {
+        dispatchPrecondition(condition: .onQueue(eventQueue))
+        let cap = config.debugFailureCap ?? FolderWatcher.failureCapDefault
+        while failures.count > cap {
+            guard let oldest = failures.min(by: { $0.value.recordedAt < $1.value.recordedAt }) else { break }
+            failures.removeValue(forKey: oldest.key)
+        }
+    }
+
+    // J12 (audit A12): the failure count for `dump`/`settings dump`; hops on the watcher's
+    // queue so the dictionary is never read while it can change (the dump runs on the main
+    // thread, the failures only on eventQueue).
+    var failureCount: Int {
+        eventQueue.sync { failures.count }
+    }
+
     // MARK: - safety rescan
 
     // Untagged candidates added to the folder in the last 10 minutes ("date added" resource
@@ -373,6 +451,13 @@ final class FolderWatcher {
     private func rescan() {
         dispatchPrecondition(condition: .onQueue(eventQueue))
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder) else { return }
+        // J12 (audit A12): prune failure records for paths that no longer exist — the
+        // rescan is the periodic sweep (a failed screenshot the user deleted must not stay
+        // in memory for the watcher's whole lifetime). Silent: it is bookkeeping, not an
+        // event (and the deleted file's own error line is already in the log).
+        if !failures.isEmpty {
+            failures = failures.filter { FileManager.default.fileExists(atPath: $0.key) }
+        }
         for name in names.sorted() {
             guard name.lowercased().hasSuffix(".png"), !name.hasPrefix(".") else { continue }
             let path = (folder as NSString).appendingPathComponent(name)
