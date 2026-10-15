@@ -149,7 +149,9 @@ writing the same name at the same moment; when anything fails, nothing is left i
    temp in the PDF output folder, marker xattr on it, exclusive rename, nothing left on failure); the original
    is never modified and gets no marker; a symlink is refused (§5.1 Safety rules). PDFs run on their **own
    serial queue**, so a long Ghostscript run never holds up screenshots. Ghostscript gets a time limit of
-   10 minutes (`--gs-timeout`), the render check too. The card appears at once with the progress ring, its
+   10 minutes (`--gs-timeout`), the render check too — it runs in its own killable process (J13); if it runs out of
+   time the copy is still published, with the warning "not checked — render check timed out" (DECISIONS #24), and
+   pages that cannot be rendered are listed as not checked, never counted clean. The card appears at once with the progress ring, its
    estimate based on the page count. The drop zone appears for PDF drags as well (PNG and PDF icons).
 
 ### 5.4 Result cards

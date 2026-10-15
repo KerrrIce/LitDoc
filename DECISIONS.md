@@ -118,3 +118,8 @@ From J09c (needs the cleanup's `./install.sh` in `~/Customization/screenshot-cle
 25. **PLAN §5.7 wording** → corrected: a screenshot original does carry Cloppy's marker xattr; a clipboard tool
     must recognise a restored item by the pasteboard type `com.lez.cloppy.restored`, not by the file. *Spotted
     by the audit; the code was already right.*
+26. **Dropped symlinks and special files (FIFOs, devices)** → now ignored by the drop zone itself (it accepts
+    only regular .png/.pdf files), instead of producing an error card as before (J13, audit B05). *A pipe named
+    .png could otherwise hang the queue; a symlink was always refused anyway.* — Change: "show an error card".
+27. **Opening your originals** → always read-only, even when tagging a screenshot original (the marker is set
+    through the read-only handle). The worker's first version opened originals for writing; sent back (J13 r2).
