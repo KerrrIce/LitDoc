@@ -542,3 +542,12 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   verify J13's fixes of B01–B08 (or audit the J13 branch read-only if not merged yet), run the suites (not J07),
   real Ghostscript on copies of the research PDFs, new findings → `notes/audit-2026-10-15-gpt-6-astra-part2.md`.
   (A first MCP-created schedule `30cfc1a0` had picked thinking xhigh by itself → deleted.)
+- J13 round 1 (`52c34bc` … `8cf8caf`, 11 commits): B01 prefix resolved through symlinks, production folder/LaunchAgents
+  refused in install/uninstall/print, duplicate isolation-critical extras refused; B02 stream context bound to its
+  watcher, own direct children only; B03 descriptor kept, fsetxattr, dev+ino re-check, mismatch → no tag, copy removed,
+  retry; B04 render check in a killable child (`--render-check`), timeout → copy published with "not checked"
+  warning, unrenderable pages reported; B05 O_NONBLOCK open + fstat + regular-only drops; B06 rescan respects the
+  current pause; B07 running cards never auto-hide; B08 drag snapshot reused, fallback read off main; injection order
+  fixed (J10 N6 now on a writable source). Failing first 41/30. Worker: all nine suites pass (771 checks).
+  Supervisor review: B03 opens the ORIGINAL with O_RDWR (O_RDONLY fallback) — unnecessary (verified in scratch:
+  fsetxattr works on an O_RDONLY fd; 0444 → EACCES as before) → round 2: read-only open everywhere.
