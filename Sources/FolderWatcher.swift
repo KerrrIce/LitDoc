@@ -487,6 +487,13 @@ final class FolderWatcher {
                   !(since.map { added < $0 } ?? false),   // J11: added before the folder was
                                                           // added to the list? never picked up
                   !pause.covers(added) else { continue }
+            // J13 (audit B06): a rescan accepts NOTHING while paused — the CURRENT state,
+            // not just the historical pause-window filter above. A file that arrived before
+            // the Pause but was only discovered by a rescan during it stays untouched until
+            // Resume; then the window filter decides (a pre-pause file is processed, one
+            // added during the pause stays skipped forever). Silent like the window filter:
+            // logging would repeat the line on every rescan while paused.
+            if pause.isPaused { continue }
             Log.write("found by rescan \(path)")
             acceptPending(path)
         }

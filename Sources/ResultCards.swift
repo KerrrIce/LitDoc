@@ -1422,7 +1422,11 @@ final class Card: NSObject {
     }
 
     private func hideScheduleChanged() {
-        if hidePaused {
+        if model.isRunning {
+            cancelHide()   // J13 (audit B07): a RUNNING card never starts the hide clock —
+                           // not on hover/menu/share changes, not ever; it starts at
+                           // finalization (below), when the result is on the card.
+        } else if hidePaused {
             cancelHide()                                   // never hides while paused
         } else {
             scheduleHide(after: ResultCards.autoHideAfter) // hides 8 s after the pause ended
@@ -1437,10 +1441,11 @@ final class Card: NSObject {
     }
 
     private func scheduleHide(after interval: TimeInterval) {
+        guard !model.isRunning else { return }   // (audit B07) belt to the braces above
         cancelHide()
         hideAt = Date().addingTimeInterval(interval)
         let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.hidePaused else { return }
+            guard let self, !self.hidePaused, !self.model.isRunning else { return }
             self.owner.remove(self)
         }
         hideWork = work
