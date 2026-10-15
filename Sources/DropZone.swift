@@ -402,8 +402,15 @@ final class DropZone {
                     guard pasteboard.changeCount == count,               // still the same drag
                           let decided = self.enteredDrag, decided.sequence == sequence
                     else { return }                                       // hover over / dropped / superseded
-                    self.enteredDrag = (sequence, !urls.isEmpty)
-                    self.model.highlighted = !urls.isEmpty
+                    // J14 r2: dropInProgress follows the VALIDATED result too, not just
+                    // enteredDrag/highlighted — a provisional accept that the read
+                    // corrects away must release the mouse-up again, or a plain mouse-up
+                    // after hovering a non-PNG/PDF file no longer hides the zone (it
+                    // lingered until the 2 s safety net).
+                    let accepts = !urls.isEmpty
+                    self.enteredDrag = (sequence, accepts)
+                    self.model.highlighted = accepts
+                    self.dropInProgress = accepts
                 }
             }
         }

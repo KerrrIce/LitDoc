@@ -33,6 +33,9 @@
 #       --debug-slow-dest-read 2 keeps dump ≤ 0.3 s through drop-hover, drop-update and
 #       drop-sim; the cached (snapshot) path stays fast and read-free; the async
 #       validation turns a .txt hover's provisional highlight off again.
+#   C3b (J14 r2) the correction also releases the mouse-up: after hovering a .txt with no
+#       snapshot and waiting for the correction, a plain drag-up hides the zone within
+#       0.5 s (dropInProgress follows the validated result — not the provisional one).
 #   C4  (audit C04) a PDF with lost ink on page 1 AND an unrenderable page 2 carries BOTH
 #       lists — "Check pages 1; not checked: pages 2" on stdout, "warning pages=1
 #       unchecked pages=2" in the log; one category never hides another.
@@ -552,6 +555,53 @@ dbg drop-exit
 dbg drag-up
 sleep 0.3
 stop_app_checked C3-stop
+
+# ================================================================ C3b: the correction releases the mouse-up (J14 r2)
+# The provisional acceptance sets dropInProgress; the background validation's correction
+# must set it from the VALIDATED result too — otherwise a plain mouse-up after hovering a
+# non-PNG/PDF file no longer hides the zone (it lingered until the 2 s safety net; J05's
+# D11). No slow hook here: the correction lands within ~tens of ms and the fresh
+# drag-moved keeps the safety net ≥ 2 s away, so the drag-up is the ONLY thing that can
+# hide the zone — the check cannot pass through the net.
+
+C3B=$S/c3b
+rm -rf "$C3B"; mkdir -p "$C3B/out"
+OPT=$C3B/out; TAG=c3b
+cp "$REF" "$C3B/hover.png"; chmod u+w "$C3B/hover.png"
+printf 'not a picture' > "$C3B/notes.txt"
+start_app
+if wait_started 15; then check C3b-start 1 "app started (no slow hook — the correction lands at once)"; else check C3b-start 0 "app did not start"; fi
+"$PBWRITE" "$DRAGPB" "file=$C3B/hover.png"
+dbg drag-moved
+wait_for "zone shown" 10   # a fresh drag event: the safety net is ≥ 2 s away
+dbg "drop-hover $C3B/notes.txt"   # new pasteboard → no snapshot → provisional accept
+C3B_CORRECTED=0
+for i in {1..20}; do
+  dump_now
+  [[ $(zone_field highlighted) == 0 ]] && { C3B_CORRECTED=1; break; }
+  sleep 0.1
+done
+check C3b-correction-lands $(( C3B_CORRECTED )) \
+  "the .txt hover's provisional highlight was corrected off main (highlighted=$(zone_field highlighted))"
+dump_now
+C3B_VISIBLE=$(zone_field visible)
+C3B_MOUSEUP0=$(grep -c 'zone hidden (mouse-up)' "$LOG")
+dbg drag-up
+C3B_T0=$EPOCHREALTIME
+C3B_HIDDEN=0
+for i in {1..20}; do   # ≤ ~1.6 s: well under the 2 s safety net
+  dbg dump
+  sleep 0.05
+  ZONE=$(grep -E 'Z zone visible=' "$LOG" | tail -1 | sed -E 's/^[0-9-]+T[0-9:]+Z //')
+  [[ $(zone_field visible) == 0 ]] && { C3B_HIDDEN=1; break; }
+done
+C3B_ELAPSED=$(awk -v a="$C3B_T0" -v b="$EPOCHREALTIME" 'BEGIN{ printf "%.2f", b - a }')
+C3B_LAST=$(zone_field visible)
+C3B_MOUSEUP=$(grep -c 'zone hidden (mouse-up)' "$LOG")
+C3B_FAST=0; awk -v t="$C3B_ELAPSED" 'BEGIN{ exit (t <= 0.5) ? 0 : 1 }' && C3B_FAST=1
+check C3b-mouseup-hides $(( C3B_VISIBLE == 1 && C3B_HIDDEN && C3B_FAST && C3B_MOUSEUP > C3B_MOUSEUP0 )) \
+  "drag-up after the corrected .txt hover: visible $C3B_VISIBLE -> $C3B_LAST in ${C3B_ELAPSED}s (need 1 -> 0 ≤ 0.5 s, 'zone hidden (mouse-up)' logged: $(( C3B_MOUSEUP > C3B_MOUSEUP0 )))"
+stop_app_checked C3b-stop
 
 # ================================================================ C4: combined PDF warnings (audit C04)
 
