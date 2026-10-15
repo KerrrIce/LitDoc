@@ -78,27 +78,6 @@ Format: **Question** → **Decision** (job, date). *Why.* — how to change it i
     final `main` in its own worktree and writes `notes/audit-2026-10-15-gpt-6-astra.md`; it never touches the
     installed app. Brief: `/tmp/cloppy-qc/briefs/AUDIT2.md`.
 
-## Hand checks waiting for the user
-
-From J06 (not yet installed — needs `./install.sh`):
-- [ ] Drop a PDF (e.g. from `~/Academía`) → card with sizes + DPI, copy in CloppyBk, ⌘V in Finder pastes the file.
-- [ ] Mixed PNG + PDF drop → two cards; clipboard holds the last result.
-- [ ] Re-drop a CloppyBk file → "Already optimised by Cloppy", nothing new written.
-- [ ] Settings → untick "Copy results to the clipboard" → drop something → copy + card, clipboard untouched; tick back.
-- [ ] Your Alfred clipboard panel lists PNG and PDF results; a "Restore original" shows as restored, not optimised.
-- [ ] Cards readable over white pages / light screenshots.
-From J11 (installed):
-- [ ] Settings window: + / − on monitored folders (how do the − button and row selection look?), "Choose…" for outputs,
-      the refusal when an output is a monitored folder.
-From J12 (after the next install):
-- [ ] Pause, quit Cloppy from its menu, log out/in (or wait for a restart) → it comes back paused.
-From J13 + J14 (with the same Cloppy install):
-- [ ] Drag a .txt (or any non-PNG/PDF file) over the zone → it may light up for a moment, then goes dark; letting go
-      elsewhere hides the zone at once; dropping it there does nothing.
-- [ ] Your log (Menu → Open log) no longer gets a "drag ignored" line for every unrelated drag.
-From J09c (needs the cleanup's `./install.sh` in `~/Customization/screenshot-cleanup`):
-- [ ] Nothing to see — the next login's cleanup log should look as before.
-
 ## Overnight (2026-10-15)
 
 22. **The Mac sleeps after 1 minute idle while you are away, which stalls tests and makes timed checks fail**
@@ -136,3 +115,24 @@ From J09c (needs the cleanup's `./install.sh` in `~/Customization/screenshot-cle
       carries files, and non-PNG/PDF files are then ignored at drop time. *Keeps the app responsive; worst case a
       drag of other files highlights the zone and nothing happens on drop.* — Change: "never highlight until the
       files are confirmed".
+
+## Hand checks waiting for the user
+
+From J06 (not yet installed — needs `./install.sh`):
+- [ ] Drop a PDF (e.g. from `~/Academía`) → card with sizes + DPI, copy in CloppyBk, ⌘V in Finder pastes the file.
+- [ ] Mixed PNG + PDF drop → two cards; clipboard holds the last result.
+- [ ] Re-drop a CloppyBk file → "Already optimised by Cloppy", nothing new written.
+- [ ] Settings → untick "Copy results to the clipboard" → drop something → copy + card, clipboard untouched; tick back.
+- [ ] Your Alfred clipboard panel lists PNG and PDF results; a "Restore original" shows as restored, not optimised.
+- [ ] Cards readable over white pages / light screenshots.
+From J11 (installed):
+- [ ] Settings window: + / − on monitored folders (how do the − button and row selection look?), "Choose…" for outputs,
+      the refusal when an output is a monitored folder.
+From J12 (after the next install):
+- [ ] Pause, quit Cloppy from its menu, log out/in (or wait for a restart) → it comes back paused.
+From J13 + J14 (with the same Cloppy install):
+- [ ] Drag a .txt (or any non-PNG/PDF file) over the zone → it may light up for a moment, then goes dark; letting go
+      elsewhere hides the zone at once; dropping it there does nothing.
+- [ ] Your log (Menu → Open log) no longer gets a "drag ignored" line for every unrelated drag.
+From J09c (needs the cleanup's `./install.sh` in `~/Customization/screenshot-cleanup`):
+- [ ] Nothing to see — the next login's cleanup log should look as before.
