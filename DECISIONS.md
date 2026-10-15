@@ -123,3 +123,12 @@ From J09c (needs the cleanup's `./install.sh` in `~/Customization/screenshot-cle
     .png could otherwise hang the queue; a symlink was always refused anyway.* — Change: "show an error card".
 27. **Opening your originals** → always read-only, even when tagging a screenshot original (the marker is set
     through the read-only handle). The worker's first version opened originals for writing; sent back (J13 r2).
+28. **Fix the third audit pass's findings (C01–C05) without asking?** → yes, in job J14 (2026-10-16), under your
+    standing authorisation. Plus one small item of my own: the normal app stops logging "drag ignored (no PNG or
+    PDF in drag)" for every unrelated drag (it filled the live log with noise); tests still see it.
+    - **Test-install isolation (C01)** → a test install now refuses any location that is, or is a link to, a live
+      Cloppy path — including the folders in your real settings.json (read only to compare). — Change: none needed.
+    - **Hovering a drag whose files are not yet known (C03)** → the zone highlights provisionally when the drag
+      carries files, and non-PNG/PDF files are then ignored at drop time. *Keeps the app responsive; worst case a
+      drag of other files highlights the zone and nothing happens on drop.* — Change: "never highlight until the
+      files are confirmed".

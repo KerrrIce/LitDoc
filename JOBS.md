@@ -557,3 +557,16 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Supervisor: build zero warnings; own runs under caffeinate: J13 79/0, J12 60/0, J06 103/0, J11 104/0, J05 85/0,
   J10 85/0, J02 76/0, J03 121/0, J07 66/0 (779 checks); real settings.json sha, agent pid 12394, ~/Academía sha
   unchanged. PLAN §5.3 render-check timeout rule; DECISIONS #26–27.
+
+## AUDIT-3 result (2026-10-16)
+- The scheduled run (`90738c15`) ran 07:00Z–16:12Z on `ffba3f8`; suites skipped after a clarification given to it in
+  Paseo (they read the general changeCount and run `launchctl print`; supervisor had run all nine: 779/0). Findings:
+  C01 High (test-install isolation accepts symlink aliases to live cache/log/watch/output and a direct live --pdf-dir),
+  C02 Medium (async drop fallback reads a later pasteboard payload — wrong file processed), C03 Medium (no-snapshot
+  hover still reads on main), C04 Medium (mixed lost-ink + unchecked pages: only lost-ink shown), C05 Low (errno
+  overwritten → "No such file or directory" on a permission error). Confirmed: B01–B08 fixed except B01's residue
+  (C01) and B08's fallback (C02/C03); real Ghostscript on all four research PDFs check=ok with expected DPI; the
+  known-bad recipe still warns pages 9, 33; read-only output leaves nothing behind.
+- Supervisor: side effects none (pid, settings sha, cache, log, folders); verified C01 (print, rc 0 ×2), C02 and C05
+  in code; QC appended; committed for the auditor; merged `65cdf36`; schedule deleted; worktree/project removed.
+- J14 (C01–C05 + quiet ignored-drag log) dispatched — DECISIONS #28.
