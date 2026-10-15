@@ -551,3 +551,9 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   fixed (J10 N6 now on a writable source). Failing first 41/30. Worker: all nine suites pass (771 checks).
   Supervisor review: B03 opens the ORIGINAL with O_RDWR (O_RDONLY fallback) — unnecessary (verified in scratch:
   fsetxattr works on an O_RDONLY fd; 0444 → EACCES as before) → round 2: read-only open everywhere.
+- J13 round 2 (`1049630`): source opened O_RDONLY only in every mode (fsetxattr through the read-only fd), R3c
+  (0444 original → same "Permission denied" text; writable original tagged) and R9 (static: no O_RDWR/O_WRONLY open
+  without O_CREAT in PNGOptimizer/PDFCompressor; failing first against round 1).
+  Supervisor: build zero warnings; own runs under caffeinate: J13 79/0, J12 60/0, J06 103/0, J11 104/0, J05 85/0,
+  J10 85/0, J02 76/0, J03 121/0, J07 66/0 (779 checks); real settings.json sha, agent pid 12394, ~/Academía sha
+  unchanged. PLAN §5.3 render-check timeout rule; DECISIONS #26–27.
