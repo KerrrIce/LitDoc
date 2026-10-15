@@ -90,6 +90,16 @@ wait_for() {  # wait_for <fixed string> <timeout seconds> — greps the log unti
 
 count_log() { grep -cF -- "$1" "$LOG" }   # 0 when absent (grep prints 0, exit 1 — fine)
 
+wait_for_more() {  # wait_for_more <fixed string> <baseline count> <timeout seconds> — until
+  local pattern=$1 baseline=$2 timeout=${3:-10}   # the count EXCEEDS the baseline
+  local deadline=$(( $(date +%s) + timeout ))
+  while (( $(date +%s) < deadline )); do
+    (( $(grep -cF -- "$pattern" "$LOG") > baseline )) && return 0
+    sleep 0.25
+  done
+  (( $(grep -cF -- "$pattern" "$LOG") > baseline ))
+}
+
 sha() { shasum -a 256 -- "$1" 2>/dev/null | awk '{print $1}' }
 
 tagged() { [[ $(xattr -p com.lez.cloppy.optimised "$1" 2>/dev/null) == true ]] }
@@ -440,9 +450,10 @@ fi
 # Case A — the pasteboard changes RIGHT AFTER the drop ("changed BEFORE the read"):
 cp "$REF" "$C2/intended.png"; chmod u+w "$C2/intended.png"
 cp "$REF" "$C2/not-dropped.png"; chmod u+w "$C2/not-dropped.png"
+C2A_BASE=$(grep -cF "drop ignored (pasteboard changed" "$LOG")
 dbg "drop-sim $C2/intended.png"
 "$PBWRITE" "$DRAGPB" "file=$C2/not-dropped.png"
-if wait_for "drop ignored (pasteboard changed" 15; then
+if wait_for_more "drop ignored (pasteboard changed" "$C2A_BASE" 15; then
   check C2a-drop-ignored-line 1 "case A log line: $(grep -F "drop ignored (pasteboard changed" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 else
   check C2a-drop-ignored-line 0 "no 'drop ignored (pasteboard changed …)' line within 15 s (case A)"
@@ -451,10 +462,11 @@ fi
 # Case B — the change lands WHILE the read is pending ("changed DURING the read"):
 cp "$REF" "$C2/intended2.png"; chmod u+w "$C2/intended2.png"
 cp "$REF" "$C2/not-dropped2.png"; chmod u+w "$C2/not-dropped2.png"
+C2B_BASE=$(grep -cF "drop ignored (pasteboard changed" "$LOG")
 dbg "drop-sim $C2/intended2.png"
 sleep 3   # the 2 s validation read has finished; the 2 s drop read is mid-flight
 "$PBWRITE" "$DRAGPB" "file=$C2/not-dropped2.png"
-if wait_for "drop ignored (pasteboard changed" 15; then
+if wait_for_more "drop ignored (pasteboard changed" "$C2B_BASE" 15; then
   check C2b-drop-ignored-line 1 "case B log line: $(grep -F "drop ignored (pasteboard changed" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 else
   check C2b-drop-ignored-line 0 "no second 'drop ignored (pasteboard changed …)' line within 15 s (case B)"
