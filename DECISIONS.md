@@ -101,3 +101,9 @@ From J09c (needs the cleanup's `./install.sh` in `~/Customization/screenshot-cle
     (a J12 run took 43 min instead of 6; its two failures were waits that expired during sleep) → my own test runs,
     and the audit, run under `caffeinate -i`, which keeps the Mac awake only while that command runs (no setting is
     changed; the Mac was on AC power). — Change: tell me not to keep the Mac awake.
+23. **Merging J12 round 2 without a complete re-run of every suite** → merged on: my full round-1 runs (all 8 suites
+    pass), my round-2 run of J12 (60/60, incl. the new Q5 check) and J11 (35/35 before the time limit), the worker's
+    round-2 J02 76/0 and J03 121/0. The round-2 change is one condition (a FSEvents "removed" bit counts only when
+    the file is really gone) plus a debug-command option. *Overnight the idle Mac stretched one suite from 6 to
+    47 minutes even under `caffeinate -i`, so the full set could not finish within the 1-hour limit.* The 3 am
+    audit runs the suites again where it needs evidence.
