@@ -578,3 +578,8 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   J02 76/0, J03 121/0, J07 66/0, **J05 84/1 D11-still-hides** → real bug: the background correction resets the
   highlight but not `dropInProgress`, so after hovering a non-droppable file a mouse-up leaves the zone up until the
   2 s safety net → round 2.
+- J14 round 2 (`ceaccce`): the background correction sets `dropInProgress` from the validated result too; J05 D11 made
+  deterministic (polls for the correction, asserts visible=1 before the mouse-up); J14 C3b (hook-free: .txt hover →
+  correction → drag-up → hidden ≤ 0.5 s). Failing first: J05 84/1, J14 46/1. Supervisor: build zero warnings; own runs
+  J05 85/0, J14 47/0, J13 79/0 (the other seven passed on round 1 and do not reach this branch).
+- Merged: see the merge commit "Merge job/14-audit3-fixes" (2026-10-16). Live install = the user.
