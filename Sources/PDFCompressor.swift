@@ -101,28 +101,28 @@ final class PDFCompressor {
         // (§5.1 safety rules) The source must be a REGULAR FILE, opened WITHOUT following
         // symlinks; its bytes are copied into a brand-new exclusive work file, so gs can
         // never reach the original, which is never modified and gets no marker.
-        let fd = open(sourcePath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        // J13 (audit B05): O_NONBLOCK — a FIFO named .pdf must fail at the fstat below
+        // instead of hanging in the open (the flag is cleared again before reading).
+        let fd = open(sourcePath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard fd >= 0 else {
             let reason = errno == ELOOP
                 ? "not a regular file (symbolic link)"
                 : "cannot read file (\(String(cString: strerror(errno))))"
             return fail(sourcePath, reason)
         }
+        defer { close(fd) }
         var st = stat()
         guard fstat(fd, &st) == 0 else {
-            close(fd)
             return fail(sourcePath, "cannot read file (\(String(cString: strerror(errno))))")
         }
         guard (st.st_mode & S_IFMT) == S_IFREG else {
             let kind = PNGOptimizer.fileKindName(st.st_mode)
-            close(fd)
             return fail(sourcePath, "not a regular file (\(kind))")
         }
+        PNGOptimizer.clearNonBlocking(fd: fd)
         guard let sourceData = PNGOptimizer.readAll(fd: fd), !sourceData.isEmpty else {
-            close(fd)
             return fail(sourcePath, "cannot read file")
         }
-        close(fd)
         let before = sourceData.count
 
         // 1. Work copy under <cache>/work/<UUID>/ — gs only ever touches files in there.

@@ -184,9 +184,13 @@ final class PNGOptimizer {
         // tagged — the marker goes through it (fsetxattr), which needs write access, so the
         // open asks for O_RDWR there; a read-only original falls back to O_RDONLY and then
         // fails at the tag step with exactly the error it always had.
-        var fd = open(sourcePath, (folderMode ? O_RDWR : O_RDONLY) | O_NOFOLLOW | O_CLOEXEC)
+        // J13 (audit B05): O_NONBLOCK so the open itself can never hang — a FIFO named
+        // .png (no writer yet) used to block here, before any deadline started; the fstat
+        // below rejects it right away. Cleared again before reading.
+        var fd = open(sourcePath,
+                      (folderMode ? O_RDWR : O_RDONLY) | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         if fd < 0, folderMode, errno == EACCES || errno == EPERM {
-            fd = open(sourcePath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+            fd = open(sourcePath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         }
         guard fd >= 0 else {
             let reason = errno == ELOOP
@@ -206,6 +210,7 @@ final class PNGOptimizer {
         guard Int(clamping: st.st_size) <= FolderWatcher.maxBytes else {
             return fail(sourcePath, "too large (\(st.st_size) bytes)")
         }
+        PNGOptimizer.clearNonBlocking(fd: fd)   // (audit B05) reading is blocking again
         // The bytes are read from THIS descriptor and kept in memory: the source path is
         // never read again (the "Already optimal" result below reuses them), and no tool can
         // ever reach the original (audit A01).
@@ -439,6 +444,14 @@ final class PNGOptimizer {
         close(fd)
         if !ok { unlink(path) }
         return ok
+    }
+
+    // (audit B05) Opening a source with O_NONBLOCK keeps a FIFO (no writer) from blocking
+    // the open; once the fstat has confirmed a REGULAR file the flag is cleared again —
+    // reading a regular file is (and must be) blocking.
+    static func clearNonBlocking(fd: Int32) {
+        let flags = fcntl(fd, F_GETFL)
+        if flags >= 0 { _ = fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) }
     }
 
     private static func writeAll(fd: Int32, data: Data) -> Bool {
