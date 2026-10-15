@@ -533,3 +533,12 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   named pasteboards, own PIDs; live pid 12394 unchanged). Verified B01 (print), B02/B06/B07/test-order (code);
   QC table appended; committed for the auditor (sandbox). Merged `28d2c5a`. PLAN §5.7 wording corrected.
 - J13 (fix all of it) dispatched — DECISIONS.md #24.
+
+## AUDIT-3 — scheduled (2026-10-15 10:47 UTC+8)
+- User: "Gpt usage is almost drained. set a timer at 3pm utc+8 for it to continue audit." → Paseo schedule `90738c15`
+  (CLI, since the MCP create/update can't set thinking): `codex/gpt-6-astra`, thinking high, mode auto, cron
+  `0 15 15 10 *` Asia/Shanghai = 07:00 UTC, max 1 run, expires in 48 h, cwd = worktree `audit-3` (branch job/audit-3,
+  from `62fe3bf`; the supervisor fast-forwards it to main after J13 merges). Brief `/tmp/cloppy-qc/briefs/AUDIT3.md`:
+  verify J13's fixes of B01–B08 (or audit the J13 branch read-only if not merged yet), run the suites (not J07),
+  real Ghostscript on copies of the research PDFs, new findings → `notes/audit-2026-10-15-gpt-6-astra-part2.md`.
+  (A first MCP-created schedule `30cfc1a0` had picked thinking xhigh by itself → deleted.)
