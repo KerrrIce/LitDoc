@@ -94,6 +94,16 @@ agent_pid_of() {  # read-only: the pid launchd reports for a label ("" when not 
     | sed -nE 's/^[[:space:]]*pid = ([0-9]+)$/\1/p' | head -1
 }
 
+# Any exit path stops every instance THIS test started (J05's rule: an orphaned instance
+# would keep answering the same debug channel after the script is gone — run1 of this very
+# suite crashed mid-R7 once, and the orphan then double-processed run2's files).
+cleanup_instances() {
+  local pid
+  for pid in ${APP_PIDS:-}; do kill -TERM $pid 2>/dev/null; done
+  for pid in ${APP_PIDS:-}; do wait $pid 2>/dev/null; done
+}
+trap cleanup_instances EXIT
+
 dbg() { "$S/postdebug" "$1" >/dev/null 2>&1 }
 dbg_now() { dbg "$@"; sleep 0.6 }   # post a debug command, let its log lines land
 menu() { dbg "menu${1:+ $1}" }
@@ -241,6 +251,15 @@ else
 fi
 REAL_SETTINGS_SHA0=none
 [[ -f $REAL_SETTINGS ]] && REAL_SETTINGS_SHA0=$(sha "$REAL_SETTINGS")
+
+# A previous run aborted mid-flight can leave an instance answering the same debug channel
+# with the same scratch paths; its unique --drag-pasteboard name identifies it. Stop it.
+STRAGGLERS=$(pgrep -f 'drag-pasteboard com\.lez\.cloppy\.test-J13-drag' 2>/dev/null)
+if [[ -n $STRAGGLERS ]]; then
+  print "info: stopping leftover J13 instance(s) from an earlier run: ${(f)STRAGGLERS}"
+  for pid in ${(f)STRAGGLERS}; do kill -TERM $pid 2>/dev/null; done
+  sleep 1
+fi
 
 rm -rf "$S"
 mkdir -p "$S"
@@ -714,16 +733,18 @@ sleep 9   # well past the 8 s clock a hover-exit used to start
 dump_now
 R7_STATE=$(print -r -- "$DUMP" | sed -nE 's/^card 0 .* state=([^ ]+).*/\1/p')
 R7_COUNT=$(print -r -- "$DUMP" | sed -nE 's/^cards ([0-9]+)$/\1/p')
-check R7-running-survives-hover $(( R7_COUNT == 1 && R7_STATE == running )) \
+R7_ISRUN=0; [[ $R7_STATE == running ]] && R7_ISRUN=1
+check R7-running-survives-hover $(( R7_COUNT == 1 && R7_ISRUN )) \
   "9 s after hover on/off: cards=$R7_COUNT state=$R7_STATE (need 1/running)"
 if wait_for "optimised $OPT/slow.png " 60; then
   sleep 2   # the result is on the card, the 8 s clock just started
   dump_now
   R7_DONE=$(print -r -- "$DUMP" | sed -nE 's/^card 0 .* state=([^ ]+).*/\1/p')
+  R7_ISDONE=0; [[ $R7_DONE == done ]] && R7_ISDONE=1
   R7_STATUS=$(print -r -- "$DUMP" | sed -nE 's/^card 0 .* status="([^"]*)".*/\1/p')
   R7_LISTED=$(( $(print -r -- "$DUMP" | sed -nE 's/^cards ([0-9]+)$/\1/p') == 1 ))
   R7_ARROW=0; [[ "$R7_STATUS" == *"→"* ]] && R7_ARROW=1
-  check R7-result-shown $(( R7_LISTED && R7_DONE == done && R7_ARROW )) \
+  check R7-result-shown $(( R7_LISTED && R7_ISDONE && R7_ARROW )) \
     "the result replaced the ring (state=$R7_DONE, status=\"$R7_STATUS\") — never suppressed"
   sleep 7   # 9 s after the result in total — auto-hidden now
   R7_GONE=$(cards_now)
@@ -822,9 +843,13 @@ for pid in "${APP_PIDS[@]}"; do
 done
 check Z-nothing-running $(( LEFT == 0 )) "every instance this test started has exited (still running:${LEFT_DETAIL:- none})"
 STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
-STDERR_LEFT=$(wc -c < "$S/app-stderr.log" | tr -d ' ')
-check Z-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \
-  "app-mode instances wrote $STDOUT_LEFT bytes to stdout, $STDERR_LEFT to stderr (should be none)"
+# The pasteboard server prints "sandbox_extension_consume failed" to the app's stderr when
+# a FIFO's file URL is read off a pasteboard (R5 does exactly that, on purpose); it is a
+# system diagnostic, not app output — everything else must be empty.
+STDERR_BAD=$(grep -vc '^sandbox_extension_consume failed: ' "$S/app-stderr.log" || true)
+STDERR_SANDBOX=$(grep -c '^sandbox_extension_consume failed: ' "$S/app-stderr.log" || true)
+check Z-app-silent $(( STDOUT_LEFT == 0 && STDERR_BAD == 0 )) \
+  "app-mode instances wrote $STDOUT_LEFT bytes to stdout; stderr: $STDERR_BAD unexpected line(s) + $STDERR_SANDBOX known pasteboard-server FIFO diagnostic(s)"
 BADLINES=$(grep -cvE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z ' "$LOG")
 check Z-log-format $(( BADLINES == 0 )) "$BADLINES malformed log line(s) (every line: ISO-8601 UTC prefix)"
 TMP_LEFT=$(find "$S" -name '.cloppy-*.tmp' -o -name '.settings.json.tmp-*' 2>/dev/null | wc -l | tr -d ' ')
