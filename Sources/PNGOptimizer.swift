@@ -33,15 +33,33 @@ enum Xattr {
         }
         return code == 0 ? nil : String(cString: strerror(errno))
     }
+
+    // J13 (audit B03): tag THROUGH a descriptor — the file opened O_NOFOLLOW at the start of
+    // the pipeline, kept open until now. fsetxattr never follows a symlink and always names
+    // the inode the bytes came from; the caller verifies the path still does (lstat vs
+    // fstat) first. fsetxattr needs write access on the descriptor, so folder mode opens its
+    // source O_RDWR (with an O_RDONLY fallback for read-only originals — they fail here
+    // with exactly the error they always had).
+    @discardableResult
+    static func set(_ name: String, fd: Int32, value: String = "true") -> String? {
+        var value = value
+        let code = value.withUTF8 { buffer -> Int32 in
+            guard let base = buffer.baseAddress else { return -1 }
+            return fsetxattr(fd, name, base, buffer.count, 0, 0)
+        }
+        return code == 0 ? nil : String(cString: strerror(errno))
+    }
 }
 
-// Tests only (--debug-fail, audit A06): make one step of publishing a copy fail on demand, so
-// the cleanup after EVERY step can be verified end to end (nothing is ever left in the
-// optimized dir, no existing file is ever replaced, the original keeps no marker).
+// Tests only (--debug-fail, audit A06 + B03): make one step of publishing a copy fail on
+// demand, so the cleanup after EVERY step can be verified end to end (nothing is ever left
+// in the optimized dir, no existing file is ever replaced, the original keeps no marker).
 enum DebugFail: String {
     case tagCopy = "tag-copy"            // setting the marker xattr on the temp copy fails
     case publish                          // publishing (exclusively renaming) the temp copy fails
     case tagOriginal = "tag-original"    // tagging the watched original fails (folder mode)
+    case replaceBeforeTag = "replace-before-tag"   // B03 tests: swap the source for a NEW file
+    case symlinkBeforeTag = "symlink-before-tag"   // B03 tests: swap it for a symlink to a bait
 }
 
 final class PNGOptimizer {
@@ -77,6 +95,8 @@ final class PNGOptimizer {
     private let config: Config
     private let queue = DispatchQueue(label: "com.lez.cloppy.optimiser")  // serial: one file at a time
     private var retries: [String: Int] = [:]   // on queue: changed-during-optimisation rounds per path
+    private var debugReplaced = Set<String>()  // on queue (tests, audit B03): paths already
+                                               // swapped once by the replace-before-tag hooks
 
     init(config: Config) {
         self.config = config
@@ -153,40 +173,45 @@ final class PNGOptimizer {
         }
 
         let fm = FileManager.default
+        let folderMode: Bool
+        if case .folderCopy = mode { folderMode = true } else { folderMode = false }
         // (audit A01) The source must be a REGULAR FILE, opened WITHOUT following symlinks
         // (O_NOFOLLOW) — a symlink used to be copied as a link, and oxipng then rewrote the
         // link's target. And (audit A09) the 50 MB ceiling is re-checked HERE, on the very
         // descriptor the bytes come from: the file may have grown since the watcher first
         // measured it. Either problem fails this one file; nothing is written anywhere.
-        let fd = open(sourcePath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        // J13 (audit B03): folder mode KEEPS the descriptor open until the original is
+        // tagged — the marker goes through it (fsetxattr), which needs write access, so the
+        // open asks for O_RDWR there; a read-only original falls back to O_RDONLY and then
+        // fails at the tag step with exactly the error it always had.
+        var fd = open(sourcePath, (folderMode ? O_RDWR : O_RDONLY) | O_NOFOLLOW | O_CLOEXEC)
+        if fd < 0, folderMode, errno == EACCES || errno == EPERM {
+            fd = open(sourcePath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        }
         guard fd >= 0 else {
             let reason = errno == ELOOP
                 ? "not a regular file (symbolic link)"
                 : "cannot read file (\(String(cString: strerror(errno))))"
             return fail(sourcePath, reason)
         }
+        defer { close(fd) }   // (audit B03) held open through publication + tagging
         var st = stat()
         guard fstat(fd, &st) == 0 else {
-            close(fd)
             return fail(sourcePath, "cannot read file (\(String(cString: strerror(errno))))")
         }
         guard (st.st_mode & S_IFMT) == S_IFREG else {
             let kind = PNGOptimizer.fileKindName(st.st_mode)
-            close(fd)
             return fail(sourcePath, "not a regular file (\(kind))")
         }
         guard Int(clamping: st.st_size) <= FolderWatcher.maxBytes else {
-            close(fd)
             return fail(sourcePath, "too large (\(st.st_size) bytes)")
         }
         // The bytes are read from THIS descriptor and kept in memory: the source path is
         // never read again (the "Already optimal" result below reuses them), and no tool can
         // ever reach the original (audit A01).
         guard let sourceData = PNGOptimizer.readAll(fd: fd), !sourceData.isEmpty else {
-            close(fd)
             return fail(sourcePath, "cannot read file")
         }
-        close(fd)
         let before = sourceData.count
         // Snapshot for the changed-during-optimisation guard (folder mode), taken from the
         // same descriptor the bytes came from and compared against a fresh lstat right
@@ -251,7 +276,9 @@ final class PNGOptimizer {
             if case .folderCopy = mode {
                 // Folder mode (§5.2, J02b): the source must still be the file the work copy was
                 // made of — if someone rewrote it while the tools ran, discard the result and
-                // let the watcher retry (up to 3 rounds).
+                // let the watcher retry (up to 3 rounds). An early check (the full stamp)
+                // here avoids publishing a copy the authoritative identity check below
+                // would only remove again.
                 guard unchanged(sourcePath, since: sourceStamp) else { return retryChanged(sourcePath) }
             }
             // Write the copy FIRST (J02b round 2): when the write fails (disk full, no access
@@ -264,16 +291,43 @@ final class PNGOptimizer {
             guard let target = written.target else {
                 return fail(sourcePath, written.error ?? "cannot write copy")
             }
-            if case .folderCopy = mode {
-                // Only now, with the copy safely in the optimized dir, mark the original as
-                // handled: it is never modified, this only adds the marker xattr (§5.2). When
-                // the marker cannot be set (a read-only file), remove the copy again —
+            if folderMode {
+                // J13 (audit B03): only now, with the copy published, mark the original as
+                // handled — through the DESCRIPTOR the bytes came from, and only after
+                // confirming the path still names that same inode (lstat dev+ino vs the
+                // open-time fstat). A replacement (a new file, or a symlink planted over the
+                // path) gets NO marker, the published copy is removed again and the run
+                // retries as "changed during optimisation": the replacement deserves its
+                // own optimisation, an unrelated symlink target must never be touched, and
+                // fsetxattr never follows anything.
+                // The two --debug-fail hooks swap the source right here to exercise it —
+                // ONCE per path (a real race replaces a file once; every retry after that
+                // must process the replacement normally).
+                if config.debugFail == .replaceBeforeTag || config.debugFail == .symlinkBeforeTag,
+                   !debugReplaced.contains(sourcePath) {
+                    debugReplaced.insert(sourcePath)
+                    PNGOptimizer.debugReplaceSource(at: sourcePath, with: sourceData,
+                                                    asSymlink: config.debugFail == .symlinkBeforeTag)
+                }
+                var now = stat()
+                guard lstat(sourcePath, &now) == 0,
+                      now.st_dev == st.st_dev, now.st_ino == st.st_ino else {
+                    try? fm.removeItem(atPath: target)
+                    return retryChanged(sourcePath)
+                }
+                // When the marker cannot be set (a read-only file), remove the copy again —
                 // nothing may be left in the optimized dir — and fail exactly as before.
-                // --debug-fail tag-original fails this step on purpose (tests, audit A06).
-                var tagError = Xattr.set(PNGOptimizer.tag, path: sourcePath)
-                if config.debugFail == .tagOriginal { tagError = "debug-fail tag-original" }
+                // --debug-fail tag-original fails this step on purpose (tests, audit A06);
+                // J13: the injection comes BEFORE the real fsetxattr now, so the simulated
+                // failure really leaves the original untagged (tests/J10.sh N6 agrees).
+                var tagError: String?
+                if config.debugFail == .tagOriginal {
+                    tagError = "debug-fail tag-original"
+                } else {
+                    tagError = Xattr.set(PNGOptimizer.tag, fd: fd)
+                }
                 if let reason = tagError {
-                    try? FileManager.default.removeItem(atPath: target)
+                    try? fm.removeItem(atPath: target)
                     return fail(sourcePath, "cannot set xattr \(PNGOptimizer.tag): \(reason)")
                 }
             }
@@ -523,6 +577,25 @@ final class PNGOptimizer {
     }
 
     // MARK: - helpers
+
+    // Tests only (audit B03): swap the source path for a different inode right before the
+    // tag step — a brand-new file with the same bytes, or a symlink to a bait file next to
+    // it (the bait is NOT .png-suffixed, so no watcher ever picks it up). Exactly the
+    // replacement race the descriptor-based tagging must survive; driven with
+    // --debug-fail replace-before-tag / symlink-before-tag.
+    static func debugReplaceSource(at path: String, with data: Data, asSymlink: Bool) {
+        unlink(path)
+        if asSymlink {
+            let bait = path + ".bait"
+            if PNGOptimizer.writeNewFile(at: bait, data: data, mode: 0o644) {
+                symlink(bait, path)
+                Log.write("debug: source replaced by a symlink right before tagging: \(path)")
+            }
+        } else {
+            _ = PNGOptimizer.writeNewFile(at: path, data: data, mode: 0o644)
+            Log.write("debug: source replaced by a new file right before tagging: \(path)")
+        }
+    }
 
     private struct ToolRun {
         let code: Int32

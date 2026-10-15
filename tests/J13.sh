@@ -521,15 +521,16 @@ if wait_for "changed during optimisation, retrying $WATCH/baitme.png" 30; then
 else
   check R3b-bait-untouched 0 "no 'changed during optimisation, retrying' line within 30 s"
 fi
-# The retry refuses the symlink; the bait NEVER gets a marker.
-if wait_for "error $WATCH/baitme.png: not a regular file (symbolic link)" 30; then
-  R3B_BAIT_TAG2=0; tagged "$BAIT" && R3B_BAIT_TAG2=1
-  R3B_LEFT2=$(ls -A "$OPT" | wc -l | tr -d ' ')
-  check R3b-symlink-refused $(( R3B_BAIT_TAG2 == 0 && R3B_LEFT2 == 0 )) \
-    "retry refused the symlink; bait marker=$R3B_BAIT_TAG2 (need 0), out dir holds $R3B_LEFT2 file(s)"
-else
-  check R3b-symlink-refused 0 "no symlink error line within 30 s (last baitme line: $(grep baitme.png "$LOG" | tail -1 | cut -c1-100))"
-fi
+# The retry hands the symlink back to the watcher's stability wait, which refuses it as
+# non-regular (the J10 N3 policy: watched symlinks are skipped silently) — the bait NEVER
+# gets a marker, nothing is ever written, and the path is never optimised through the link.
+sleep 3
+R3B_OPT_LINES=$(count_log "optimised $OPT/baitme.png ")
+R3B_BAIT_TAG2=0; tagged "$BAIT" && R3B_BAIT_TAG2=1
+R3B_LEFT2=$(ls -A "$OPT" | wc -l | tr -d ' ')
+R3B_ALIVE=0; kill -0 $APP_PID 2>/dev/null && R3B_ALIVE=1
+check R3b-symlink-refused $(( R3B_BAIT_TAG2 == 0 && R3B_LEFT2 == 0 && R3B_OPT_LINES == 0 && R3B_ALIVE )) \
+  "retry refused the symlink: optimised lines=$R3B_OPT_LINES, bait marker=$R3B_BAIT_TAG2 (need 0), out dir holds $R3B_LEFT2 file(s), app alive=$R3B_ALIVE"
 stop_app_checked R3b-stop
 
 # ================================================================ R4: the render-check deadline (B04)

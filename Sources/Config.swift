@@ -106,7 +106,9 @@ struct Config {
         "                              proving the main thread stays responsive while it is pending",
         "                              (tests)",
         "  --debug-fail <step>         tests only: make one publishing step fail — tag-copy,",
-        "                              publish or tag-original (nothing may be left behind)",
+        "                              publish or tag-original (nothing may be left behind);",
+        "                              replace-before-tag / symlink-before-tag swap the source",
+        "                              right before tagging (audit B03 race simulations)",
         "  --debug-failure-cap <n>     tests only: cap the failure memory at <n> records",
         "                              instead of 1000 (the oldest records drop first)",
         "  --debug-default-root <dir>  tests: build the default settings (monitored folder,",
@@ -210,7 +212,8 @@ struct Config {
                     debugSlowDragRead = seconds
                 case "--debug-fail":
                     guard let step = DebugFail(rawValue: value) else {
-                        usageError("--debug-fail needs tag-copy, publish or tag-original, got: \(value)")
+                        usageError("--debug-fail needs tag-copy, publish, tag-original, "
+                            + "replace-before-tag or symlink-before-tag, got: \(value)")
                     }
                     debugFail = step
                 case "--debug-failure-cap":
