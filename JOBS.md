@@ -519,3 +519,4 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   renamed,…]`; Q5 failing first (59/1 isolating the bug). Supervisor re-run (started 06:55): the Mac slept (`pmset`
   sleep 1, maintenance sleep/DarkWake; J12 took 43 min) → J12 58/2 = two waits whose deadline expired during sleep
   ("never reached 3 (last: 3)"); the run then hit the 1 h limit inside J11. Re-run under `caffeinate -i` (on AC).
+- J12 merged: `02ce8bb` on 2026-10-15 (see DECISIONS.md #23 for the partial re-verification). Live install = user.

@@ -387,7 +387,7 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J09b | 5 | `~/Customization/screenshot-cleanup`: OptimizedPics → `~/Documents/CloppyBk` (2026-10-14; PDFs included, same 30-day rule) | cleanup tests | reinstall: **user OK first** |
 | J10 | 5 | Audit fixes (AUDIT-1: A01–A06, A09, A10; §5.1 Safety rules, §6 installer row) before J05 | failing-first tests per finding; J02/J03/J07 all pass | **merged 2026-10-14**; reinstalling the live app: **user OK first** |
 | J11 | 5 | Settings window (§5.6): monitored folders, PNG/PDF output folders, settings.json, LaunchAgent without --watch; default output ~/Documents/CloppyBk | settings tests; all suites pass | **merged 2026-10-14** (`c7867fc`); live install: **user OK first** |
-| J12 | 5 | Audit leftovers: A07 (pause: event path + survives restart), A12 (failure memory pruned); A08 in screenshot-cleanup as J09c; A11 mitigated by J10 (install.sh pairing/isolation) | failing-first tests; all suites pass | live install: user |
+| J12 | 5 | Audit leftovers: A07 (pause: event path + survives restart), A12 (failure memory pruned); A08 in screenshot-cleanup as J09c; A11 mitigated by J10 (install.sh pairing/isolation) | failing-first tests; all suites pass | **merged 2026-10-15** (`02ce8bb`); live install: user |
 
 Jobs may be split further if a worker struggles; record that in `JOBS.md`. Pushing / creating the GitHub
 repo only when the user asks.
