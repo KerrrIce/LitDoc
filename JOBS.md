@@ -570,3 +570,11 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Supervisor: side effects none (pid, settings sha, cache, log, folders); verified C01 (print, rc 0 ×2), C02 and C05
   in code; QC appended; committed for the auditor; merged `65cdf36`; schedule deleted; worktree/project removed.
 - J14 (C01–C05 + quiet ignored-drag log) dispatched — DECISIONS #28.
+- J14 round 1 (`8965d4e` … `fb5a174`): C01 every effective test destination resolved physically and refused if it is
+  or lies in a live location (incl. the folders in the real settings.json, read via `python3 -I`); C02 async drop
+  fallback discards a changed pasteboard; C03 hover without snapshot answers from types only + background
+  correction; C04 combined warnings; C05 errno preserved; ignored-drag lines only with --debug-commands. Failing first
+  24/18. Worker: all ten suites 821/0. Supervisor runs: J14 42/0, J13 79/0, J12 60/0, J06 103/0, J11 104/0, J10 85/0,
+  J02 76/0, J03 121/0, J07 66/0, **J05 84/1 D11-still-hides** → real bug: the background correction resets the
+  highlight but not `dropInProgress`, so after hovering a non-droppable file a mouse-up leaves the zone up until the
+  2 s safety net → round 2.
