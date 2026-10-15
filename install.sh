@@ -32,7 +32,15 @@
 #                     --log/--optimized-dir not given lands under the prefix; one pointing
 #                     at the real cache, log, CloppyBk or ScreenShots is refused
 #   -- <args…>        extra app arguments appended after the fixed ones (a test layout's
-#                     --debug-commands follows --watch <dir>)
+#                     --debug-commands follows --watch <dir>). Each isolation-critical
+#                     option (--cache-dir, --log, --optimized-dir, --pdf-dir,
+#                     --settings-file) at most ONCE, and --watch never here (audit B01).
+#
+# A test layout's --prefix is resolved through existing symlinks (deepest existing
+# ancestor) and refused when it names ~/Library/Application Support/Cloppy, anything
+# inside it, or ~/Library/LaunchAgents — in install, uninstall and --print mode alike,
+# before any launchctl call or deletion; a --settings-file pointing at the real store is
+# refused the same way (audit B01).
 #
 # Every value that lands in the plist is XML-escaped (audit A10), and the new plist is
 # written to <plist>.tmp and `plutil -lint`ed BEFORE the old job is booted out — a plist
@@ -131,6 +139,24 @@ resolved_path() {
   print -r -- "/${(j:/:)stack}"
 }
 
+# (audit B01) Physical resolution like Cloppy's Config.resolving: realpath of the DEEPEST
+# EXISTING ANCESTOR, with the not-yet-existing tail re-attached — so a --prefix that does
+# not exist yet still compares equal to its future real spelling, and a symlink alias
+# anywhere on the way (existing) is followed to what it actually names.
+resolve_existing() {
+  local candidate=${1/#\~\//$HOME\/} base
+  local -a tail
+  while true; do
+    if base=$(realpath -q -- "$candidate"); then
+      print -r -- "${base}${tail:+/${(j:/:)tail}}"
+      return
+    fi
+    [[ $candidate == / ]] && { print -r -- "$candidate"; return; }
+    tail=("${candidate:t}" "${tail[@]}")
+    candidate=${candidate:h}
+  done
+}
+
 # Refuse dangerous targets outright: a typo in --prefix/--watch must never delete, install
 # into or watch /, the home directory, ~/Library or ~/Documents — and only Cloppy's own
 # labels may be booted in or out.
@@ -163,6 +189,23 @@ if (( TEST_LAYOUT )) && [[ $LABEL == com.lez.cloppy ]]; then
   exit 64
 fi
 
+# (audit B01) A TEST layout never touches the production destinations, however the prefix
+# is spelled: resolve it through existing symlinks (resolve_existing — an alias of
+# ~/Library/Application Support/Cloppy counts) and refuse it when it names the production
+# app folder, anything inside it, or ~/Library/LaunchAgents. This guards install, uninstall
+# (rm -rf "$APP") AND --print alike, before any launchctl call or deletion.
+if (( TEST_LAYOUT )); then
+  RESOLVED_PREFIX=$(resolve_existing "$PREFIX")
+  for PROD_DANGER in "$HOME/Library/Application Support/Cloppy" "$HOME/Library/LaunchAgents"; do
+    RESOLVED_DANGER=$(resolve_existing "$PROD_DANGER")
+    if [[ $RESOLVED_PREFIX == "$RESOLVED_DANGER" || $RESOLVED_PREFIX == "$RESOLVED_DANGER"/* ]]; then
+      echo "install.sh: refusing: test --prefix must not be $PROD_DANGER or inside it" >&2
+      echo "  (resolved to $RESOLVED_PREFIX; a test layout installs under its own scratch prefix)" >&2
+      exit 64
+    fi
+  done
+fi
+
 APP="$PREFIX/Cloppy.app"
 BIN="$APP/Contents/MacOS/Cloppy"
 if (( TEST_LAYOUT )); then
@@ -181,6 +224,7 @@ REAL_WATCH="$HOME/Documents/ScreenShots"
 REAL_CACHE="$HOME/Library/Caches/Cloppy"
 REAL_LOG="$HOME/Library/Logs/cloppy.log"
 REAL_OPT="$HOME/Documents/CloppyBk"   # the user renamed OptimizedPics (PLAN §1/§6)
+REAL_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"
 
 # The value given to <flag> in EXTRA_ARGS ("--flag value"), empty when absent.
 extra_arg_value() {
@@ -192,6 +236,33 @@ extra_arg_value() {
     fi
   done
   return 0
+}
+
+# (audit B01) Isolation-critical options may appear AT MOST ONCE in the `--` extras, and
+# --watch never there (only via install.sh's own flag): the app keeps the LAST value of a
+# repeated option while extra_arg_value reports the first, so a duplicate could quietly
+# aim a test layout at the real watch/cache/log/output/settings. Counted on the RAW extras
+# (before the auto-append below adds its single scratch copies).
+check_extra_duplicates() {
+  local flag i count
+  count=0
+  for (( i = 1; i <= ${#EXTRA_ARGS[@]}; i++ )); do
+    [[ ${EXTRA_ARGS[i]} == --watch ]] && count=$(( count + 1 ))
+  done
+  if (( count > 0 )); then
+    echo "install.sh: refusing: --watch belongs to install.sh's own flag, never in the -- extras" >&2
+    exit 64
+  fi
+  for flag in --cache-dir --log --optimized-dir --pdf-dir --settings-file; do
+    count=0
+    for (( i = 1; i <= ${#EXTRA_ARGS[@]}; i++ )); do
+      [[ ${EXTRA_ARGS[i]} == $flag ]] && count=$(( count + 1 ))
+    done
+    if (( count > 1 )); then
+      echo "install.sh: refusing: $flag appears $count times in the -- extras (at most once — duplicates could reach the real paths)" >&2
+      exit 64
+    fi
+  done
 }
 
 # (install and print mode — an uninstall takes no --watch and removes exactly what a previous
@@ -219,6 +290,16 @@ if (( TEST_LAYOUT )) && [[ $MODE == install || $MODE == print ]]; then
   fi
   if [[ -n $ARG_OPT && $(resolved_path "$ARG_OPT") == $(resolved_path "$REAL_OPT") ]]; then
     echo "install.sh: refusing: test --optimized-dir must not be the real output folder $REAL_OPT" >&2
+    exit 64
+  fi
+  # (audit B01) the extras carry each isolation-critical option at most once, and --watch
+  # never; and a --settings-file must not point at the real store (the test agent would
+  # read and rewrite the live settings).
+  check_extra_duplicates
+  ARG_SETTINGS=$(extra_arg_value --settings-file)
+  if [[ -n $ARG_SETTINGS ]] \
+     && [[ $(resolve_existing "$ARG_SETTINGS") == $(resolve_existing "$REAL_SETTINGS") ]]; then
+    echo "install.sh: refusing: test --settings-file must not be the real store $REAL_SETTINGS" >&2
     exit 64
   fi
   # Anything not given moves under the prefix, so a test agent never writes into the real
