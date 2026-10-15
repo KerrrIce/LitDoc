@@ -92,6 +92,10 @@ From J11 (installed):
       the refusal when an output is a monitored folder.
 From J12 (after the next install):
 - [ ] Pause, quit Cloppy from its menu, log out/in (or wait for a restart) → it comes back paused.
+From J13 + J14 (with the same Cloppy install):
+- [ ] Drag a .txt (or any non-PNG/PDF file) over the zone → it may light up for a moment, then goes dark; letting go
+      elsewhere hides the zone at once; dropping it there does nothing.
+- [ ] Your log (Menu → Open log) no longer gets a "drag ignored" line for every unrelated drag.
 From J09c (needs the cleanup's `./install.sh` in `~/Customization/screenshot-cleanup`):
 - [ ] Nothing to see — the next login's cleanup log should look as before.
 
