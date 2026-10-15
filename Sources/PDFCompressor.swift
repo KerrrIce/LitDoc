@@ -15,7 +15,9 @@
 // re-measured 2026-10-14 and does NOT drop the paper's figures, worst page 0.9 %).
 // Logging (§5.3, grep-able like the PNG lines):
 //   "source <original>"                                       before the result line (drops)
-//   "compressed <copy> <before> -> <after> bytes (-NN%) dpi=<n>[ warning pages=9, 33]"
+//   "compressed <copy> <before> -> <after> bytes (-NN%) dpi=<n>" + every warning category
+//   that applies, combined (J14, audit C04): "warning pages=9, 33", "warning unchecked
+//   pages=2", "warning (render check timed out after N s)", "warning (gs reported an error)"
 //   "already optimal <original> [pdf]"                        not smaller → NO copy
 //   "error <original>: <message>"                             any failure
 
@@ -133,8 +135,8 @@ final class PDFCompressor {
         do {
             try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
             let inURL = workDir.appendingPathComponent("in.pdf")
-            guard PNGOptimizer.writeNewFile(at: inURL.path, data: sourceData, mode: 0o600) else {
-                return fail(sourcePath, "cannot write work file \(inURL.path)")
+            if let reason = PNGOptimizer.writeNewFile(at: inURL.path, data: sourceData, mode: 0o600) {
+                return fail(sourcePath, "cannot write work file \(inURL.path): \(reason)")
             }
 
             // 2. PDFKit BEFORE gs (§5.3 step 1): refuse encrypted PDFs outright; a document
@@ -243,21 +245,36 @@ final class PDFCompressor {
         var line = "compressed \(target) \(before) -> \(result.count) bytes "
             + "(\(PDFCompressor.percent(before, result.count))) dpi=\(dpi)"
         let pageList = { (pages: [Int]) in pages.map(String.init).joined(separator: ", ") }
-        var warning: String?
+        // J14 (audit C04): the categories are COMBINED, never chosen between — a document
+        // can lose ink on some pages and have others that were never checked (and gs can
+        // report an error on top); one `else if` used to hide everything but the first.
+        // The log line keeps its single-category spellings ("warning pages=1",
+        // "warning unchecked pages=2", …) and composes them after ONE "warning" keyword;
+        // the card/one-shot warning carries the same lists in prose, joined with "; ".
+        var lineParts: [String] = []
+        var warningParts: [String] = []
+        if !warningPages.isEmpty {
+            lineParts.append("pages=\(pageList(warningPages))")
+            warningParts.append("Check pages \(pageList(warningPages))")
+        }
+        if !uncheckedPages.isEmpty {
+            lineParts.append("unchecked pages=\(pageList(uncheckedPages))")
+            warningParts.append("not checked: pages \(pageList(uncheckedPages))")
+        }
         if renderTimedOut {
-            line += " warning (render check timed out after "
-                + "\(PNGOptimizer.secondsText(config.gsTimeout)) s)"
-            warning = "not checked — render check timed out after "
-                + "\(PNGOptimizer.secondsText(config.gsTimeout)) s"
-        } else if !warningPages.isEmpty {
-            line += " warning pages=\(pageList(warningPages))"
-            warning = "Check pages \(pageList(warningPages))"
-        } else if gsError {
-            line += " warning (gs reported an error)"
-            warning = "Check the whole document (gs reported an error)"
-        } else if !uncheckedPages.isEmpty {
-            line += " warning unchecked pages=\(pageList(uncheckedPages))"
-            warning = "not checked (could not render pages \(pageList(uncheckedPages)))"
+            lineParts.append("(render check timed out after "
+                + "\(PNGOptimizer.secondsText(config.gsTimeout)) s)")
+            warningParts.append("not checked — render check timed out after "
+                + "\(PNGOptimizer.secondsText(config.gsTimeout)) s")
+        }
+        if gsError {
+            lineParts.append("(gs reported an error)")
+            warningParts.append("Check the whole document (gs reported an error)")
+        }
+        var warning: String?
+        if !lineParts.isEmpty {
+            line += " warning " + lineParts.joined(separator: " ")
+            warning = warningParts.joined(separator: "; ")
         }
         Log.write(line)
         let status = PDFCompressor.statusLine(before: before, after: result.count)
