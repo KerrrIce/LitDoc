@@ -34,12 +34,12 @@ enum Xattr {
         return code == 0 ? nil : String(cString: strerror(errno))
     }
 
-    // J13 (audit B03): tag THROUGH a descriptor — the file opened O_NOFOLLOW at the start of
-    // the pipeline, kept open until now. fsetxattr never follows a symlink and always names
-    // the inode the bytes came from; the caller verifies the path still does (lstat vs
-    // fstat) first. fsetxattr needs write access on the descriptor, so folder mode opens its
-    // source O_RDWR (with an O_RDONLY fallback for read-only originals — they fail here
-    // with exactly the error they always had).
+    // J13 (audit B03): tag THROUGH a descriptor — the file opened O_NOFOLLOW (read-only)
+    // at the start of the pipeline, kept open until now. fsetxattr never follows a symlink
+    // and always names the inode the bytes came from; the caller verifies the path still
+    // does (lstat vs fstat) first. The descriptor may be O_RDONLY — macOS checks the FILE's
+    // permissions, not the open mode: a writable original is tagged fine, a read-only one
+    // fails with EACCES "Permission denied", exactly like the old path-based setxattr.
     @discardableResult
     static func set(_ name: String, fd: Int32, value: String = "true") -> String? {
         var value = value
@@ -181,17 +181,14 @@ final class PNGOptimizer {
         // descriptor the bytes come from: the file may have grown since the watcher first
         // measured it. Either problem fails this one file; nothing is written anywhere.
         // J13 (audit B03): folder mode KEEPS the descriptor open until the original is
-        // tagged — the marker goes through it (fsetxattr), which needs write access, so the
-        // open asks for O_RDWR there; a read-only original falls back to O_RDONLY and then
-        // fails at the tag step with exactly the error it always had.
+        // tagged — the marker goes through it (fsetxattr works on a read-only descriptor;
+        // macOS checks the file's permissions, not the open mode, so a read-only original
+        // fails at the tag step with exactly the error it always had).
         // J13 (audit B05): O_NONBLOCK so the open itself can never hang — a FIFO named
         // .png (no writer yet) used to block here, before any deadline started; the fstat
-        // below rejects it right away. Cleared again before reading.
-        var fd = open(sourcePath,
-                      (folderMode ? O_RDWR : O_RDONLY) | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
-        if fd < 0, folderMode, errno == EACCES || errno == EPERM {
-            fd = open(sourcePath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
-        }
+        // below rejects it right away. Cleared again before reading. The source is NEVER
+        // opened for writing, in any mode — a file Cloppy must never modify.
+        let fd = open(sourcePath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard fd >= 0 else {
             let reason = errno == ELOOP
                 ? "not a regular file (symbolic link)"

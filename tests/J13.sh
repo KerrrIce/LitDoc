@@ -552,6 +552,36 @@ check R3b-symlink-refused $(( R3B_BAIT_TAG2 == 0 && R3B_LEFT2 == 0 && R3B_OPT_LI
   "retry refused the symlink: optimised lines=$R3B_OPT_LINES, bait marker=$R3B_BAIT_TAG2 (need 0), out dir holds $R3B_LEFT2 file(s), app alive=$R3B_ALIVE"
 stop_app_checked R3b-stop
 
+# 3c (J13 round 2): the source is opened READ-ONLY in every mode — never O_RDWR/O_WRONLY
+# (a file Cloppy must never modify; fsetxattr on an O_RDONLY descriptor works whenever the
+# user may write the file's xattrs). A read-only original keeps the exact old error text;
+# a writable one is still tagged through the descriptor.
+R3=$S/r3c
+rm -rf "$R3"; mkdir -p "$R3/watch" "$R3/out"
+WATCH=$(realpath "$R3/watch"); OPT=$R3/out; TAG=r3c
+cp "$REF" "$WATCH/writable.png"; chmod u+w "$WATCH/writable.png"
+cp "$OTHER" "$WATCH/locked.png"; chmod 444 "$WATCH/locked.png"
+start_app
+if wait_started 15; then check R3c-start 1 "app started for the read-only/writable tag checks"; else check R3c-start 0 "app did not start"; fi
+if wait_for "error $WATCH/locked.png: cannot set xattr com.lez.cloppy.optimised: Permission denied" 30; then
+  R3C_TAG=0; tagged "$WATCH/locked.png" && R3C_TAG=1
+  check R3c-readonly-error-text 1 "read-only original: $(grep -F "error $WATCH/locked.png" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+else
+  check R3c-readonly-error-text 0 "no exact 'cannot set xattr …: Permission denied' line for locked.png (last: $(grep locked.png "$LOG" | tail -1 | cut -c1-110))"
+  R3C_TAG=0; tagged "$WATCH/locked.png" && R3C_TAG=1
+fi
+check R3c-readonly-untagged $(( R3C_TAG == 0 )) "the read-only original carries no marker (marker=$R3C_TAG)"
+check R3c-readonly-nothing-left $(( $(ls "$OPT" | grep -c '^locked') == 0 )) "no locked* copy in out (holds: $(ls "$OPT" | tr '\n' ' '))"
+if wait_for "optimised $OPT/writable.png " 30; then
+  R3C_WTAG=0; tagged "$WATCH/writable.png" && R3C_WTAG=1
+  R3C_COPYTAG=0; [[ $(xattr -p com.lez.cloppy.optimised "$OPT/writable.png" 2>/dev/null) == true ]] && R3C_COPYTAG=1
+  check R3c-writable-tagged $(( R3C_WTAG == 1 && R3C_COPYTAG == 1 )) \
+    "the writable original is still tagged through the read-only descriptor (original marker=$R3C_WTAG, copy tagged=$R3C_COPYTAG): $(grep -F "optimised $OPT/writable.png" "$LOG" | tail -1 | sed 's/^[^ ]* //' | cut -c1-90)"
+else
+  check R3c-writable-tagged 0 "writable.png never optimised"
+fi
+stop_app_checked R3c-stop
+
 # ================================================================ R4: the render-check deadline (B04)
 
 R4=$S/r4
@@ -808,6 +838,21 @@ else
 fi
 dbg drag-up
 stop_app_checked R8-stop
+
+# ================================================================ R9: static source check (J13 round 2)
+# The user's source must NEVER be opened for writing, in any mode. Checked at STATEMENT
+# level (opens span lines): any statement mentioning O_RDWR/O_WRONLY must also carry
+# O_CREAT — i.e. it creates one of Cloppy's OWN work/temp files (writeNewFile's
+# O_WRONLY|O_CREAT|O_EXCL), never opens the user's source. A read-write source open in
+# any spelling fails here. The twin asserts the guarded read-only flags survive.
+R9_WRITABLE=$(cat "$ROOT/Sources/PNGOptimizer.swift" "$ROOT/Sources/PDFCompressor.swift" \
+  | perl -0777 -ne 'for (split /;/) { s/\s+/ /g; print "$_\n" if /O_(?:RDWR|WRONLY)/ && !/O_CREAT/ }')
+R9_RDONLY=$(grep -cE 'O_RDONLY \| O_NOFOLLOW \| O_CLOEXEC \| O_NONBLOCK' \
+  "$ROOT/Sources/PNGOptimizer.swift")
+R9_RDONLY_PDF=$(grep -cE 'O_RDONLY \| O_NOFOLLOW \| O_CLOEXEC \| O_NONBLOCK' \
+  "$ROOT/Sources/PDFCompressor.swift")
+check R9-source-never-writable $(( ${#R9_WRITABLE} == 0 && R9_RDONLY >= 1 && R9_RDONLY_PDF >= 1 )) \
+  "no statement opens anything read-write without O_CREAT (offenders: ${R9_WRITABLE:-none}); the guarded source opens stay O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK (png=$R9_RDONLY, pdf=$R9_RDONLY_PDF)"
 
 # ================================================================ hygiene
 
