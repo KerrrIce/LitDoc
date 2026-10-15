@@ -107,3 +107,14 @@ From J09c (needs the cleanup's `./install.sh` in `~/Customization/screenshot-cle
     the file is really gone) plus a debug-command option. *Overnight the idle Mac stretched one suite from 6 to
     47 minutes even under `caffeinate -i`, so the full set could not finish within the 1-hour limit.* The 3 am
     audit runs the suites again where it needs evidence.
+24. **Fix the second audit's findings without asking?** → yes: all eight (B01–B08) plus a test-injection bug, in one
+    job J13 (2026-10-15). *They are confirmed defects in what was built (two High: a test install could target the
+    live app; nested monitored folders crash), and you authorised finishing the work.* Within it:
+    - **A PDF whose page-by-page check runs out of time** → the compressed copy is still saved, with the warning
+      "not checked — render check timed out" (B04). *Losing a good compression because the check was slow is
+      worse than a clear warning.* — Change: "no copy when the check can't finish".
+    - **Nested monitored folders** (a folder and one inside it) → supported, each watcher handles only its own
+      direct files (B02). — Change: "refuse nested folders in Settings".
+25. **PLAN §5.7 wording** → corrected: a screenshot original does carry Cloppy's marker xattr; a clipboard tool
+    must recognise a restored item by the pasteboard type `com.lez.cloppy.restored`, not by the file. *Spotted
+    by the audit; the code was already right.*

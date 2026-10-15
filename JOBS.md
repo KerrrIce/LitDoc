@@ -525,3 +525,11 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Past the 3 am mark when all jobs were merged → dispatched immediately (user's rule). `codex/gpt-6-astra`, thinking
   high, mode auto; worktree `job/audit-2` at `2e3ada1`; brief `/tmp/cloppy-qc/briefs/AUDIT2.md`; output
   `notes/audit-2026-10-15-gpt-6-astra.md`. `caffeinate -i -t 7000` running meanwhile (AC power).
+- AUDIT-2 finished: `notes/audit-2026-10-15-gpt-6-astra.md`, 8 findings (B01 High installer can target the live app;
+  B02 High nested monitored folders → SIGTRAP; B03–B08 Medium: source tag by path, render deadline (1 s → 10.8 s ok),
+  FIFO blocks, rescan while paused, running card auto-hides on hover-out, main-thread destination reads) + a
+  fault-injection order bug + §5.7 wording. First-audit matrix: A01/A02/A04/A06/A07/A09/A10/A12/A13 fixed;
+  A03/A05/A08/A11 partly. Supervisor approved 4 escalations after reading each probe (all under /tmp/cloppy-audit2,
+  named pasteboards, own PIDs; live pid 12394 unchanged). Verified B01 (print), B02/B06/B07/test-order (code);
+  QC table appended; committed for the auditor (sandbox). Merged `28d2c5a`. PLAN §5.7 wording corrected.
+- J13 (fix all of it) dispatched — DECISIONS.md #24.

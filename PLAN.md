@@ -275,8 +275,10 @@ file marker — Cloppy never talks to it and works the same whether cbp runs or 
 - Normal paste keeps working: PNG results also carry `public.png` data; PDF results are a file item like the
   one Finder makes when copying a file (file URL + path; no PDF data).
 - "Restore original" puts the untouched original on the clipboard with the type `com.lez.cloppy.restored`
-  instead of `com.lez.cloppy.optimised` — it is not an optimised file, and the original has no marker. (Cloppy
-  still recognises its own write, which the deferred clipboard watcher needs.)
+  instead of `com.lez.cloppy.optimised` — it is not an optimised file. (A screenshot original does carry the
+  marker xattr — that is how Cloppy knows it processed it — so cbp must go by the pasteboard type, not by the
+  file's xattr, for a restored item. Corrected 2026-10-15 after AUDIT-2. Cloppy still recognises its own
+  write, which the deferred clipboard watcher needs.)
 - The "Copy results to the clipboard" switch (§5.6) governs every automatic write; off → no clipboard write,
   files and markers unchanged.
 
