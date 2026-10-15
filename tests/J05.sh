@@ -443,14 +443,30 @@ sleep 0.4
 sleep 0.3
 dump_now
 check D11-exit $(( $(zone_field highlighted) == 0 )) "drop-exit → highlighted=$(zone_field highlighted)"
-"$S/postdebug" "drop-hover $S/drop/notes.txt"
-sleep 0.3
+# J14 r2: a no-snapshot hover is provisionally accepted (types only) and corrected in
+# the background. Refresh the drag event first (a new snapshot for it exists; the 2 s
+# safety net stays far away), then WAIT for the correction before the mouse-up —
+# D11-still-hides must test the drag-up itself, not the correction's timing or the net,
+# and the correction must release the mouse-up again (dropInProgress) for a non-droppable
+# drag: hovering a .txt and letting go elsewhere must hide the zone at once.
+"$PBWRITE" "$DRAGPB" "file=$S/drop/ref.png"
+"$S/postdebug" drag-moved
+sleep 0.5
+"$S/postdebug" "drop-hover $S/drop/notes.txt"   # new pasteboard → no snapshot → provisional
+D11_CORRECTED=0
+for i in {1..20}; do
+  dump_now
+  [[ $(zone_field highlighted) == 0 ]] && { D11_CORRECTED=1; break; }
+  sleep 0.25
+done
+check D11-hover-txt $(( D11_CORRECTED )) "drop-hover txt: provisional highlight corrected off main (highlighted=$(zone_field highlighted))"
 dump_now
-check D11-hover-txt $(( $(zone_field highlighted) == 0 )) "drop-hover txt → highlighted=$(zone_field highlighted)"
+D11_VISIBLE=$(zone_field visible)
 "$S/postdebug" drag-up
 sleep 0.3
 dump_now
-check D11-still-hides $(( $(zone_field visible) == 0 )) "drag-up after the hover round → visible=$(zone_field visible)"
+check D11-still-hides $(( D11_VISIBLE == 1 && $(zone_field visible) == 0 )) \
+  "drag-up after the corrected .txt hover: visible $D11_VISIBLE -> $(zone_field visible) (the mouse-up hides the zone again)"
 
 # ---------------------------------------------------------------- D15 draggingUpdated never re-reads
 # Acceptance is decided ONCE per drag (draggingEntered, keyed by the dragging sequence

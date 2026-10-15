@@ -381,13 +381,14 @@ final class Settings {
             return false
         }
         let tmp = (dir as NSString).appendingPathComponent(".settings.json.tmp-\(UUID().uuidString)")
-        guard PNGOptimizer.writeNewFile(at: tmp, data: data, mode: 0o644) else {
-            Log.write("settings: cannot write \(tmp): \(String(cString: strerror(errno)))")
+        if let reason = PNGOptimizer.writeNewFile(at: tmp, data: data, mode: 0o644) {
+            Log.write("settings: cannot write \(tmp): \(reason)")
             return false
         }
-        guard rename(tmp, file) == 0 else {
+        if rename(tmp, file) != 0 {
+            let reason = String(cString: strerror(errno))   // captured before the cleanup unlink
             unlink(tmp)
-            Log.write("settings: cannot write \(file): \(String(cString: strerror(errno)))")
+            Log.write("settings: cannot write \(file): \(reason)")
             return false
         }
         return true

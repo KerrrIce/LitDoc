@@ -125,11 +125,15 @@ final class DragMonitor {
         // A drag carrying Cloppy's marker (a card's drag-out, J05) never shows the zone.
         // Types are metadata only — no data is fetched, so no sandbox machinery wakes up.
         if (pasteboard.types ?? []).contains(marker) {
-            DispatchQueue.main.async { Log.write("drag ignored (Cloppy marker)") }
+            DispatchQueue.main.async { [weak self] in
+                self?.logIgnoredDrag("Cloppy marker")
+            }
             return
         }
         for item in pasteboard.pasteboardItems ?? [] where item.types.contains(marker) {
-            DispatchQueue.main.async { Log.write("drag ignored (Cloppy marker)") }
+            DispatchQueue.main.async { [weak self] in
+                self?.logIgnoredDrag("Cloppy marker")
+            }
             return
         }
         let files = (pasteboard.readObjects(forClasses: [NSURL.self],
@@ -140,16 +144,26 @@ final class DragMonitor {
         }
         DispatchQueue.main.async { [weak self] in
             guard pasteboard.changeCount == count else {
-                Log.write("drag ignored (pasteboard changed during the read)")   // stale drag
+                self?.logIgnoredDrag("pasteboard changed during the read")   // stale drag
                 return
             }
             self?.dragSnapshot = DragSnapshot(count: count, urls: droppable)
             guard !droppable.isEmpty else {
-                Log.write("drag ignored (no PNG or PDF in drag)")
+                self?.logIgnoredDrag("no PNG or PDF in drag")
                 return
             }
             self?.zone.show(on: screen)
         }
+    }
+
+    // J14 (supervisor, live-log noise): the per-drag "drag ignored (…)" lines are
+    // test/QC diagnostics — the installed app logs nothing for a drag it simply ignores
+    // (dozens of "no PNG or PDF" lines a day for nothing), while tests (always with
+    // --debug-commands) keep seeing them. The "zone shown/hidden" and drop lines stay
+    // unconditional. Main thread only (called from the main hops above).
+    private func logIgnoredDrag(_ why: String) {
+        guard config.debugCommands else { return }
+        Log.write("drag ignored (\(why))")   // the ONLY "drag ignored" write (J14/C6)
     }
 
     // The last completed background read: the drag pasteboard's changeCount when it was
@@ -229,9 +243,12 @@ final class DropZone {
     private var zoneScreenID: CGDirectDisplayID?
     private(set) var dropInProgress = false // a drop is mid-flight: mouse-up must not hide yet
     private var lastTestDrag: TestDraggingInfo?
-    private(set) var destReads = 0          // pasteboard reads by the DESTINATION (the
-                                            // fallback reads only — a reused snapshot is
-                                            // not a read, audit B08)
+    private(set) var destReads = 0          // pasteboard reads the DESTINATION itself
+                                            // dispatches (audit B08's fallback paths:
+                                            // the drop's guarded read and, since J14
+                                            // (audit C03), the hover's background
+                                            // validation — a reused snapshot is not a
+                                            // read, and nothing ever runs on main)
     private var enteredDrag: (sequence: Int, accepts: Bool)?   // the ONE acceptance decision
                                             // per drag (J05 r2) — draggingUpdated must not
                                             // re-read the pasteboard at ~60 Hz while hovering
@@ -352,21 +369,50 @@ final class DropZone {
     // WITHOUT reading the drag pasteboard on the main thread whenever the DragMonitor's
     // background snapshot for this very drag (same changeCount) is available: its URLs are
     // already validated (existing regular .png/.pdf files), so hovering stays cheap even
-    // with a slow pasteboard server. Only when there is no snapshot for this drag (the
-    // monitor's read has not completed — or this is a synthetic test drag) does the
-    // destination read once itself, as before.
+    // with a slow pasteboard server. J14 (audit C03): when there is no snapshot yet, the
+    // main thread does NO work either — the answer comes from the pasteboard TYPES only
+    // (provisionally accepting a drag that offers a file URL) and the real validation runs
+    // on the drop queue, CORRECTING the cached decision (and the highlight) when it lands;
+    // performDragOperation filters the actual files off main either way.
     @discardableResult
     func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         let accepts: Bool
-        if let decided = enteredDrag, decided.sequence == sender.draggingSequenceNumber {
+        let sequence = sender.draggingSequenceNumber
+        if let decided = enteredDrag, decided.sequence == sequence {
             accepts = decided.accepts
         } else if let snapshot = monitor?.snapshotFor(currentCount: sender.draggingPasteboard.changeCount) {
             accepts = !snapshot.urls.isEmpty   // reused: no read, no filesystem checks
-            enteredDrag = (sender.draggingSequenceNumber, accepts)
+            enteredDrag = (sequence, accepts)
         } else {
+            // No snapshot for this drag (the monitor's read has not completed — or this is
+            // a synthetic test drag). Provisional, types-only acceptance; the validation
+            // read is kicked onto the drop queue (the monitor's own background read may
+            // already be in flight for this drag — whoever lands first wins nothing: the
+            // decision is only ever corrected towards the validated truth).
             destReads += 1
-            accepts = !destinationRead(from: sender.draggingPasteboard, logOthers: false).isEmpty
-            enteredDrag = (sender.draggingSequenceNumber, accepts)
+            let pasteboard = sender.draggingPasteboard
+            let count = pasteboard.changeCount
+            accepts = DropZone.typesOfferFileURL(pasteboard)
+            enteredDrag = (sequence, accepts)
+            dropQueue.async { [weak self] in
+                guard let self else { return }
+                guard pasteboard.changeCount == count else { return }   // a newer drag won
+                let urls = self.destinationRead(from: pasteboard, logOthers: false)
+                DispatchQueue.main.async {
+                    guard pasteboard.changeCount == count,               // still the same drag
+                          let decided = self.enteredDrag, decided.sequence == sequence
+                    else { return }                                       // hover over / dropped / superseded
+                    // J14 r2: dropInProgress follows the VALIDATED result too, not just
+                    // enteredDrag/highlighted — a provisional accept that the read
+                    // corrects away must release the mouse-up again, or a plain mouse-up
+                    // after hovering a non-PNG/PDF file no longer hides the zone (it
+                    // lingered until the 2 s safety net).
+                    let accepts = !urls.isEmpty
+                    self.enteredDrag = (sequence, accepts)
+                    self.model.highlighted = accepts
+                    self.dropInProgress = accepts
+                }
+            }
         }
         model.highlighted = accepts
         if accepts { dropInProgress = true }   // this release is the drop's, not a plain mouse-up
@@ -403,13 +449,25 @@ final class DropZone {
         }
         // No snapshot for this drag: ONE read (AppKit hands the data at drop time) — but
         // off the main thread, with the validation, so a slow pasteboard server cannot
-        // stall menus, cards and Pause. Stale drags are rejected the same way as before:
-        // what the pasteboard holds NOW is what gets handled.
+        // stall menus, cards and Pause. J14 (audit C02): the read is tied to THIS drop by
+        // the pasteboard's changeCount, captured on the main thread at drop time. If the
+        // pasteboard changed before the read began or while it ran, what it holds now
+        // belongs to a DIFFERENT drag — the result is discarded (one log line, no files
+        // processed): a pending read can never optimise a file that was never dropped.
         destReads += 1
         let pasteboard = sender.draggingPasteboard
+        let count = pasteboard.changeCount
         dropQueue.async { [weak self] in
             guard let self else { return }
+            guard pasteboard.changeCount == count else {
+                Log.write("drop ignored (pasteboard changed before the drop read)")
+                return
+            }
             let urls = self.destinationRead(from: pasteboard, logOthers: true)
+            guard pasteboard.changeCount == count else {
+                Log.write("drop ignored (pasteboard changed during the drop read)")
+                return
+            }
             self.processDroppedFiles(urls)
         }
         return accepted
@@ -449,6 +507,18 @@ final class DropZone {
             Thread.sleep(forTimeInterval: config.debugSlowDestRead)
         }
         return DropZone.droppableURLs(from: pasteboard, logOthers: logOthers)
+    }
+
+    // TYPES only (J14, audit C03): whether the drag offers a file URL ANYWHERE — metadata
+    // the pasteboard serves without fetching data (no providers wake up) and without any
+    // filesystem access. The main thread answers hovering from this alone; the real
+    // filtering (extension, regular file, marker) happens on the drop queue.
+    static func typesOfferFileURL(_ pasteboard: NSPasteboard) -> Bool {
+        if pasteboard.types?.contains(.fileURL) == true { return true }
+        for item in pasteboard.pasteboardItems ?? [] where item.types.contains(.fileURL) {
+            return true
+        }
+        return false
     }
 
     // ".png" or ".pdf" (case-insensitive) pointing at an existing REGULAR file — a folder

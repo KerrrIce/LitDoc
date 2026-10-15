@@ -114,7 +114,8 @@ final class PauseState {
 
     // Caller holds `lock`. Atomic like the settings store: a hidden temp file in the SAME
     // folder, then rename. A write failure logs one line and changes nothing — the pause
-    // still works in memory, it just will not survive this particular restart.
+    // still works in memory, it just will not survive this particular restart. J14 (audit
+    // C05): each failure reports its OWN errno, captured before the cleanup unlink.
     private func persistLocked() {
         pruneWindowsLocked()
         guard let file else { return }
@@ -126,9 +127,12 @@ final class PauseState {
         guard let data = try? encoder.encode(snapshot) else { return }
         let dir = (file as NSString).deletingLastPathComponent
         let tmp = (dir as NSString).appendingPathComponent(".pause.json.tmp-\(UUID().uuidString)")
-        if !PNGOptimizer.writeNewFile(at: tmp, data: data, mode: 0o644) || rename(tmp, file) != 0 {
+        if let reason = PNGOptimizer.writeNewFile(at: tmp, data: data, mode: 0o644) {
+            Log.write("error cannot write \(file): \(reason)")
+        } else if rename(tmp, file) != 0 {
+            let reason = String(cString: strerror(errno))   // captured before the cleanup unlink
             unlink(tmp)
-            Log.write("error cannot write \(file): \(String(cString: strerror(errno)))")
+            Log.write("error cannot write \(file): \(reason)")
         }
     }
 }
