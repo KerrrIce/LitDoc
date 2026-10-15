@@ -41,6 +41,10 @@ struct Config {
                                        // neither read nor written; folders come from the flags
     let debugFailureCap: Int?          // J12 tests (audit A12): cap the failure memory at
                                        // <n> records instead of 1000 (oldest drop first)
+    let renderCheck: (original: String, candidate: String)?   // J13 (audit B04): hidden
+                                       // child mode — run the render check and print one
+                                       // machine-readable line; PDFCompressor spawns this
+                                       // so the whole check is killable under --gs-timeout
 
     private static let usage = [
         "usage: Cloppy [--watch <folder>] [--optimized-dir <folder>] [--cache-dir <folder>]",
@@ -111,6 +115,9 @@ struct Config {
         "                              right before tagging (audit B03 race simulations)",
         "  --debug-failure-cap <n>     tests only: cap the failure memory at <n> records",
         "                              instead of 1000 (the oldest records drop first)",
+        "  --render-check <orig> <cand>  hidden (audit B04): run the PDF render check on the",
+        "                              two files, print one machine-readable line, exit —",
+        "                              the PDF pipeline spawns this in a killable child",
         "  --debug-default-root <dir>  tests: build the default settings (monitored folder,",
         "                              output folders) under <dir> instead of the home folder",
         "  --debug-no-activate         tests: bring Cloppy's windows to the front WITHOUT",
@@ -153,6 +160,7 @@ struct Config {
         var debugPdfRecipe: String?
         var compressPdf: String?
         var debugFailureCap: Int?
+        var renderCheck: (original: String, candidate: String)?
 
         var i = 1
         var gaveOptimizedDir = false
@@ -224,6 +232,14 @@ struct Config {
                 default: optimiseCopy = expand(value)
                 }
                 i += 2
+            case "--render-check":
+                // Two values (audit B04) — the hidden child mode the PDF pipeline spawns.
+                guard i + 2 < args.count, !args[i + 1].hasPrefix("-"), !args[i + 2].hasPrefix("-")
+                else {
+                    usageError("--render-check needs two file paths: <original> <candidate>")
+                }
+                renderCheck = (expand(args[i + 1]), expand(args[i + 2]))
+                i += 3
             case "--show-in-screenshots":
                 showInScreenshots = true
                 i += 1
@@ -291,7 +307,8 @@ struct Config {
             noClipboard: noClipboard,
             debugNoActivate: debugNoActivate,
             settingsFromCommandLine: watch != nil || gaveOptimizedDir,
-            debugFailureCap: debugFailureCap
+            debugFailureCap: debugFailureCap,
+            renderCheck: renderCheck
         )
         // J02b: the optimized dir must never be the watched folder — Cloppy would watch (and
         // re-process) its own tagged copies, and a screenshot would collide with itself.

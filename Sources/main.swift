@@ -7,6 +7,16 @@ import AppKit
 
 let config = Config.parse(CommandLine.arguments)  // exits 0/64/66 for --help/--print-config/errors
 
+// Hidden child mode (audit B04): run the PDF render check on two files and print one
+// machine-readable line (see RenderCheck.childLine). The PDF pipeline spawns THIS binary
+// with exactly these two arguments and enforces --gs-timeout from outside — a slow page
+// cannot hold the queue, and a killed child fails nothing on its own. No log file, no
+// filesystem setup, no app loop.
+if let check = config.renderCheck {
+    print(RenderCheck.childLine(original: check.original, candidate: check.candidate))
+    exit(0)
+}
+
 // One-shot mode (--optimise-copy, job J02): optimise a copy into --optimized-dir, print the
 // result path, exit. No app loop, no watching, no pasteboard.
 if let source = config.optimiseCopy {
