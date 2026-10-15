@@ -78,7 +78,7 @@ Format: **Question** → **Decision** (job, date). *Why.* — how to change it i
     final `main` in its own worktree and writes `notes/audit-2026-10-15-gpt-6-astra.md`; it never touches the
     installed app. Brief: `/tmp/cloppy-qc/briefs/AUDIT2.md`.
 
-## Overnight (2026-10-15)
+## Later decisions (2026-10-15 / 16)
 
 22. **The Mac sleeps after 1 minute idle while you are away, which stalls tests and makes timed checks fail**
     (a J12 run took 43 min instead of 6; its two failures were waits that expired during sleep) → my own test runs,
