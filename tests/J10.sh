@@ -310,6 +310,9 @@ N6O=$S/n6-tag-original
 rm -rf "$N6O"; mkdir -p "$N6O/watch" "$N6O/out" "$N6O/cache"
 WATCH=$(realpath "$N6O/watch"); OPT=$N6O/out; TAG=n6
 cp "${FIXTURES[2]}" "$N6O/watch/tagorig.png"
+chmod u+w "$N6O/watch/tagorig.png"   # J13: a WRITABLE source — the debug injection must
+                                     # come BEFORE the real setxattr, or the marker survives
+                                     # the simulated failure (audit-2's test-injection note)
 N6O_SHA=$(sha "$N6O/watch/tagorig.png")
 start_app --debug-fail tag-original
 wait_started 15

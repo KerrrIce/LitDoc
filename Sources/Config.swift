@@ -24,6 +24,8 @@ struct Config {
     let debugNoDragMonitor: Bool     // tests: no global drag monitors installed (--debug-no-drag-monitor)
     let debugMouseButtonsUp: Bool    // tests: pressedMouseButtons counts as 0 (--debug-mouse-buttons-up)
     let debugSlowDragRead: Double    // tests: the background drag read sleeps first (--debug-slow-drag-read)
+    let debugSlowDestRead: Double    // J13 tests (audit B08): a read the DESTINATION makes
+                                     // itself sleeps first — a dump must stay fast anyway
     let optimiseCopy: String?     // one-shot: optimise a copy of this file into --optimized-dir, then exit
     let toolTimeout: Double       // per-tool deadline in seconds (audit A04); SIGTERM, then SIGKILL
     let debugFail: DebugFail?     // tests only (audit A06): fail one publishing step on purpose
@@ -41,6 +43,10 @@ struct Config {
                                        // neither read nor written; folders come from the flags
     let debugFailureCap: Int?          // J12 tests (audit A12): cap the failure memory at
                                        // <n> records instead of 1000 (oldest drop first)
+    let renderCheck: (original: String, candidate: String)?   // J13 (audit B04): hidden
+                                       // child mode — run the render check and print one
+                                       // machine-readable line; PDFCompressor spawns this
+                                       // so the whole check is killable under --gs-timeout
 
     private static let usage = [
         "usage: Cloppy [--watch <folder>] [--optimized-dir <folder>] [--cache-dir <folder>]",
@@ -105,10 +111,19 @@ struct Config {
         "  --debug-slow-drag-read <s>  the background drag-pasteboard read sleeps <s> seconds first,",
         "                              proving the main thread stays responsive while it is pending",
         "                              (tests)",
+        "  --debug-slow-dest-read <s>  tests (audit B08): a pasteboard read the DROP ZONE's",
+        "                              destination callbacks make themselves sleeps <s> first —",
+        "                              with --debug-slow-drag-read this proves hovering/dropping",
+        "                              reuse the background snapshot instead of reading on main",
         "  --debug-fail <step>         tests only: make one publishing step fail — tag-copy,",
-        "                              publish or tag-original (nothing may be left behind)",
+        "                              publish or tag-original (nothing may be left behind);",
+        "                              replace-before-tag / symlink-before-tag swap the source",
+        "                              right before tagging (audit B03 race simulations)",
         "  --debug-failure-cap <n>     tests only: cap the failure memory at <n> records",
         "                              instead of 1000 (the oldest records drop first)",
+        "  --render-check <orig> <cand>  hidden (audit B04): run the PDF render check on the",
+        "                              two files, print one machine-readable line, exit —",
+        "                              the PDF pipeline spawns this in a killable child",
         "  --debug-default-root <dir>  tests: build the default settings (monitored folder,",
         "                              output folders) under <dir> instead of the home folder",
         "  --debug-no-activate         tests: bring Cloppy's windows to the front WITHOUT",
@@ -142,6 +157,7 @@ struct Config {
         var debugNoDragMonitor = false
         var debugMouseButtonsUp = false
         var debugSlowDragRead: Double?
+        var debugSlowDestRead: Double?
         var pdfDir: String?
         var settingsFile: String?
         var debugDefaultRoot: String?
@@ -151,6 +167,7 @@ struct Config {
         var debugPdfRecipe: String?
         var compressPdf: String?
         var debugFailureCap: Int?
+        var renderCheck: (original: String, candidate: String)?
 
         var i = 1
         var gaveOptimizedDir = false
@@ -160,6 +177,7 @@ struct Config {
             case "--watch", "--optimized-dir", "--cache-dir", "--log", "--tools-dir",
                  "--pasteboard", "--rescan-interval", "--optimise-copy", "--debug-slow-tools",
                  "--tool-timeout", "--debug-fail", "--drag-pasteboard", "--debug-slow-drag-read",
+                 "--debug-slow-dest-read",
                  "--pdf-dir", "--settings-file", "--debug-default-root", "--gs-timeout",
                  "--debug-pdf-recipe", "--compress-pdf", "--debug-failure-cap":
                 guard i + 1 < args.count, !args[i + 1].hasPrefix("-") else {
@@ -208,9 +226,15 @@ struct Config {
                         usageError("--debug-slow-drag-read needs a non-negative number of seconds, got: \(value)")
                     }
                     debugSlowDragRead = seconds
+                case "--debug-slow-dest-read":
+                    guard let seconds = Double(value), seconds >= 0 else {
+                        usageError("--debug-slow-dest-read needs a non-negative number of seconds, got: \(value)")
+                    }
+                    debugSlowDestRead = seconds
                 case "--debug-fail":
                     guard let step = DebugFail(rawValue: value) else {
-                        usageError("--debug-fail needs tag-copy, publish or tag-original, got: \(value)")
+                        usageError("--debug-fail needs tag-copy, publish, tag-original, "
+                            + "replace-before-tag or symlink-before-tag, got: \(value)")
                     }
                     debugFail = step
                 case "--debug-failure-cap":
@@ -221,6 +245,14 @@ struct Config {
                 default: optimiseCopy = expand(value)
                 }
                 i += 2
+            case "--render-check":
+                // Two values (audit B04) — the hidden child mode the PDF pipeline spawns.
+                guard i + 2 < args.count, !args[i + 1].hasPrefix("-"), !args[i + 2].hasPrefix("-")
+                else {
+                    usageError("--render-check needs two file paths: <original> <candidate>")
+                }
+                renderCheck = (expand(args[i + 1]), expand(args[i + 2]))
+                i += 3
             case "--show-in-screenshots":
                 showInScreenshots = true
                 i += 1
@@ -276,6 +308,7 @@ struct Config {
             debugNoDragMonitor: debugNoDragMonitor,
             debugMouseButtonsUp: debugMouseButtonsUp,
             debugSlowDragRead: debugSlowDragRead ?? 0,
+            debugSlowDestRead: debugSlowDestRead ?? 0,
             optimiseCopy: optimiseCopy,
             toolTimeout: toolTimeout ?? 120,
             debugFail: debugFail,
@@ -288,7 +321,8 @@ struct Config {
             noClipboard: noClipboard,
             debugNoActivate: debugNoActivate,
             settingsFromCommandLine: watch != nil || gaveOptimizedDir,
-            debugFailureCap: debugFailureCap
+            debugFailureCap: debugFailureCap,
+            renderCheck: renderCheck
         )
         // J02b: the optimized dir must never be the watched folder — Cloppy would watch (and
         // re-process) its own tagged copies, and a screenshot would collide with itself.

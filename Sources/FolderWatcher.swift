@@ -32,9 +32,16 @@ final class FolderWatcher {
     // FSEventStreamCallback is a C function pointer and cannot capture context. J11:
     // several folders can be monitored at once, so the watchers (one per monitored
     // folder, each with its own stream and queue) park in a registry keyed by their
-    // realpath'd folder; the callback finds the owner of each event by its parent
-    // directory. The registry itself is a plain lock-guarded dictionary - it is touched
-    // from every watcher's stream queue, not just one.
+    // realpath'd folder — used by the `fsevent` debug command, which routes by path
+    // onto the OWNING watcher's queue. J13 (audit B02): the real callback no longer
+    // routes by path AT ALL — each stream carries its watcher in its context
+    // (unretained; the watcher is kept alive until stop() has torn the stream down)
+    // and processes only that watcher's own events on that watcher's queue. A nested
+    // folder's recursive parent stream delivers child-folder events too; with path
+    // routing those landed on the child watcher while running on the parent's queue,
+    // tripping the queue precondition (SIGTRAP). Now the parent watcher simply IGNORES
+    // deeper paths (processEvent's direct-children check) — the child's own stream
+    // delivers them on the child's own queue.
     private static let registryLock = NSLock()
     private static var registry: [String: FolderWatcher] = [:]
 
@@ -150,9 +157,11 @@ final class FolderWatcher {
         // (audit A05) Everything below touches state owned by eventQueue (the stream, the
         // rescan/timer bookkeeping, pending): the stream is started, the FIRST rescan runs
         // and the timer is created ON that queue — never on the calling thread, where an
-        // FSEvents delivery could already be racing the startup rescan.
-        eventQueue.async { [weak self] in
-            guard let self else { return }
+        // FSEvents delivery could already be racing the startup rescan. The block captures
+        // self STRONGLY (J13, audit B02): the stream context points at this watcher, so it
+        // must stay alive until stop()'s block has torn the stream down — a weak capture
+        // could let it die before that, leaving a live stream with a dangling context.
+        eventQueue.async { [self] in
             FolderWatcher.register(self, folder: self.folder)
             if self.config.debugNoFSEvents {
                 Log.write("fsevents disabled (--debug-no-fsevents); rescans every \(self.config.rescanInterval) s only")
@@ -174,8 +183,9 @@ final class FolderWatcher {
     // files already inside the optimiser finish normally (it owns its own queue) - the
     // completion then finds a nil weak self and simply drops the bookkeeping.
     func stop() {
-        eventQueue.async { [weak self] in
-            guard let self else { return }
+        // Strong capture (J13, audit B02): keep the watcher alive until ITS stream is
+        // stopped, invalidated and released — the stream's context points at it.
+        eventQueue.async {
             self.rescanTimer?.cancel()
             self.rescanTimer = nil
             self.stopStream()
@@ -187,10 +197,15 @@ final class FolderWatcher {
 
     // MARK: - FSEvents (dmg-watch.swift pattern)
 
-    private static let callback: FSEventStreamCallback = { _, _, count, eventPaths, eventFlags, _ in
+    private static let callback: FSEventStreamCallback = { _, contextInfo, count, eventPaths, eventFlags, _ in
+        // J13 (audit B02): the stream's own watcher, from the context — never a path
+        // lookup. Each watcher then keeps its queue discipline: events for paths it does
+        // not own directly (deeper subfolders its recursive stream also reports) are
+        // filtered out by processEvent's direct-children check.
+        guard let contextInfo else { return }
+        let watcher = Unmanaged<FolderWatcher>.fromOpaque(contextInfo).takeUnretainedValue()
         let paths = unsafeBitCast(eventPaths, to: NSArray.self) as! [String]
         for i in 0..<count {
-            guard let watcher = FolderWatcher.watcher(forEventPath: paths[i]) else { continue }
             // Restart only after the whole batch, off the FSEvents callback stack (see
             // scheduleStreamRestart).
             if watcher.processEvent(path: paths[i], flags: Int(eventFlags[i])) {
@@ -279,6 +294,11 @@ final class FolderWatcher {
     private func startStream() {
         dispatchPrecondition(condition: .onQueue(eventQueue))
         var context = FSEventStreamContext()
+        // J13 (audit B02): this stream's owner. passUnretained — the watcher outlives the
+        // stream by construction: start()'s and stop()'s blocks capture it strongly until
+        // the stream is torn down on this very queue, and the WatchManager holds it while
+        // it is registered.
+        context.info = Unmanaged.passUnretained(self).toOpaque()
         let flags = kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes
             | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot   // RootChanged delivery
         guard let created = FSEventStreamCreate(
@@ -467,6 +487,13 @@ final class FolderWatcher {
                   !(since.map { added < $0 } ?? false),   // J11: added before the folder was
                                                           // added to the list? never picked up
                   !pause.covers(added) else { continue }
+            // J13 (audit B06): a rescan accepts NOTHING while paused — the CURRENT state,
+            // not just the historical pause-window filter above. A file that arrived before
+            // the Pause but was only discovered by a rescan during it stays untouched until
+            // Resume; then the window filter decides (a pre-pause file is processed, one
+            // added during the pause stays skipped forever). Silent like the window filter:
+            // logging would repeat the line on every rescan while paused.
+            if pause.isPaused { continue }
             Log.write("found by rescan \(path)")
             acceptPending(path)
         }

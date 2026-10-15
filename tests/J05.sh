@@ -29,7 +29,7 @@
 #       the zone is hidden after the drop
 #   D7  3 PNGs + 1 .txt → 3 copies, 3 cards, one ignored line, clipboard = LAST PNG's copy
 #   D8  the same PNG dropped twice → <name>.png and "<name> 2.png", the first unchanged
-#   D9  a symlink to a PNG → error card "not a regular file (symbolic link)", target
+#   D9  a symlink to a PNG → ignored at the door (regular-file rule, J13); the target
 #       unchanged, no copy of that name
 #   D10 while paused (menu pause) a drop still works
 #   D11 drop-hover png → highlighted=1; drop-exit → 0; drop-hover txt → 0
@@ -627,27 +627,28 @@ D8_BOTH=0
 check D8-both-tagged $D8_BOTH "both copies tagged"
 
 # ---------------------------------------------------------------- D9 a symlink
+# J13 (audit B05): the droppable check requires a REGULAR file (lstat) — a dropped
+# symlink is ignored at the door (one log line, no card), like the monitor's own
+# isRegularDraggable always did; the target is never touched.
 
 D9_SHA=$(sha "$S/drop/d9target.png")
 "$S/postdebug" "drop-sim $S/drop/d9link.png"
-if wait_for "error $S/drop/d9link.png: not a regular file (symbolic link)" 20; then
-  check D9-error-line 1 "error line: $(grep -F "error $S/drop/d9link.png" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+if wait_for "ignored $S/drop/d9link.png: not a PNG or PDF" 20; then
+  check D9-ignored-line 1 "ignored line: $(grep -F "ignored $S/drop/d9link.png" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 else
-  check D9-error-line 0 "no error line for the symlink within 20 s"
+  check D9-ignored-line 0 "no ignored line for the symlink within 20 s (last d9: $(grep d9link "$LOG" | tail -1 | cut -c1-100))"
 fi
-sleep 0.5
+sleep 0.8
 dump_now
 D9_CARD=0
 for i in 0 1 2 3 4; do
   [[ $(card_line $i) == "" ]] && continue
   if [[ $(card_file $i) == d9link.png ]]; then
     D9_CARD=1
-    [[ $(card_field $i kind) == error ]] || D9_CARD=0
-    [[ $(card_status $i) == "not a regular file (symbolic link)" ]] || D9_CARD=0
     break
   fi
 done
-check D9-error-card $D9_CARD "error card for d9link.png: kind=$(card_field ${i:-0} kind) status=\"$(card_status ${i:-0})\" (looking for 'not a regular file (symbolic link)')"
+check D9-no-card $(( D9_CARD == 0 )) "no card for the dropped symlink (found=$D9_CARD, need 0)"
 D9_SAME=0; [[ $(sha "$S/drop/d9target.png") == "$D9_SHA" ]] && D9_SAME=1
 check D9-target-unchanged $D9_SAME \
   "the symlink's target is byte-identical (${D9_SHA:0:12}…)"

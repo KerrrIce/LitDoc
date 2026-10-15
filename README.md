@@ -130,7 +130,13 @@ exactly `com.lez.cloppy`), `--watch` must be given (test layouts keep the comman
 so the test agent never reads or writes the real settings file) and must not be
 `~/Documents/ScreenShots`, and any `--cache-dir`/`--log`/`--optimized-dir` not given as
 extra arguments is appended under the prefix (one pointing at the real cache/log/output
-folder is refused) — a test install never shares anything with the live one. All plist values are XML-escaped, and the
+folder is refused) — a test install never shares anything with the live one. A `--prefix`
+that **resolves through existing symlinks** to `~/Library/Application Support/Cloppy`,
+anything inside it or `~/Library/LaunchAgents` is refused outright (install, uninstall and
+`--print` alike, before anything is touched), each isolation-critical option
+(`--cache-dir`, `--log`, `--optimized-dir`, `--pdf-dir`, `--settings-file`) may appear at
+most **once** in the `--` extras (`--watch` never — only via install.sh's own flag), and a
+`--settings-file` pointing at the real `settings.json` is refused. All plist values are XML-escaped, and the
 new plist is written and `plutil -lint`ed **before** the old job is booted out.
 
 ## Logs

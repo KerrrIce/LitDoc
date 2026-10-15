@@ -101,28 +101,28 @@ final class PDFCompressor {
         // (§5.1 safety rules) The source must be a REGULAR FILE, opened WITHOUT following
         // symlinks; its bytes are copied into a brand-new exclusive work file, so gs can
         // never reach the original, which is never modified and gets no marker.
-        let fd = open(sourcePath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        // J13 (audit B05): O_NONBLOCK — a FIFO named .pdf must fail at the fstat below
+        // instead of hanging in the open (the flag is cleared again before reading).
+        let fd = open(sourcePath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard fd >= 0 else {
             let reason = errno == ELOOP
                 ? "not a regular file (symbolic link)"
                 : "cannot read file (\(String(cString: strerror(errno))))"
             return fail(sourcePath, reason)
         }
+        defer { close(fd) }
         var st = stat()
         guard fstat(fd, &st) == 0 else {
-            close(fd)
             return fail(sourcePath, "cannot read file (\(String(cString: strerror(errno))))")
         }
         guard (st.st_mode & S_IFMT) == S_IFREG else {
             let kind = PNGOptimizer.fileKindName(st.st_mode)
-            close(fd)
             return fail(sourcePath, "not a regular file (\(kind))")
         }
+        PNGOptimizer.clearNonBlocking(fd: fd)
         guard let sourceData = PNGOptimizer.readAll(fd: fd), !sourceData.isEmpty else {
-            close(fd)
             return fail(sourcePath, "cannot read file")
         }
-        close(fd)
         let before = sourceData.count
 
         // 1. Work copy under <cache>/work/<UUID>/ — gs only ever touches files in there.
@@ -187,20 +187,28 @@ final class PDFCompressor {
                 return .alreadyOptimal(original: sourcePath, size: before, dpi: dpi)
             }
 
-            // 6. The render check (§5.3 step 5): every page, 10 % ink threshold; and an
-            //    exit-0 gs run that still reported an error line gets the same warning.
+            // 6. The render check (§5.3 step 5) — J13 (audit B04): every page, 10 % ink
+            //    threshold, in a KILLABLE CHILD (Cloppy --render-check …) bounded by
+            //    --gs-timeout: opening, drawing and scanning are all covered, and a page
+            //    stuck mid-draw is actually interrupted. A timeout no longer fails the
+            //    file: the copy is published WITH a "not checked" warning (losing a good
+            //    compression would be worse); pages that cannot be rendered are reported
+            //    as unchecked (warned), never silently counted clean.
             emitStage(sourcePath, .checking, pages: pages)
             var warningPages: [Int] = []
+            var uncheckedPages: [Int] = []
+            var renderTimedOut = false
             var gsError = false
-            switch RenderCheck.compare(original: inURL.path, candidate: outURL.path,
-                                       deadline: Date().addingTimeInterval(config.gsTimeout)) {
-            case .done(let report):
-                warningPages = report.flaggedPages
+            switch runRenderCheck(original: inURL.path, candidate: outURL.path) {
             case .timedOut:
-                return fail(sourcePath,
-                            "render check timed out after \(PNGOptimizer.secondsText(config.gsTimeout)) s")
+                renderTimedOut = true
+                Log.write("render check timed out after "
+                          + "\(PNGOptimizer.secondsText(config.gsTimeout)) s; publishing unchecked")
             case .unreadableCandidate:
                 return fail(sourcePath, "gs output is not a readable PDF")
+            case .report(let report):
+                warningPages = report.flaggedPages
+                uncheckedPages = report.uncheckedPages
             }
             if warningPages.isEmpty, PDFCompressor.stderrReportsError(gsRun.stderr) {
                 // gs exit 0 but its stderr says something went wrong (the known-bad runs
@@ -214,15 +222,18 @@ final class PDFCompressor {
             emitStage(sourcePath, .writing, pages: pages)
             return finish(sourcePath: sourcePath, forDrop: forDrop, dpi: dpi, before: before,
                           result: result, outputDir: pdfOutput(),
-                          warningPages: warningPages, gsError: gsError)
+                          warningPages: warningPages, uncheckedPages: uncheckedPages,
+                          renderTimedOut: renderTimedOut, gsError: gsError)
         } catch {
             return fail(sourcePath, "\(error)")
         }
     }
 
-    // Steps 7–8 shared by both warning paths: publish, log, card event.
+    // Steps 7–8 shared by every outcome: publish, log, card event. J13 (audit B04): a
+    // render-check timeout publishes WITH a warning, and unchecked pages are named.
     private func finish(sourcePath: String, forDrop: Bool, dpi: Int, before: Int, result: Data,
-                        outputDir: String, warningPages: [Int], gsError: Bool) -> Outcome {
+                        outputDir: String, warningPages: [Int], uncheckedPages: [Int],
+                        renderTimedOut: Bool, gsError: Bool) -> Outcome {
         let written = PNGOptimizer.writeCopy(source: sourcePath, dir: outputDir, data: result,
                                              ext: "pdf")
         guard let target = written.target else {
@@ -231,13 +242,22 @@ final class PDFCompressor {
         if forDrop { Log.write("source \(sourcePath)") }
         var line = "compressed \(target) \(before) -> \(result.count) bytes "
             + "(\(PDFCompressor.percent(before, result.count))) dpi=\(dpi)"
+        let pageList = { (pages: [Int]) in pages.map(String.init).joined(separator: ", ") }
         var warning: String?
-        if gsError {
+        if renderTimedOut {
+            line += " warning (render check timed out after "
+                + "\(PNGOptimizer.secondsText(config.gsTimeout)) s)"
+            warning = "not checked — render check timed out after "
+                + "\(PNGOptimizer.secondsText(config.gsTimeout)) s"
+        } else if !warningPages.isEmpty {
+            line += " warning pages=\(pageList(warningPages))"
+            warning = "Check pages \(pageList(warningPages))"
+        } else if gsError {
             line += " warning (gs reported an error)"
             warning = "Check the whole document (gs reported an error)"
-        } else if !warningPages.isEmpty {
-            line += " warning pages=\(warningPages.map(String.init).joined(separator: ", "))"
-            warning = "Check pages \(warningPages.map(String.init).joined(separator: ", "))"
+        } else if !uncheckedPages.isEmpty {
+            line += " warning unchecked pages=\(pageList(uncheckedPages))"
+            warning = "not checked (could not render pages \(pageList(uncheckedPages)))"
         }
         Log.write(line)
         let status = PDFCompressor.statusLine(before: before, after: result.count)
@@ -492,7 +512,8 @@ final class PDFCompressor {
         "-c", "[ /Producer () /ModDate () /CreationDate () /DOCINFO pdfmark", "-f",
     ]
 
-    // MARK: - running gs (PNGOptimizer's discipline: deadline, SIGTERM → SIGKILL, bounded stderr)
+    // MARK: - running gs and the render check (the SAME bounded-runner discipline:
+    // deadline, SIGTERM → SIGKILL after 2 s, reaped, drained/bounded output)
 
     private struct GSRun {
         let code: Int32
@@ -502,38 +523,65 @@ final class PDFCompressor {
 
     private static let stderrLimit = 16 * 1024
 
-    private func runGS(_ tool: URL, input: String, output: String, dpi: Int) -> GSRun {
+    // One bounded child: `tool arguments…`, killed after `timeout` seconds. stderr is
+    // captured up to stderrLimit and drained past it (a chatty child must neither block
+    // on a full pipe nor grow the error card); stdout is captured the same way for the
+    // render-check child (its machine-readable line) and drained for gs (which prints
+    // its page progress on stderr only anyway).
+    private struct BoundedRun {
+        let code: Int32
+        let stdout: String
+        let stderr: String
+        let timedOut: Bool
+        let elapsed: TimeInterval
+    }
+
+    private func runBounded(_ tool: URL, _ arguments: [String], timeout: Double) -> BoundedRun {
         let process = Process()
         process.executableURL = tool
-        process.arguments = gsArguments(input: input, output: output, dpi: dpi)
+        process.arguments = arguments
         let stderrPipe = Pipe()
+        let stdoutPipe = Pipe()
         process.standardError = stderrPipe
-        process.standardOutput = FileHandle.nullDevice   // gs prints page progress on stderr
+        process.standardOutput = stdoutPipe
         let done = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in done.signal() }
         do {
             try process.run()
         } catch {
-            return GSRun(code: -1, stderr: " \(error)", timedOut: false)
+            return BoundedRun(code: -1, stdout: "", stderr: " \(error)", timedOut: false, elapsed: 0)
         }
-        // Drain stderr WHILE gs runs; only the first stderrLimit bytes are kept (a chatty
-        // gs must neither block on a full pipe nor grow the error card without bound).
+        // Drain both pipes WHILE the child runs; only the first stderrLimit bytes are kept.
         final class Capture { var data = Data() }
-        let capture = Capture()
+        let errCapture = Capture()
+        let outCapture = Capture()
         let drained = DispatchSemaphore(value: 0)
-        DispatchQueue(label: "com.lez.cloppy.pdf.gs.stderr").async {
-            let handle = stderrPipe.fileHandleForReading
+        let drainedOut = DispatchSemaphore(value: 0)
+        let errHandle = stderrPipe.fileHandleForReading
+        let outHandle = stdoutPipe.fileHandleForReading
+        DispatchQueue(label: "com.lez.cloppy.child.stderr").async {
             while true {
-                let chunk = handle.availableData
-                if chunk.isEmpty { break }
-                if capture.data.count < PDFCompressor.stderrLimit {
-                    capture.data.append(chunk.prefix(PDFCompressor.stderrLimit - capture.data.count))
+                let chunk = errHandle.availableData
+                if chunk.isEmpty { break }   // EOF (the child exited or died)
+                if errCapture.data.count < PDFCompressor.stderrLimit {
+                    errCapture.data.append(chunk.prefix(PDFCompressor.stderrLimit - errCapture.data.count))
                 }
             }
             drained.signal()
         }
+        DispatchQueue(label: "com.lez.cloppy.child.stdout").async {
+            while true {
+                let chunk = outHandle.availableData
+                if chunk.isEmpty { break }
+                if outCapture.data.count < PDFCompressor.stderrLimit {
+                    outCapture.data.append(chunk.prefix(PDFCompressor.stderrLimit - outCapture.data.count))
+                }
+            }
+            drainedOut.signal()
+        }
+        let startedAt = Date()
         var timedOut = false
-        if done.wait(timeout: .now() + config.gsTimeout) == .timedOut {
+        if done.wait(timeout: .now() + timeout) == .timedOut {
             timedOut = true
             process.terminate()   // SIGTERM first …
             if done.wait(timeout: .now() + 2) == .timedOut {
@@ -541,10 +589,51 @@ final class PDFCompressor {
                 done.wait()   // SIGKILL cannot be ignored; reaped as soon as it lands
             }
         }
-        drained.wait()
-        return GSRun(code: process.terminationStatus,
-                     stderr: String(data: capture.data, encoding: .utf8) ?? "",
-                     timedOut: timedOut)
+        let elapsed = Date().timeIntervalSince(startedAt)
+        drained.wait()   // the pipes hit EOF once the child was gone
+        drainedOut.wait()
+        // The final elapsed-time check (audit B04): a child that raced its deadline but
+        // only signalled completion just after still counts as timed out.
+        if !timedOut, elapsed > timeout { timedOut = true }
+        return BoundedRun(code: process.terminationStatus,
+                          stdout: String(data: outCapture.data, encoding: .utf8) ?? "",
+                          stderr: String(data: errCapture.data, encoding: .utf8) ?? "",
+                          timedOut: timedOut,
+                          elapsed: elapsed)
+    }
+
+    private func runGS(_ tool: URL, input: String, output: String, dpi: Int) -> GSRun {
+        let run = runBounded(tool, gsArguments(input: input, output: output, dpi: dpi),
+                             timeout: config.gsTimeout)
+        return GSRun(code: run.code, stderr: run.stderr, timedOut: run.timedOut)
+    }
+
+    // The render check as a killable child (audit B04): Cloppy --render-check <in> <out>,
+    // its single stdout line parsed back into a Report. Unreadable work files and a child
+    // that produced no usable line both count as unreadable; a killed child means the
+    // deadline passed mid-check.
+    private enum CheckRun {
+        case report(RenderCheck.Report)
+        case unreadableCandidate
+        case timedOut
+    }
+
+    private func runRenderCheck(original: String, candidate: String) -> CheckRun {
+        // Bundle.main.executableURL is this very binary (absolute); CommandLine.arguments[0]
+        // is the fallback when someone runs the executable bare.
+        let selfBinary = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        let run = runBounded(selfBinary, ["--render-check", original, candidate],
+                             timeout: config.gsTimeout)
+        if run.timedOut { return .timedOut }
+        guard run.code == 0,
+              let line = run.stdout.split(separator: "\n").first(where: { $0.hasPrefix("rendercheck") }),
+              let outcome = RenderCheck.parseChildLine(String(line)) else {
+            return .unreadableCandidate
+        }
+        switch outcome {
+        case .done(let report): return .report(report)
+        case .unreadableCandidate: return .unreadableCandidate
+        }
     }
 
     // An exit-0 run whose stderr still mentions an error ("recoverable image error" is how

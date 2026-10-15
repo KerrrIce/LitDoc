@@ -8,9 +8,12 @@
 // Ghostscript can silently drop figures with exit 0 (AGENTS.md lesson, notes/pdf-research.md
 // failures #1/#2) — this check is what catches it, so it was validated against the known-bad
 // /ebook+LeaveColorUnchanged output (paper pages 9 and 33) before being trusted.
-// Everything here runs OFF the main thread (the PDF queue renders; PDFKit drawing on a
-// background queue), with a deadline: a check that outlasts --gs-timeout is abandoned
-// (the file fails with an error card, never hangs the queue).
+// J13 (audit B04): the whole check — opening, drawing, scanning — now runs in a KILLABLE
+// CHILD PROCESS (Cloppy --render-check <original> <candidate>, below), started and reaped
+// by PDFCompressor through the same run/timeout/SIGTERM→SIGKILL discipline as Ghostscript.
+// A page whose deadline passes mid-draw is therefore actually interrupted, and a timed-out
+// check publishes the copy WITH a "not checked" warning instead of failing the file; pages
+// that cannot be rendered at all are reported as unchecked (warned), never silently clean.
 // Also here: the card thumbnail for PDFs — the first page drawn into a small fill-cropped
 // bitmap via CGPDFDocument (thread-safe C API), off the main thread.
 
@@ -28,19 +31,21 @@ enum RenderCheck {
     struct Report {
         let originalPages: Int
         let candidatePages: Int
-        let flaggedPages: [Int]   // 1-based page numbers over the threshold (or gone)
-        let worstPage: Int        // 1-based; 0 when there is no ink on any page
+        let flaggedPages: [Int]     // 1-based page numbers over the threshold (or gone)
+        let uncheckedPages: [Int]   // 1-based pages that could not be rendered/drawn (B04)
+        let worstPage: Int          // 1-based; 0 when there is no ink on any page
         let worstPercent: Double
     }
 
     enum Outcome {
         case done(Report)
-        case unreadableCandidate   // gs exit 0 but PDFKit cannot open the output
-        case timedOut(afterPages: Int)
+        case unreadableCandidate   // PDFKit cannot open one of the two documents
     }
 
-    // compare(original:candidate:deadline:) — renders every page of both documents.
-    static func compare(original: String, candidate: String, deadline: Date) -> Outcome {
+    // compare(original:candidate:) — renders every page of both documents. No deadline in
+    // here any more: the CHILD that runs this is killed from outside when --gs-timeout
+    // passes (a between-pages check could not interrupt a stuck PDFPage.draw — audit B04).
+    static func compare(original: String, candidate: String) -> Outcome {
         guard let originalDoc = PDFDocument(url: URL(fileURLWithPath: original)) else {
             // The original was readable when the work copy was made (PDFCompressor checked);
             // reaching here means the work copy vanished mid-run — an error, not a warning.
@@ -51,20 +56,29 @@ enum RenderCheck {
             return .unreadableCandidate
         }
         var flagged: [Int] = []
+        var unchecked: [Int] = []
         var worstPage = 0
         var worstPercent = 0.0
         let compared = min(originalDoc.pageCount, candidateDoc.pageCount)
         for index in 0..<compared {
-            if Date() > deadline { return .timedOut(afterPages: index) }
             guard let originalPage = originalDoc.page(at: index),
-                  let candidatePage = candidateDoc.page(at: index) else { continue }
+                  let candidatePage = candidateDoc.page(at: index) else {
+                unchecked.append(index + 1)   // not renderable → never silently clean (B04)
+                continue
+            }
             let box = originalPage.bounds(for: .mediaBox)
-            guard box.width > 0, box.height > 0 else { continue }
+            guard box.width > 0, box.height > 0 else {
+                unchecked.append(index + 1)
+                continue
+            }
             let width = max(1, Int(box.width * RenderCheck.renderScale))
             let height = max(1, Int(box.height * RenderCheck.renderScale))
             guard let before = RenderCheck.grayBitmap(originalPage, width: width, height: height),
                   let after = RenderCheck.grayBitmap(candidatePage, width: width, height: height)
-            else { continue }
+            else {
+                unchecked.append(index + 1)   // the bitmap could not be made/drawn
+                continue
+            }
             var ink = 0
             var lost = 0
             for i in 0..<before.count where before[i] < RenderCheck.inkDark {
@@ -85,8 +99,66 @@ enum RenderCheck {
         return .done(Report(originalPages: originalDoc.pageCount,
                             candidatePages: candidateDoc.pageCount,
                             flaggedPages: flagged,
+                            uncheckedPages: unchecked,
                             worstPage: worstPage,
                             worstPercent: worstPercent))
+    }
+
+    // MARK: - the child mode (Cloppy --render-check <original> <candidate>, audit B04)
+
+    // One machine-readable line on stdout, parsed by PDFCompressor in the parent:
+    //   rendercheck flagged=<pages|-> unchecked=<pages|-> worstpage=<n> worstpct=<x.x> pages=<o>/<c>
+    //   rendercheck unreadable=<original|candidate>
+    // "<pages>" is a comma-separated 1-based list, "-" when empty.
+    static func childLine(original: String, candidate: String) -> String {
+        func list(_ pages: [Int]) -> String {
+            pages.isEmpty ? "-" : pages.map(String.init).joined(separator: ",")
+        }
+        switch RenderCheck.compare(original: original, candidate: candidate) {
+        case .done(let report):
+            return "rendercheck flagged=\(list(report.flaggedPages))"
+                + " unchecked=\(list(report.uncheckedPages))"
+                + String(format: " worstpage=%d worstpct=%.1f", report.worstPage, report.worstPercent)
+                + " pages=\(report.originalPages)/\(report.candidatePages)"
+        case .unreadableCandidate:
+            // The candidate is the gs output; an unreadable ORIGINAL means the work copy
+            // vanished — the parent treats both as "gs output is not a readable PDF".
+            return "rendercheck unreadable=candidate"
+        }
+    }
+
+    // The parent's parse of the child line: nil when the line is not one of ours.
+    static func parseChildLine(_ line: String) -> Outcome? {
+        let fields = line.split(separator: " ").map(String.init)
+        guard fields.first == "rendercheck" else { return nil }
+        func pages(_ key: String) -> [Int] {
+            for field in fields {
+                guard field.hasPrefix(key + "=") else { continue }
+                let value = String(field.dropFirst(key.count + 1))
+                return value == "-" ? [] : value.split(separator: ",").compactMap { Int($0) }
+            }
+            return []
+        }
+        func number(_ key: String) -> Double {
+            for field in fields {
+                guard field.hasPrefix(key + "=") else { continue }
+                return Double(field.dropFirst(key.count + 1)) ?? 0
+            }
+            return 0
+        }
+        if fields.contains(where: { $0.hasPrefix("unreadable=") }) {
+            return .unreadableCandidate
+        }
+        var originalPages = 0
+        var candidatePages = 0
+        for field in fields where field.hasPrefix("pages=") {
+            let parts = field.dropFirst("pages=".count).split(separator: "/")
+            originalPages = Int(parts.first ?? "") ?? 0
+            candidatePages = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
+        }
+        return .done(Report(originalPages: originalPages, candidatePages: candidatePages,
+                            flaggedPages: pages("flagged"), uncheckedPages: pages("unchecked"),
+                            worstPage: Int(number("worstpage")), worstPercent: number("worstpct")))
     }
 
     // One page, greyscale, no alpha — the exact bitmap the validated checker drew.
