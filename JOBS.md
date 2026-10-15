@@ -520,3 +520,8 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   sleep 1, maintenance sleep/DarkWake; J12 took 43 min) → J12 58/2 = two waits whose deadline expired during sleep
   ("never reached 3 (last: 3)"); the run then hit the 1 h limit inside J11. Re-run under `caffeinate -i` (on AC).
 - J12 merged: `02ce8bb` on 2026-10-15 (see DECISIONS.md #23 for the partial re-verification). Live install = user.
+
+## AUDIT-2 — second independent audit (dispatched 2026-10-15 08:50 UTC+8)
+- Past the 3 am mark when all jobs were merged → dispatched immediately (user's rule). `codex/gpt-6-astra`, thinking
+  high, mode auto; worktree `job/audit-2` at `2e3ada1`; brief `/tmp/cloppy-qc/briefs/AUDIT2.md`; output
+  `notes/audit-2026-10-15-gpt-6-astra.md`. `caffeinate -i -t 7000` running meanwhile (AC power).
