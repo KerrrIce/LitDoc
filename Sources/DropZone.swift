@@ -88,7 +88,7 @@ final class DragMonitor {
         lastChangeCount = count
         reads += 1
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            self?.readDraggedFiles(screen: screen)
+            self?.readDraggedFiles(screen: screen, dispatchedAt: count)
         }
     }
 
@@ -110,7 +110,12 @@ final class DragMonitor {
     // Reads the dragged items on the background queue. Shows the zone only when at least
     // one item is a file URL to an existing regular .png or .pdf file (case-insensitive;
     // J06 added PDFs) — not a folder, not a .txt, not text or an image without a file.
-    private func readDraggedFiles(screen: NSScreen?) {
+    // J13 (audit B08): a completed read stores a SNAPSHOT (changeCount + validated URLs);
+    // the destination callbacks reuse it for the same drag instead of reading again on the
+    // main thread. Stale-drag rejection: the snapshot is stored (and the zone shown) only
+    // when the pasteboard's changeCount still matches the count the read was dispatched
+    // for — a drag that changed mid-read is discarded, exactly like before.
+    private func readDraggedFiles(screen: NSScreen?, dispatchedAt count: Int) {
         if config.debugSlowDragRead > 0 {
             // Tests only: prove the main thread stays responsive while a read is pending.
             Thread.sleep(forTimeInterval: config.debugSlowDragRead)
@@ -129,17 +134,39 @@ final class DragMonitor {
         }
         let files = (pasteboard.readObjects(forClasses: [NSURL.self],
                                             options: [.urlReadingFileURLsOnly: true]) as? [NSURL]) ?? []
-        var hasDroppable = false
+        var droppable: [URL] = []
         for file in files where DragMonitor.isRegularDraggable(file.path ?? "") {
-            hasDroppable = true
-        }
-        guard hasDroppable else {
-            DispatchQueue.main.async { Log.write("drag ignored (no PNG or PDF in drag)") }
-            return
+            droppable.append(file as URL)
         }
         DispatchQueue.main.async { [weak self] in
+            guard pasteboard.changeCount == count else {
+                Log.write("drag ignored (pasteboard changed during the read)")   // stale drag
+                return
+            }
+            self?.dragSnapshot = DragSnapshot(count: count, urls: droppable)
+            guard !droppable.isEmpty else {
+                Log.write("drag ignored (no PNG or PDF in drag)")
+                return
+            }
             self?.zone.show(on: screen)
         }
+    }
+
+    // The last completed background read: the drag pasteboard's changeCount when it was
+    // dispatched plus the URLs it validated. Main thread only (stored on the main hop in
+    // readDraggedFiles); read by the DropZone's destination callbacks.
+    struct DragSnapshot {
+        let count: Int
+        let urls: [URL]
+    }
+
+    private var dragSnapshot: DragSnapshot?
+
+    // The snapshot for the drag now on the pasteboard, nil when there is none for that
+    // changeCount (no read completed for it — or the drag changed since).
+    func snapshotFor(currentCount: Int) -> DragSnapshot? {
+        guard let snapshot = dragSnapshot, snapshot.count == currentCount else { return nil }
+        return snapshot
     }
 
     // "An existing regular .png or .pdf file": lstat, so a folder or a symlink is NOT
@@ -202,11 +229,16 @@ final class DropZone {
     private var zoneScreenID: CGDirectDisplayID?
     private(set) var dropInProgress = false // a drop is mid-flight: mouse-up must not hide yet
     private var lastTestDrag: TestDraggingInfo?
-    private(set) var destReads = 0          // pasteboard reads by the DESTINATION (entered/
-                                            // updated acceptance reads + the drop read)
+    private(set) var destReads = 0          // pasteboard reads by the DESTINATION (the
+                                            // fallback reads only — a reused snapshot is
+                                            // not a read, audit B08)
     private var enteredDrag: (sequence: Int, accepts: Bool)?   // the ONE acceptance decision
                                             // per drag (J05 r2) — draggingUpdated must not
                                             // re-read the pasteboard at ~60 Hz while hovering
+    private let dropQueue = DispatchQueue(label: "com.lez.cloppy.drop", qos: .userInitiated)
+                                            // J13 (audit B08): the drop's URL read and the
+                                            // per-file validation (lstat/marker checks) run
+                                            // here, never on the main thread
 
     init(config: Config, optimizer: PNGOptimizer, pdfCompressor: PDFCompressor,
          cards: ResultCards, settings: Settings) {
@@ -316,20 +348,24 @@ final class DropZone {
 
     // MARK: - the dragging destination (the view forwards everything here)
 
-    // The acceptance decision is made ONCE per drag (J05 r2): draggingEntered reads the
-    // pasteboard and remembers the verdict keyed by the drag's sequence number; the
-    // ~60 Hz draggingUpdated stream reuses it instead of re-reading (readObjects + lstat
-    // per file on the MAIN thread while the user merely hovers). performDragOperation
-    // still reads the URLs once for the actual drop.
+    // The acceptance decision is made ONCE per drag (J05 r2) and, since J13 (audit B08),
+    // WITHOUT reading the drag pasteboard on the main thread whenever the DragMonitor's
+    // background snapshot for this very drag (same changeCount) is available: its URLs are
+    // already validated (existing regular .png/.pdf files), so hovering stays cheap even
+    // with a slow pasteboard server. Only when there is no snapshot for this drag (the
+    // monitor's read has not completed — or this is a synthetic test drag) does the
+    // destination read once itself, as before.
     @discardableResult
     func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         let accepts: Bool
         if let decided = enteredDrag, decided.sequence == sender.draggingSequenceNumber {
             accepts = decided.accepts
+        } else if let snapshot = monitor?.snapshotFor(currentCount: sender.draggingPasteboard.changeCount) {
+            accepts = !snapshot.urls.isEmpty   // reused: no read, no filesystem checks
+            enteredDrag = (sender.draggingSequenceNumber, accepts)
         } else {
             destReads += 1
-            accepts = !DropZone.droppableURLs(from: sender.draggingPasteboard,
-                                               logOthers: false).isEmpty
+            accepts = !destinationRead(from: sender.draggingPasteboard, logOthers: false).isEmpty
             enteredDrag = (sender.draggingSequenceNumber, accepts)
         }
         model.highlighted = accepts
@@ -350,23 +386,40 @@ final class DropZone {
 
     @discardableResult
     func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        destReads += 1
-        let urls = DropZone.droppableURLs(from: sender.draggingPasteboard, logOthers: true)
+        // The acceptance for THIS drag was decided in draggingEntered (same sequence);
+        // the return value stays truthful without reading anything here.
+        let accepted = enteredDrag?.accepts ?? true
         enteredDrag = nil
         model.highlighted = false
         dropInProgress = false
         hide(reason: "drop")
-        guard !urls.isEmpty else { return false }
-        handleDroppedFiles(urls)
-        return true
+        // J13 (audit B08): reuse the monitor's snapshot when it covers this drag — then the
+        // drop performs NO pasteboard read and NO per-file filesystem check on the main
+        // thread at all (a marker or non-file drag is rejected from the same snapshot).
+        if let snapshot = monitor?.snapshotFor(currentCount: sender.draggingPasteboard.changeCount) {
+            guard !snapshot.urls.isEmpty else { return false }
+            handleDroppedFiles(snapshot.urls)
+            return true
+        }
+        // No snapshot for this drag: ONE read (AppKit hands the data at drop time) — but
+        // off the main thread, with the validation, so a slow pasteboard server cannot
+        // stall menus, cards and Pause. Stale drags are rejected the same way as before:
+        // what the pasteboard holds NOW is what gets handled.
+        destReads += 1
+        let pasteboard = sender.draggingPasteboard
+        dropQueue.async { [weak self] in
+            guard let self else { return }
+            let urls = self.destinationRead(from: pasteboard, logOthers: true)
+            self.processDroppedFiles(urls)
+        }
+        return accepted
     }
 
     // The drag's PNG/PDF file URLs, in order. Anything else is ignored — one log line each
     // when this is the actual drop (§5.5: folders, .txt files, items without a file URL).
-    // A symlink to a PNG/PDF passes here; the optimiser's own guard (audit A01) then
-    // refuses it with the error card, which is the D9 flow. Read via readObjects(NSURL) —
-    // the canonical file-URL read; fetching raw .fileURL strings made the pasteboard
-    // server emit "sandbox_extension_consume failed" on stderr for every read.
+    // Read via readObjects(NSURL) — the canonical file-URL read; fetching raw .fileURL
+    // strings made the pasteboard server emit "sandbox_extension_consume failed" on stderr
+    // for every read.
     static func droppableURLs(from pasteboard: NSPasteboard, logOthers: Bool) -> [URL] {
         let files = (pasteboard.readObjects(forClasses: [NSURL.self],
                                             options: [.urlReadingFileURLsOnly: true]) as? [NSURL]) ?? []
@@ -388,16 +441,28 @@ final class DropZone {
         return urls
     }
 
-    // ".png" or ".pdf" (case-insensitive) pointing at something that exists as a FILE — a
-    // folder named *.png is not one. fileExists follows symlinks; see the note above.
+    // A destination-side read (audit B08's fallback paths only): the same droppableURLs
+    // read with the --debug-slow-dest-read test hook in front, so a test can prove the
+    // snapshot path (which never calls this) is what keeps the main thread responsive.
+    private func destinationRead(from pasteboard: NSPasteboard, logOthers: Bool) -> [URL] {
+        if config.debugSlowDestRead > 0 {
+            Thread.sleep(forTimeInterval: config.debugSlowDestRead)
+        }
+        return DropZone.droppableURLs(from: pasteboard, logOthers: logOthers)
+    }
+
+    // ".png" or ".pdf" (case-insensitive) pointing at an existing REGULAR file — a folder
+    // named *.png is not one, and since J13 (audit B05) neither is a FIFO or a symlink
+    // (lstat, no symlink following): special files could never be optimised anyway, and a
+    // symlink is refused by the optimiser's own O_NOFOLLOW guard. Dropped symlinks are
+    // therefore ignored at the door (one log line, like other non-droppable items), like
+    // the monitor's isRegularDraggable has always done on its side.
     static func isDroppablePath(_ path: String) -> Bool {
         let ext = (path as NSString).pathExtension.lowercased()
         guard ext == "png" || ext == "pdf" else { return false }
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else {
-            return false
-        }
-        return !isDirectory.boolValue
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return false }
+        return (st.st_mode & S_IFMT) == S_IFREG
     }
 
     // MARK: - the drop
@@ -416,25 +481,37 @@ final class DropZone {
     // Cloppy's marker xattr (one of Cloppy's own results, e.g. from the output folder) is
     // skipped entirely — nothing is written, a short "Already optimised by Cloppy" card
     // (Close, Show in Finder), one log line.
+    // J13 (audit B08): the per-file filesystem checks (the marker xattr) run on the drop
+    // queue, never on the main thread; only the cards hop back to main.
     func handleDroppedFiles(_ urls: [URL]) {
+        dropQueue.async { [weak self] in self?.processDroppedFiles(urls) }
+    }
+
+    // The drop queue's half: validate + enqueue; cards hop to the main thread.
+    private func processDroppedFiles(_ urls: [URL]) {
         Log.write("dropped \(urls.count) file(s)")
         for url in urls {
             let path = url.path
             if Xattr.has(PNGOptimizer.tag, path: path) {
                 Log.write("skipped \(path): already optimised by Cloppy")
-                cards.show(ResultEvent(kind: .skipped, path: path,
-                                       status: "Already optimised by Cloppy",
-                                       source: nil, original: nil))
+                DispatchQueue.main.async { [weak self] in
+                    self?.cards.show(ResultEvent(kind: .skipped, path: path,
+                                                 status: "Already optimised by Cloppy",
+                                                 source: nil, original: nil))
+                }
                 continue
             }
-            if (path as NSString).pathExtension.lowercased() == "pdf" {
-                cards.showRunning(path: path, pdf: true)
+            let isPDF = (path as NSString).pathExtension.lowercased() == "pdf"
+            DispatchQueue.main.async { [weak self] in
+                self?.cards.showRunning(path: path, pdf: isPDF)
+            }
+            if isPDF {
                 // The PDF output folder comes from the Settings store at drop time (J11/J06).
                 pdfCompressor.compress(path: path, forDrop: true) { _ in }
             } else {
-                cards.showRunning(path: path)
                 // J11: the PNG output folder comes from the Settings store at drop time.
-                optimizer.optimise(path: path, mode: .copy(to: settings.pngOutput, forDrop: true)) { _ in }
+                optimizer.optimise(path: path,
+                                   mode: .copy(to: settings.pngOutput, forDrop: true)) { _ in }
             }
         }
     }
@@ -632,14 +709,23 @@ final class TestDraggingInfo: NSObject, NSDraggingInfo {
         TestDraggingInfo.nextSequence += 1
         sequence = TestDraggingInfo.nextSequence
         super.init()
-        pasteboard.clearContents()
-        // NSURL's own pasteboard writing (not a hand-built item with a .fileURL string):
-        // the system registers the file URL with its sandbox machinery properly — reading a
-        // plain-string file URL back made the pasteboard server log
-        // "sandbox_extension_consume failed" for every drop and stall for tens of seconds
-        // under load.
-        let urls = paths.map { NSURL(fileURLWithPath: $0) }
-        if !urls.isEmpty { pasteboard.writeObjects(urls) }
+        // J13 (audit B08): when the named pasteboard already holds EXACTLY these file URLs
+        // (the test wrote them with pbwrite and the monitor read them — a snapshot now
+        // exists for that changeCount), do NOT rewrite it: the write would bump the
+        // changeCount and hide the fact that the destination reused the snapshot.
+        let existing = (pasteboard.readObjects(forClasses: [NSURL.self],
+                                               options: [.urlReadingFileURLsOnly: true]) as? [NSURL])?
+            .map(\.path) ?? []
+        if existing != paths {
+            pasteboard.clearContents()
+            // NSURL's own pasteboard writing (not a hand-built item with a .fileURL string):
+            // the system registers the file URL with its sandbox machinery properly — reading a
+            // plain-string file URL back made the pasteboard server log
+            // "sandbox_extension_consume failed" for every drop and stall for tens of seconds
+            // under load.
+            let urls = paths.map { NSURL(fileURLWithPath: $0) }
+            if !urls.isEmpty { pasteboard.writeObjects(urls) }
+        }
     }
 
     nonisolated var draggingDestinationWindow: NSWindow? { window }
