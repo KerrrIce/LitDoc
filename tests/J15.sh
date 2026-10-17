@@ -151,18 +151,26 @@ wait_started() {  # the NEXT "started Cloppy" line AND its debug observer (AGENT
 }
 
 # Samples the named pasteboard's changeCount every 0.25 s until <pattern> lands in the log
-# (timeout <seconds>). Sets SAMPLE_SEEN to the number of samples whose changeCount differed
-# from $1 (the starting count) and SAMPLE_LAST to the final count — a batch must show
-# SAMPLE_SEEN == 0 while it runs and SAMPLE_LAST == start + 1 once its line is there.
-sample_until() {  # sample_until <start-cc> <pattern> <timeout>
+# (timeout <seconds>). A sample counts as a VIOLATION only while the batch is still running:
+# COMPLETE_PATTERNS (set by the caller, ERE alternations) are the LAST possible outcome
+# lines of every member — once they are all in the log the batch is complete and its write
+# may land any moment (the changeCount moves a heartbeat BEFORE the log line is fsynced,
+# and that gap is not a per-file write). Sets SAMPLE_SEEN to the number of violating
+# samples and SAMPLE_LAST to the final count — a batch must show SAMPLE_SEEN == 0 while it
+# runs and SAMPLE_LAST == start + 1 once its line is there.
+typeset -a COMPLETE_PATTERNS   # set before sample_until; empty = every move is a violation
+
+sample_until() {  # sample_until <start-cc> <until-pattern> <timeout>
   SAMPLE_SEEN=0
   SAMPLE_LAST=$1
-  local pattern=$2 timeout=$3 waited=0 cc
+  local pattern=$2 timeout=$3 waited=0 cc done p
   while (( waited < timeout )); do
     grep -qF -- "$pattern" "$LOG" && return 0
+    done=1
+    for p in "${COMPLETE_PATTERNS[@]}"; do grep -qE -- "$p" "$LOG" || done=0; done
     cc=$(pbcc "$PBNAME")
     [[ -n $cc ]] && SAMPLE_LAST=$cc
-    [[ $cc != $1 ]] && SAMPLE_SEEN=$(( SAMPLE_SEEN + 1 ))
+    if (( ! done )) && [[ $cc != $1 ]]; then SAMPLE_SEEN=$(( SAMPLE_SEEN + 1 )); fi
     sleep 0.25
     waited=$(( waited + 0.25 ))
   done
@@ -251,6 +259,12 @@ check M1-dropped-line $(( $? == 0 )) "log line: $(grep -F 'dropped 4 file(s)' "$
 
 # While the four files run (three slowed PNGs ≈ 10 s, gs on TNG longer), the changeCount
 # must stay FROZEN — no per-file writes — and then advance exactly once with the batch line.
+COMPLETE_PATTERNS=(
+  "(optimised|already optimal) $PNGOUT/m1a.png "
+  "(optimised|already optimal) $PNGOUT/m1b.png "
+  "(optimised|already optimal) $PNGOUT/m1c.png "
+  "(compressed $PDFFOUT/tng.pdf |already optimal $S/src/tng.pdf |error $S/src/tng.pdf:)"
+)
 sample_until "$M1_CC0" "clipboard: 4 results of a 4-file drop" 150
 check M1-batch-line $(( $? == 0 )) \
   "log line: $(grep -F 'clipboard: 4 results of a 4-file drop' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
@@ -323,6 +337,12 @@ wait_for "error $S/drop/m2bad.png: pngquant exited" 30
 check M2-failed-line $(( $? == 0 )) \
   "the corrupt member failed: $(grep -F "error $S/drop/m2bad.png" "$LOG" | tail -1 | sed 's/^[^ ]* //' | cut -c1-70)"
 wait_for "optimised $W2/pngout/m2c.png " 30
+COMPLETE_PATTERNS=(
+  "(optimised|already optimal) $W2/pngout/m2a.png "
+  "(optimised|already optimal) $W2/pngout/m2b.png "
+  "(optimised|already optimal) $W2/pngout/m2c.png "
+  "error $S/drop/m2bad.png: pngquant exited"
+)
 sample_until "$M2_CC0" "clipboard: 3 results of a 4-file drop" 30
 check M2-batch-line $(( $? == 0 && $(count_log "clipboard: 3 results of a 4-file drop") == 1 )) \
   "log line: $(grep -F 'clipboard: 3 results of a 4-file drop' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
@@ -377,6 +397,10 @@ M6_CC0=$(pbcc "$PBNAME")
 wait_for "skipped $S/drop/m6marked.png: already optimised by Cloppy" 10
 check M6-skip-line $(( $? == 0 )) "the marked member was skipped: $(grep -F "skipped $S/drop/m6marked.png" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 wait_for "optimised $W2/pngout/m6good.png " 30
+COMPLETE_PATTERNS=(
+  "skipped $S/drop/m6marked.png: already optimised by Cloppy"
+  "(optimised|already optimal) $W2/pngout/m6good.png "
+)
 sample_until "$M6_CC0" "clipboard: 1 results of a 2-file drop" 20
 check M6-batch-line $(( $? == 0 )) \
   "log line: $(grep -F 'clipboard: 1 results of a 2-file drop' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
@@ -439,6 +463,11 @@ wait_for "dropped 3 file(s)" 5
 wait_for "optimised $PNGOUT7/m7a.png " 30    # both PNGs are done long before the 5 s gs
 wait_for "optimised $PNGOUT7/m7b.png " 30
 M7_PNG_DONE_AT=$EPOCHREALTIME
+COMPLETE_PATTERNS=(
+  "(optimised|already optimal) $PNGOUT7/m7a.png "
+  "(optimised|already optimal) $PNGOUT7/m7b.png "
+  "error $S/src/tng.pdf: gs exited 1"
+)
 sample_until "$M7_CC0" "clipboard: 2 results of a 3-file drop" 40
 check M7-batch-line $(( $? == 0 )) \
   "log line: $(grep -F 'clipboard: 2 results of a 3-file drop' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
