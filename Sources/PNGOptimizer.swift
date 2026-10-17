@@ -76,6 +76,10 @@ final class PNGOptimizer {
     enum Mode {
         case copy(to: String, forDrop: Bool)   // one-shot / drop zone: "<name>.png", clash → "<name> 2.png";
                                              // forDrop (J05): + "source" line, clipboard, dropped cards
+        case batchCopy(to: String)            // J15 (§5.7): a member of a multi-file drop — exactly
+                                             // copy(to:, forDrop: true) EXCEPT the clipboard: never a
+                                             // per-file write; the drop's DropBatch makes ONE write
+                                             // with all results when the last member finishes
         case folderCopy(to: String)            // watched folder (§5.2): + tag the original, clipboard, [folder]
     }
 
@@ -339,9 +343,14 @@ final class PNGOptimizer {
             // original was never touched, there is nothing to restore.
             let folder: Bool
             if case .folderCopy = mode { folder = true } else { folder = false }
-            let dropped: Bool
-            if case .copy(_, true) = mode { dropped = true } else { dropped = false }
-            let toClipboard = folder || dropped   // drops: the last copy of a drop ends up there (§5.2)
+            let dropped: Bool   // a drop card + "source" line: single drops AND batch members
+            if case .copy(_, true) = mode { dropped = true } else if case .batchCopy = mode { dropped = true } else { dropped = false }
+            // J15 (§5.7, user 2026-10-17 "All results together"): a multi-file drop NEVER writes
+            // per file — its DropBatch makes ONE write with every result when the batch's last
+            // member finishes. Single drops and screenshots keep today's immediate write.
+            let batchMember: Bool
+            if case .batchCopy = mode { batchMember = true } else { batchMember = false }
+            let toClipboard = (folder || dropped) && !batchMember
             if folder || dropped { Log.write("source \(sourcePath)") }
             if improved {
                 Log.write("optimised \(target) \(before) -> \(result.count) bytes "
@@ -367,7 +376,7 @@ final class PNGOptimizer {
 
     private func dir(of mode: Mode) -> String {
         switch mode {
-        case .copy(let dir, _), .folderCopy(let dir): return dir
+        case .copy(let dir, _), .batchCopy(let dir), .folderCopy(let dir): return dir
         }
     }
 
@@ -540,12 +549,16 @@ final class PNGOptimizer {
     // Card actions (Restore — job J03/J02b) write the very same item; main thread only.
     // J06 r2 (§5.7): the marker type is a parameter — results carry com.lez.cloppy.optimised,
     // "Restore original" carries com.lez.cloppy.restored.
+    // J15 (§5.7): the item BUILDERS (pngItem/fileItem) are shared with a multi-file drop's
+    // batch write — every item Cloppy puts on the clipboard, single or batched, is built
+    // exactly here, so the types always match.
     enum Pasteboard {
         // J06 r2 (§5.7 order proof): with --debug-commands the result writers log the
         // published file's marker state AT THE MOMENT of the clipboard write — the
         // "clipboard write: marker present" line is the test-visible half of "marked
         // before copied" (the marker is set on the temp file before the exclusive rename
-        // that publishes it; the write follows the publish by construction).
+        // that publishes it; the write follows the publish by construction). The builders
+        // run it, so a batch's items each carry the same proof as a single item.
         static var debugVerifyMarker = false
 
         private static func verifyMarker(path: String, marker: String) {
@@ -555,38 +568,55 @@ final class PNGOptimizer {
                       + " on \(path)")
         }
 
-        // One item: PNG data + file URL + path string + the marker type (mirrors Clop's
+        // One PNG item: PNG data + file URL + path string + the marker type (mirrors Clop's
         // copyImageFilePath = true). NSPasteboard(name:) with --pasteboard so tests never touch
         // the user's real clipboard.
-        @discardableResult
-        static func writeItem(path: String, data: Data, name: String?,
-                             marker: String = PNGOptimizer.tag) -> Bool {
-            assert(Thread.isMainThread)
+        static func pngItem(path: String, data: Data,
+                            marker: String = PNGOptimizer.tag) -> NSPasteboardItem {
             verifyMarker(path: path, marker: marker)
-            let pasteboard = NSPasteboard(name: name.map { NSPasteboard.Name($0) } ?? .general)
-            pasteboard.clearContents()
             let item = NSPasteboardItem()
             item.setData(data, forType: .png)
             item.setString(URL(fileURLWithPath: path).absoluteString, forType: .fileURL)
             item.setString(path, forType: .string)
             item.setString("true", forType: NSPasteboard.PasteboardType(marker))
-            return pasteboard.writeObjects([item])
+            return item
         }
 
         // A PDF result (§5.7): a FILE item like Finder's copy — file URL + absolute path +
         // the marker type, NO PDF data (the user's clipboard panel reads the file; a normal
         // paste pastes the file reference).
-        @discardableResult
-        static func writeFileItem(path: String, name: String?) -> Bool {
-            assert(Thread.isMainThread)
-            verifyMarker(path: path, marker: PNGOptimizer.tag)
-            let pasteboard = NSPasteboard(name: name.map { NSPasteboard.Name($0) } ?? .general)
-            pasteboard.clearContents()
+        static func fileItem(path: String,
+                             marker: String = PNGOptimizer.tag) -> NSPasteboardItem {
+            verifyMarker(path: path, marker: marker)
             let item = NSPasteboardItem()
             item.setString(URL(fileURLWithPath: path).absoluteString, forType: .fileURL)
             item.setString(path, forType: .string)
-            item.setString("true", forType: NSPasteboard.PasteboardType(PNGOptimizer.tag))
-            return pasteboard.writeObjects([item])
+            item.setString("true", forType: NSPasteboard.PasteboardType(marker))
+            return item
+        }
+
+        // One write of one or more ready-made items: clearContents + writeObjects — a
+        // single result (writeItem/writeFileItem below) and a multi-file drop's ONE batch
+        // write (J15, §5.7) both land here. Main thread only.
+        @discardableResult
+        static func writeItems(_ items: [NSPasteboardItem], name: String?) -> Bool {
+            assert(Thread.isMainThread)
+            guard !items.isEmpty else { return false }
+            let pasteboard = NSPasteboard(name: name.map { NSPasteboard.Name($0) } ?? .general)
+            pasteboard.clearContents()
+            return pasteboard.writeObjects(items)
+        }
+
+        // The single-item writers, unchanged in behaviour since J02/J06.
+        @discardableResult
+        static func writeItem(path: String, data: Data, name: String?,
+                             marker: String = PNGOptimizer.tag) -> Bool {
+            writeItems([pngItem(path: path, data: data, marker: marker)], name: name)
+        }
+
+        @discardableResult
+        static func writeFileItem(path: String, name: String?) -> Bool {
+            writeItems([fileItem(path: path)], name: name)
         }
     }
 

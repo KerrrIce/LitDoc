@@ -1,12 +1,14 @@
 // The drop zone (PLAN.md §5.5, jobs J05+J06): while a drag anywhere on the Mac holds at
 // least one PNG or PDF file, a "Drag to optimize" panel appears in the cards' bottom-right
 // corner; dropped files are handled by type, in order — each PNG is optimised into a copy
-// in the PNG output folder (§5.2) and the last one goes on the clipboard, each PDF is
-// compressed into a copy in the PDF output folder (§5.3) and that copy goes on the
-// clipboard as a file item (§5.7, J06 r2);
-// anything else is ignored. Originals are completely untouched; a dropped file that
-// already carries Cloppy's marker xattr is SKIPPED (§5.5, J06): nothing is written, a
-// short "Already optimised by Cloppy" card, one log line. One card per file.
+// in the PNG output folder (§5.2), each PDF is compressed into a copy in the PDF output
+// folder (§5.3); anything else is ignored. Originals are completely untouched; a dropped
+// file that already carries Cloppy's marker xattr is SKIPPED (§5.5, J06): nothing is
+// written, a short "Already optimised by Cloppy" card, one log line. One card per file.
+// The clipboard (J15, §5.7, user 2026-10-17 "All results together"): a drop of ONE file
+// is written the moment it is done, as always; a drop of SEVERAL files never writes per
+// file — when the whole batch has finished, ONE write puts every successful result on the
+// clipboard together, like ⌘C on several files in Finder (DropBatch below).
 // Two parts, like Clop's dragMonitor (Clop/ClopApp.swift, method described in PLAN §5.5):
 //   DragMonitor — global NSEvent monitors for .leftMouseDragged / .leftMouseUp. A drag
 //     event only acts when the drag pasteboard's changeCount CHANGED since the last one
@@ -544,13 +546,17 @@ final class DropZone {
     // up), so every §5.1/§5.3 safety rule applies unchanged: symlinks are refused with an
     // error card, the name is claimed exclusively ("<name> 2.pdf" on a clash), nothing is
     // left behind on failure. The original is never modified and gets NO marker xattr
-    // (unlike screenshots). Each copy goes on the clipboard when ready (§5.6 switch), so
-    // the drop ends with the LAST result there — PNG or PDF (§5.7). Pause does NOT gate drops —
-    // a drop is a manual action, not automatic optimisation (§5.5).
+    // (unlike screenshots). Pause does NOT gate drops — a drop is a manual action, not
+    // automatic optimisation (§5.5).
+    // The clipboard (J15, §5.7, user 2026-10-17 "All results together"): a batch of 1 keeps
+    // today's behaviour — its copy goes on the clipboard the moment it is done. A batch of
+    // ≥ 2 accepted files NEVER writes per file: each member reports its outcome to a
+    // DropBatch, and when the LAST member has finished — optimised, already optimal, error
+    // or skipped — ONE write puts every successful result there together, in drop order.
     // J06 re-drop skip (§5.5, user 2026-10-14 "Skip it"): a dropped file that already carries
     // Cloppy's marker xattr (one of Cloppy's own results, e.g. from the output folder) is
     // skipped entirely — nothing is written, a short "Already optimised by Cloppy" card
-    // (Close, Show in Finder), one log line.
+    // (Close, Show in Finder), one log line, and it contributes nothing to the batch write.
     // J13 (audit B08): the per-file filesystem checks (the marker xattr) run on the drop
     // queue, never on the main thread; only the cards hop back to main.
     func handleDroppedFiles(_ urls: [URL]) {
@@ -560,6 +566,18 @@ final class DropZone {
     // The drop queue's half: validate + enqueue; cards hop to the main thread.
     private func processDroppedFiles(_ urls: [URL]) {
         Log.write("dropped \(urls.count) file(s)")
+        // J15 (§5.7): ≥ 2 accepted files → one batch, ONE clipboard write at the end. The
+        // batch's members report here from three queues (the PNG queue, the PDF queue, and
+        // this one for skipped files); DropBatch is lock-guarded, so the order of the
+        // reports does not matter — only the last one triggers the write.
+        let batch: DropBatch?
+        if urls.count >= 2 {
+            let settings = self.settings
+            batch = DropBatch(order: urls.map(\.path), pasteboardName: config.pasteboardName,
+                              clipboardEnabled: { settings.copyToClipboard })
+        } else {
+            batch = nil
+        }
         for url in urls {
             let path = url.path
             if Xattr.has(PNGOptimizer.tag, path: path) {
@@ -569,6 +587,7 @@ final class DropZone {
                                                  status: "Already optimised by Cloppy",
                                                  source: nil, original: nil))
                 }
+                batch?.memberFinished(source: path, output: nil, pdf: false)   // done, left out
                 continue
             }
             let isPDF = (path as NSString).pathExtension.lowercased() == "pdf"
@@ -577,11 +596,31 @@ final class DropZone {
             }
             if isPDF {
                 // The PDF output folder comes from the Settings store at drop time (J11/J06).
-                pdfCompressor.compress(path: path, forDrop: true) { _ in }
+                pdfCompressor.compress(path: path, forDrop: true, batch: batch != nil) { outcome in
+                    // A compressed copy joins the batch write; everything else (error,
+                    // "Already optimal" — no copy) is left out.
+                    if case .compressed(_, _, _, let output, _) = outcome {
+                        batch?.memberFinished(source: path, output: output, pdf: true)
+                    } else {
+                        batch?.memberFinished(source: path, output: nil, pdf: false)
+                    }
+                }
             } else {
                 // J11: the PNG output folder comes from the Settings store at drop time.
-                optimizer.optimise(path: path,
-                                   mode: .copy(to: settings.pngOutput, forDrop: true)) { _ in }
+                // Batch members run .batchCopy — the same pipeline without the per-file
+                // clipboard write (§5.7); their result reaches the batch through the
+                // completion below (both .optimised and .alreadyOptimal publish a copy).
+                let mode: PNGOptimizer.Mode = batch != nil
+                    ? .batchCopy(to: settings.pngOutput)
+                    : .copy(to: settings.pngOutput, forDrop: true)
+                optimizer.optimise(path: path, mode: mode) { outcome in
+                    switch outcome {
+                    case .optimised(_, _, let output), .alreadyOptimal(let output, _):
+                        batch?.memberFinished(source: path, output: output, pdf: false)
+                    default:
+                        batch?.memberFinished(source: path, output: nil, pdf: false)
+                    }
+                }
             }
         }
     }
@@ -675,6 +714,100 @@ final class DropZone {
             Log.write("snapshot \(path)")
         } catch {
             Log.write("snapshot \(path) failed: cannot write: \(error)")
+        }
+    }
+}
+
+// MARK: - a multi-file drop's single clipboard write (J15, §5.7)
+
+// One drop batch: the ACCEPTED files of one performDragOperation, in drop order. A batch
+// of 1 never comes here (its copy is written the moment it is done, as before); a batch
+// of ≥ 2 NEVER writes the clipboard per file — every member reports its outcome, and
+// when the LAST one has finished (any outcome: optimised, already optimal, error,
+// skipped as already optimised by Cloppy) ONE write puts every successful result there
+// together, like ⌘C on several files in Finder: one clearContents + writeObjects with one
+// NSPasteboardItem per result, in drop order, each built exactly like today's single item
+// (PNG: image data + file URL + path + marker type; PDF: a file item without data).
+// Failed files, skipped files and "Already optimal" PDFs (no copy) are left out; none
+// left → no write at all; exactly one left → that single item. The write happens only
+// after every included file was published and marked — each member reports AFTER its
+// publish, so §5.7's ordering holds for every item — and respects the "Copy results to
+// the clipboard" switch read at that moment (off → no write, no line). A screenshot
+// finishing meanwhile is written as usual and then replaced by the batch write
+// (DECISIONS #29). PNGs and PDFs keep running on their own queues; the batch simply
+// completes when the slower one's last member reports. Reports arrive on three queues
+// (the optimiser's, the PDF queue and the drop queue for skipped files), so everything
+// is under a lock; the PNG bytes are read on whichever queue reports, and the main
+// thread only builds and writes the items — exactly like the single-file writers.
+final class DropBatch {
+    private struct MemberResult {
+        let output: String
+        let pngData: Data?   // nil → a PDF file item (or an unreadable copy: no data types)
+    }
+
+    private let lock = NSLock()
+    private let order: [String]                     // the accepted source paths, drop order
+    private var pending: Set<String>
+    private var results: [String: MemberResult] = [:]
+    private let pasteboardName: String?
+    private let clipboardEnabled: () -> Bool        // §5.6, read at the moment of the write
+
+    init(order: [String], pasteboardName: String?, clipboardEnabled: @escaping () -> Bool) {
+        self.order = order
+        self.pasteboardName = pasteboardName
+        self.clipboardEnabled = clipboardEnabled
+        pending = Set(order)
+    }
+
+    // One member finished (exactly once per member, on that member's queue). output = the
+    // published copy it contributes to the batch write (a PNG copy — optimised or already
+    // optimal, both publish one — or a compressed PDF copy); nil when this member is left
+    // out (error, skipped, "Already optimal" PDF).
+    func memberFinished(source: String, output: String?, pdf: Bool) {
+        var pngData: Data?
+        if let output, !pdf {
+            // The copy is published and marked by now; reading its bytes here (off the main
+            // thread) is what the single-file writers already hold in memory at this point.
+            pngData = try? Data(contentsOf: URL(fileURLWithPath: output))
+        }
+        var ready = false
+        lock.lock()
+        guard pending.remove(source) != nil else {   // a member never reports twice
+            lock.unlock()
+            return
+        }
+        if let output { results[source] = MemberResult(output: output, pngData: pngData) }
+        if pending.isEmpty { ready = true }
+        lock.unlock()
+        guard ready else { return }
+        writeIfAnything()
+    }
+
+    // The batch is complete: read the switch exactly now, gather the survivors in drop
+    // order, and make the ONE write on the main thread. Nothing survived → no write, no
+    // line; one line per batch write: "clipboard: <n> results of a <m>-file drop".
+    private func writeIfAnything() {
+        guard clipboardEnabled() else { return }   // §5.6: off → no write, no line
+        lock.lock()
+        let survivors = order.compactMap { results[$0] }   // drop order preserved
+        let total = order.count
+        lock.unlock()
+        guard !survivors.isEmpty else { return }
+        let name = pasteboardName
+        DispatchQueue.main.async {
+            var items: [NSPasteboardItem] = []
+            for result in survivors {
+                if let pngData = result.pngData {
+                    items.append(PNGOptimizer.Pasteboard.pngItem(path: result.output, data: pngData))
+                } else {
+                    items.append(PNGOptimizer.Pasteboard.fileItem(path: result.output))
+                }
+            }
+            if !PNGOptimizer.Pasteboard.writeItems(items, name: name) {
+                Log.write("error pasteboard write failed (\(items.count) results of a \(total)-file drop)")
+                return
+            }
+            Log.write("clipboard: \(items.count) results of a \(total)-file drop")
         }
     }
 }
