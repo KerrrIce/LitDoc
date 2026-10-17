@@ -79,21 +79,25 @@ final class PDFCompressor {
     }
 
     // Drop-zone entry: enqueues on the PDF queue. The completion fires once the file is
-    // fully done — any outcome, including errors.
-    func compress(path: String, forDrop: Bool, completion: @escaping (Outcome) -> Void) {
+    // fully done — any outcome, including errors. batch (J15, §5.7): a member of a
+    // multi-file drop never writes the clipboard itself — the drop's DropBatch makes ONE
+    // write with all results when the last member finishes; the member's published copy
+    // (if any) is reported through the completion.
+    func compress(path: String, forDrop: Bool, batch: Bool = false,
+                  completion: @escaping (Outcome) -> Void) {
         queue.async {
-            completion(self.run(sourcePath: path, forDrop: forDrop))
+            completion(self.run(sourcePath: path, forDrop: forDrop, batch: batch))
         }
     }
 
     // One-shot entry (--compress-pdf): synchronous, no UI.
     func compressSync(path: String) -> Outcome {
-        queue.sync { run(sourcePath: path, forDrop: false) }
+        queue.sync { run(sourcePath: path, forDrop: false, batch: false) }
     }
 
     // MARK: - the pipeline (§5.3)
 
-    private func run(sourcePath: String, forDrop: Bool) -> Outcome {
+    private func run(sourcePath: String, forDrop: Bool, batch: Bool) -> Outcome {
         // A missing or non-executable gs is an error for this file only (PLAN.md §4).
         let gs = URL(fileURLWithPath: config.toolsDir).appendingPathComponent("gs")
         guard FileManager.default.isExecutableFile(atPath: gs.path) else {
@@ -222,7 +226,7 @@ final class PDFCompressor {
             // 7. Publish the copy exactly like a PNG copy (§5.3 step 7): hidden temp in the
             //    destination, marker xattr on it, exclusive rename, nothing on failure.
             emitStage(sourcePath, .writing, pages: pages)
-            return finish(sourcePath: sourcePath, forDrop: forDrop, dpi: dpi, before: before,
+            return finish(sourcePath: sourcePath, forDrop: forDrop, batch: batch, dpi: dpi, before: before,
                           result: result, outputDir: pdfOutput(),
                           warningPages: warningPages, uncheckedPages: uncheckedPages,
                           renderTimedOut: renderTimedOut, gsError: gsError)
@@ -233,7 +237,7 @@ final class PDFCompressor {
 
     // Steps 7–8 shared by every outcome: publish, log, card event. J13 (audit B04): a
     // render-check timeout publishes WITH a warning, and unchecked pages are named.
-    private func finish(sourcePath: String, forDrop: Bool, dpi: Int, before: Int, result: Data,
+    private func finish(sourcePath: String, forDrop: Bool, batch: Bool, dpi: Int, before: Int, result: Data,
                         outputDir: String, warningPages: [Int], uncheckedPages: [Int],
                         renderTimedOut: Bool, gsError: Bool) -> Outcome {
         let written = PNGOptimizer.writeCopy(source: sourcePath, dir: outputDir, data: result,
@@ -285,7 +289,9 @@ final class PDFCompressor {
         // clipboard as a FILE item (URL + path + marker, no PDF data) — only after the
         // publish (the marker was set on the temp before the exclusive rename), only for
         // drops (the one-shot has no pasteboard side effects) and only with the switch on.
-        if forDrop, clipboardEnabled() {
+        // J15 (§5.7): a multi-file drop's member NEVER writes here — its DropBatch writes
+        // every result of the batch together once the last member has finished.
+        if forDrop, !batch, clipboardEnabled() {
             let name = config.pasteboardName
             DispatchQueue.main.async {
                 if !PNGOptimizer.Pasteboard.writeFileItem(path: target, name: name) {
