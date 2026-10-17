@@ -596,3 +596,6 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   installed one is in Application Support; a second launch exits 75 silently). Offered reopen → Settings with a
   Pause switch, and build copies out of Spotlight; user: "Yes, add both." PLAN §5.6 + J16 row; DECISIONS #30;
   brief `/tmp/cloppy-qc/briefs/J16.md`. Dispatch after J15 merges (shared startup code).
+- User uses Alfred to search/launch. Alfred's prefs (read-only): no custom search scope → its default app scope, which
+  most likely excludes ~/Library/Application Support → advice: add the Cloppy folder to the scope (hand check in
+  DECISIONS). build.noindex also hides the build copies from Alfred (Spotlight-backed). No change to J16's brief.

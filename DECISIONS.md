@@ -148,3 +148,8 @@ From J13 + J14 (with the same Cloppy install):
 - [ ] Your log (Menu → Open log) no longer gets a "drag ignored" line for every unrelated drag.
 From J09c (needs the cleanup's `./install.sh` in `~/Customization/screenshot-cleanup`):
 - [ ] Nothing to see — the next login's cleanup log should look as before.
+From J16 (after the next Cloppy install):
+- [ ] Alfred Preferences → Features → Default Results → Search Scope → + `~/Library/Application Support/Cloppy`
+      (hidden folder: ⌘⇧. in the picker). Then type "Cloppy" in Alfred → one entry → Enter → the Settings window
+      opens, with "Pause automatic optimisation" at the top.
+- [ ] Toggle Pause there → the menu-bar icon (if you can see it) turns into ⏸ and back.
