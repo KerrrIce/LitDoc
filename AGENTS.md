@@ -91,3 +91,7 @@ Report real output only. Never claim a test passed that you did not run.
   that its logs contain no `drag monitor started (pasteboard=drag)` line. (2026-10-14, found in J11 QC.)
 - **Wait for a (re)started instance's `debug commands enabled` line before posting debug commands to it**: a pid
   exists before the observer is registered, and a command posted in between is silently lost (J07 I2 flake).
+- **Test fixtures:** the PNG fixtures live in `/tmp/cloppy-fixtures/png/` (read-only). macOS's periodic /tmp cleanup can
+  delete them; if they are missing, restore them with `cp -Rp ~/Customization/cloppy-qc-fixtures/png /tmp/cloppy-fixtures/`
+  — **never** rebuild them from `~/Documents/ScreenShots` or any other user folder (J15 did; the rule above forbids even
+  reading there). (2026-10-17)

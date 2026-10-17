@@ -128,6 +128,12 @@ Format: **Question** → **Decision** (job, date). *Why.* — how to change it i
     restart loop can never pop windows up. The build copies move to `build.noindex/` so Spotlight ignores them.
     — Change: "put Pause somewhere else" / "keep the build folder name".
 
+31. **Test pictures** → the PNG fixtures (copies of a few of your screenshots, made at the start of the project) are
+    now also kept in `~/Customization/cloppy-qc-fixtures/` (read-only), because macOS's /tmp cleanup deleted them
+    and a worker then re-copied them from your ScreenShots folder (reading only, nothing changed — I checked).
+    Workers now restore from that folder instead. — Change: tell me where you'd rather keep them, or to delete them
+    when the project is done.
+
 ## Hand checks waiting for the user
 
 From J06 (not yet installed — needs `./install.sh`):
