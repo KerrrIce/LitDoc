@@ -610,3 +610,6 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - /tmp cleanup also deleted the supervisor's `/tmp/cloppy-qc` (tools, baselines, J08 Clop snapshots, J10 rollback
   app). QC workspace moved to `~/Customization/cloppy-qc/` (side-effects.sh re-created, new baseline 05:34Z incl.
   Academía and settings.json hashes; run-suites.sh). CLAUDE.md lesson added.
+- J15 QC: build zero warnings; own runs (caffeinate): J15 44/0, J14 46/0, J13 78/0, J12 59/0, J06 105/0, J11 103/0,
+  J05 85/0, J10 84/0, J02 76/0, J03 121/0, J07 65/2 (= its J03 re-run's C14: general changeCount 55→57, the user
+  copying — live Cloppy not running). Side effects: only ~/Downloads/Blip (user). Merged 2026-10-17.
