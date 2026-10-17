@@ -613,3 +613,17 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - J15 QC: build zero warnings; own runs (caffeinate): J15 44/0, J14 46/0, J13 78/0, J12 59/0, J06 105/0, J11 103/0,
   J05 85/0, J10 84/0, J02 76/0, J03 121/0, J07 65/2 (= its J03 re-run's C14: general changeCount 55→57, the user
   copying — live Cloppy not running). Side effects: only ~/Downloads/Blip (user). Merged 2026-10-17.
+
+## J16 — merged (2026-10-17)
+- Worker (`5b61304`, `4ba7f88`): reopen handler + by-hand second launch (`com.lez.cloppy.open-settings`, only without
+  args and not under launchd; `--debug-as-user-launch` for tests) → Settings; Pause toggle at the top of Settings
+  (same PauseState, `settings pause on|off`, dump `paused=`); build.sh → `build.noindex/` + `build` symlink; tests
+  J16 R1–R5, S, B, Z (45); all suites' stderr filters widened to `sandbox_extension_*`. Failing first 25/19. Worker:
+  all twelve suites pass. Real settings.json changed at 11:56 by the USER (clipboard switch off/on per the log) —
+  not by a worker; sha 2197be0e… since.
+- Supervisor: snapshots OK (Pause checkbox at the top, on/off; usable in command-line mode); build.sh's rm only hits
+  the `build` link / old in-repo build dir. Own runs (caffeinate): J15 44/0, J14 46/0, J13 78/0, J12 59/0, J06 105/0,
+  J11 103/0, J05 85/0, J10 84/0, J02 76/0, J03 121/0, J07 66/0, J16 44/1 (R4-front-unchanged: the front app changed
+  but R4-front-not-cloppy passed → the user switched apps) → re-run J16 45/0. Side effects: only ~/Downloads/Blip.
+- Merged (see "Merge job/16-reopen-settings"). The user's Cloppy is quit (their own Quit at 12:00); one
+  `./install.sh` brings J06–J16.
