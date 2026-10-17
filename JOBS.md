@@ -583,3 +583,9 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   correction → drag-up → hidden ≤ 0.5 s). Failing first: J05 84/1, J14 46/1. Supervisor: build zero warnings; own runs
   J05 85/0, J14 47/0, J13 79/0 (the other seven passed on round 1 and do not reach this branch).
 - Merged: see the merge commit "Merge job/14-audit3-fixes" (2026-10-16). Live install = the user.
+
+## J15 — multi-file drop: all results on the clipboard together (started 2026-10-17)
+- User asked whether DECISIONS #14 means a mixed multi-file drop leaves only one result on the clipboard → yes
+  (each result replaced the previous one; the last to finish won). Offered "all results together"; user: "All
+  results together (Recommended)". PLAN §5.5/§5.7 updated; DECISIONS #14 superseded, #29 added (a screenshot that
+  finishes during a pending drop is replaced when the drop completes). PLAN §10 rows J13–J15 added.

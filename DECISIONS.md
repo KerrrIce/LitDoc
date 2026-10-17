@@ -51,7 +51,8 @@ Format: **Question** → **Decision** (job, date). *Why.* — how to change it i
 13. **What does a PDF result put on the clipboard?** → a file item like Finder's copy: file URL + absolute path +
     Cloppy's marker type, **no PDF data** (J06 r2). *Pasting gives the file; some apps would otherwise paste the
     first page as a picture.* — Change: "include the PDF data".
-14. **Mixed PNG + PDF drop** → the clipboard ends with whichever result finished last (J06 r2).
+14. ~~**Mixed PNG + PDF drop** → the clipboard ends with whichever result finished last (J06 r2).~~ **Superseded
+    by your decision (2026-10-17): all results of a multi-file drop go on the clipboard together** (PLAN §5.7, J15).
 
 ## Cards
 
@@ -115,6 +116,11 @@ Format: **Question** → **Decision** (job, date). *Why.* — how to change it i
       carries files, and non-PNG/PDF files are then ignored at drop time. *Keeps the app responsive; worst case a
       drag of other files highlights the zone and nothing happens on drop.* — Change: "never highlight until the
       files are confirmed".
+
+29. **A screenshot that finishes while a multi-file drop is still being processed** → it goes on the clipboard at
+    once as usual; when the drop's last file finishes, the drop's results replace it (J15). *Whatever finished
+    last is on the clipboard — the same rule as everywhere else; the screenshot is still in CloppyBk and on its
+    card.* — Change: "don't let a drop overwrite a newer screenshot on the clipboard".
 
 ## Hand checks waiting for the user
 

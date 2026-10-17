@@ -214,7 +214,7 @@ writing the same name at the same moment; when anything fails, nothing is left i
 - Look: a rounded panel in the bottom-right card corner (above any cards) reading **"Drag to optimize"**
   with PNG/PDF icons; highlights while hovered. Non-activating, hidden from screenshots, all Spaces.
 - On drop: each PNG → §5.1 + §5.2 (CloppyBk), each PDF → §5.3, anything else ignored (folders too,
-  in v1). Several files at once are queued; each gets its own card; the clipboard ends up with the last result (PNG or PDF, §5.7).
+  in v1). Several files at once are queued; each gets its own card; the clipboard gets **all results of that drop together** (user, 2026-10-17: "All results together"; §5.7).
 - Details settled for J05 (2026-10-14, user: "Yes, start J05"):
   - **J05 handles PNGs only**; J06 adds PDFs (the zone then also appears for PDF drags). Until J06 a drag with
     only PDFs shows no zone.
@@ -281,6 +281,13 @@ file marker — Cloppy never talks to it and works the same whether cbp runs or 
   marker xattr — that is how Cloppy knows it processed it — so cbp must go by the pasteboard type, not by the
   file's xattr, for a restored item. Corrected 2026-10-15 after AUDIT-2. Cloppy still recognises its own
   write, which the deferred clipboard watcher needs.)
+- **Several files dropped at once** (2026-10-17, user: "All results together"): no clipboard write per file; when
+  every file of that drop has finished, ONE clipboard write with one item per successful result, in drop order —
+  each item exactly as above (PNG: image data + file URL + path + marker type; PDF: file URL + path + marker
+  type). Failed, skipped ("Already optimised by Cloppy") and "Already optimal" PDFs (no copy) are left out; none
+  left → no write; exactly one left → the usual single item. A single-file drop is written as soon as it is done,
+  as before. Like ⌘C on several files in Finder: Finder, Mail and chat apps paste all of them; cbp sees one
+  clipboard entry naming several files, each with the marker.
 - The "Copy results to the clipboard" switch (§5.6) governs every automatic write; off → no clipboard write,
   files and markers unchanged.
 
@@ -392,6 +399,9 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J10 | 5 | Audit fixes (AUDIT-1: A01–A06, A09, A10; §5.1 Safety rules, §6 installer row) before J05 | failing-first tests per finding; J02/J03/J07 all pass | **merged 2026-10-14**; reinstalling the live app: **user OK first** |
 | J11 | 5 | Settings window (§5.6): monitored folders, PNG/PDF output folders, settings.json, LaunchAgent without --watch; default output ~/Documents/CloppyBk | settings tests; all suites pass | **merged 2026-10-14** (`c7867fc`); live install: **user OK first** |
 | J12 | 5 | Audit leftovers: A07 (pause: event path + survives restart), A12 (failure memory pruned); A08 in screenshot-cleanup as J09c; A11 mitigated by J10 (install.sh pairing/isolation) | failing-first tests; all suites pass | **merged 2026-10-15** (`02ce8bb`); live install: user |
+| J13 | 5 | Second audit (AUDIT-2, gpt-6-astra) findings B01–B08 + test-injection order; originals read-only | failing-first tests; all suites pass | **merged 2026-10-15** (`0be22ea`); live install: user |
+| J14 | 5 | Third audit pass (AUDIT-3) findings C01–C05 + quiet ignored-drag log | failing-first tests; all suites pass | **merged 2026-10-16** (`53a5921`); live install: user |
+| J15 | 5 | Multi-file drop → all results on the clipboard together (§5.5, §5.7; user 2026-10-17) | failing-first tests; all suites pass | started 2026-10-17; live install: user |
 
 Jobs may be split further if a worker struggles; record that in `JOBS.md`. Pushing / creating the GitHub
 repo only when the user asks.
