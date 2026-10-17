@@ -67,7 +67,9 @@ if let source = config.compressPdf {
 
 config.prepareFilesystem()
 Log.open(path: config.logFile)
-SingleInstance.take(cacheDir: config.cacheDir)   // one Cloppy per cache dir (J07): exit 75 if taken
+SingleInstance.take(config: config)   // one Cloppy per cache dir (J07): exit 75 if taken;
+                                       // J16: a BY-HAND second launch first asks the
+                                       // running one to open its Settings window
 // J11: the settings store (settings.json, or the command-line overrides) — loaded only
 // AFTER the lock is ours, so an instance that is about to exit 75 never reads, writes or
 // renames the file. Command-line mode (--watch/--optimized-dir) does not touch it at all.

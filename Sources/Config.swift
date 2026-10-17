@@ -47,6 +47,11 @@ struct Config {
                                        // child mode — run the render check and print one
                                        // machine-readable line; PDFCompressor spawns this
                                        // so the whole check is killable under --gs-timeout
+    let debugAsUserLaunch: Bool         // J16 tests (hidden --debug-as-user-launch): an
+                                       // instance WITH test arguments behaves exactly like a
+                                       // hand-started copy for the single-instance check
+                                       // (posts com.lez.cloppy.open-settings and exits 75);
+                                       // the launchd check is never bypassed
 
     private static let usage = [
         "usage: Cloppy [--watch <folder>] [--optimized-dir <folder>] [--cache-dir <folder>]",
@@ -168,6 +173,7 @@ struct Config {
         var compressPdf: String?
         var debugFailureCap: Int?
         var renderCheck: (original: String, candidate: String)?
+        var debugAsUserLaunch = false
 
         var i = 1
         var gaveOptimizedDir = false
@@ -277,6 +283,10 @@ struct Config {
             case "--no-clipboard":
                 noClipboard = true
                 i += 1
+            case "--debug-as-user-launch":
+                // J16 tests only (hidden, like --render-check): see the property comment.
+                debugAsUserLaunch = true
+                i += 1
             case "--print-config":
                 printConfig = true
                 i += 1
@@ -322,7 +332,8 @@ struct Config {
             debugNoActivate: debugNoActivate,
             settingsFromCommandLine: watch != nil || gaveOptimizedDir,
             debugFailureCap: debugFailureCap,
-            renderCheck: renderCheck
+            renderCheck: renderCheck,
+            debugAsUserLaunch: debugAsUserLaunch
         )
         // J02b: the optimized dir must never be the watched folder — Cloppy would watch (and
         // re-process) its own tagged copies, and a screenshot would collide with itself.

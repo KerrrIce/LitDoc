@@ -52,13 +52,22 @@ ScreenShots automation (the cut-over has run).
    launchd).
 
 Clipboard watching is still deferred (PLAN.md §5.2). One Cloppy runs per cache folder — a
-second instance exits with code 75.
+second instance exits with code 75. **Reaching Cloppy without its icon** (it can be hidden
+behind the notch or by a menu-bar manager): opening the running Cloppy again — Spotlight,
+a double-click of the installed app, the Dock — brings up the Settings window, and a
+second copy started by hand asks the running one to open it and quits. Only launches you
+make yourself do this; the LaunchAgent and test launches never open a window.
 
 ## Settings
 
 **Settings… (⌘,)** in the menu bar opens a small window (Cloppy comes to the front while
 it is open; still no Dock icon):
 
+- **Pause automatic optimisation** — a switch at the very top, the same Pause as the menu
+  item (the icon follows, both ways; the state persists in `pause.json` like the menu's).
+  The window also opens on its own when the running Cloppy is "opened again"
+  (Spotlight/Finder/Dock) or a second copy is started by hand — so Pause is reachable even
+  when the menu-bar icon is not.
 - **Monitored folders** — every folder whose new PNGs are optimised (top level only,
   PNG-only filters). Default: `~/Documents/ScreenShots`; an empty list is allowed (then
   only the drop zone works). A folder **added** at runtime handles only PNGs that arrive
@@ -96,10 +105,10 @@ everything (the window then shows the folders read-only, "set by the command lin
 | `Sources/PDFCompressor.swift` + `RenderCheck.swift` | PDFs (drop zone only): Clop's adaptive DPI + full Ghostscript recipe on its own serial queue, encrypted/symlink refusal, 10-minute deadline; the render check compares every page of the copy against the original and flags pages that lost > 10 % of their ink. |
 | `Sources/ResultCards.swift` + `ShareServices.swift` | The result cards and their Share targets. |
 | `Sources/MenuBar.swift` | Status item, pause bookkeeping (persisted in `<cache>/pause.json`: the paused state plus the pause windows of the last 10 minutes survive a restart), Open log, Quit. |
-| `Sources/SingleInstance.swift` | `flock` on `<cache>/cloppy.lock`; a second instance on the same cache exits 75. |
-| `build.sh` → `Cloppy.app` | Swift/AppKit, `LSUIElement` (no Dock icon), ad-hoc signed. |
+| `Sources/SingleInstance.swift` | `flock` on `<cache>/cloppy.lock`; a second instance on the same cache exits 75 — a by-hand one first asks the running instance (distributed notification `com.lez.cloppy.open-settings`) to open its Settings window. |
+| `build.sh` → `Cloppy.app` | Swift/AppKit, `LSUIElement` (no Dock icon), ad-hoc signed. Built into `build.noindex/` (Spotlight ignores `*.noindex` folders, so searching "Cloppy" finds only the installed app); `build` is a symlink to it, so every `build/Cloppy.app` path keeps working. |
 | LaunchAgent `com.lez.cloppy` | Runs the app at login; `KeepAlive {SuccessfulExit: false}` restarts crashes but not Quit. |
-| `tests/J02.sh`, `tests/J03.sh`, `tests/J05.sh`, `tests/J06.sh`, `tests/J07.sh`, `tests/J10.sh`, `tests/J11.sh`, `tests/J12.sh`, `tests/J13.sh`, `tests/J14.sh`, `tests/J15.sh` | The PNG/folder tests, the card tests, the drop-zone tests, the PDF tests, the menu-bar/install tests, the audit-fix tests, the settings tests, the pause/failure-memory tests, the drop-queue/dest-read tests, the audit-C tests and the multi-file-drop clipboard tests (all against scratch folders under `/tmp`). |
+| `tests/J02.sh`, `tests/J03.sh`, `tests/J05.sh`, `tests/J06.sh`, `tests/J07.sh`, `tests/J10.sh`, `tests/J11.sh`, `tests/J12.sh`, `tests/J13.sh`, `tests/J14.sh`, `tests/J15.sh`, `tests/J16.sh` | The PNG/folder tests, the card tests, the drop-zone tests, the PDF tests, the menu-bar/install tests, the audit-fix tests, the settings tests, the pause/failure-memory tests, the drop-queue/dest-read tests, the audit-C tests, the multi-file-drop clipboard tests and the reopen/Pause-switch/build.noindex tests (all against scratch folders under `/tmp`). |
 
 `~/Customization/screenshot-cleanup` trashes ScreenShots and CloppyBk files older than
 30 days at every login and empties Cloppy's caches.
@@ -118,7 +127,9 @@ monitored and output folders come from `settings.json`, see "Settings"; log
 `~/Library/Logs/cloppy.log`). `--watch` without `--label`/`--prefix` is refused: folders
 are set in Cloppy's Settings window now. Re-run `./install.sh` after any change under
 `Sources/`. Uninstall keeps the log, `~/Documents/CloppyBk` and the settings file
-(`settings.json`); it removes `~/Library/Caches/Cloppy`.
+(`settings.json`); it removes `~/Library/Caches/Cloppy`. The app is always installed from
+a fresh build (`build.sh` runs first, into `build.noindex/` — see above; a pre-J16
+checkout's old real `build/` directory can be deleted by hand).
 
 **First run:** macOS asks for access to the **Documents** folder (the monitored folders
 and CloppyBk live there). Allow it — without it the app cannot read ScreenShots.

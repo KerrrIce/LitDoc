@@ -16,7 +16,12 @@
 // SettingsUI is also the debug channel's adapter (tests/J11.sh): `settings add-folder
 // <path>` etc. call EXACTLY what the window's buttons call after their open panel returns
 // a URL, `settings dump` prints one line, `settings open`/`settings close` drive the
-// window, and `snapshot <folder>` renders it to <folder>/settings.png when it is open.
+// window, `settings pause on|off` (J16) is exactly what the Pause switch calls, and
+// `snapshot <folder>` renders it to <folder>/settings.png when it is open.
+// J16 (§5.6): the window opens on its own when the running Cloppy is "opened again" —
+// applicationShouldHandleReopen (Spotlight/Finder/Dock) or a by-hand second launch — and
+// carries a "Pause automatic optimisation" switch at its top, bound to the same
+// PauseState as the menu item (AppDelegate wires menuBar ↔ SettingsUI).
 
 import AppKit
 import SwiftUI
@@ -35,6 +40,8 @@ final class SettingsModel: ObservableObject {
     @Published var pngOutput = ""
     @Published var pdfOutput = ""
     @Published var copyToClipboard = true   // J06 r2 (§5.6): the checkbox's state
+    @Published var paused = false           // J16 (§5.6): the Pause switch's state (the
+                                             // menu item's PauseState — one source of truth)
     @Published var message: String?
     @Published var readOnly = false
     @Published var selection: UUID?
@@ -48,13 +55,16 @@ final class SettingsUI {
     private let config: Config
     private let settings: Settings
     private let manager: WatchManager
+    private let menuBar: MenuBar              // J16: the Pause switch drives the very same
+                                               // PauseState as the menu item (and its icon)
     private let model = SettingsModel()
     private var window: NSWindow?
 
-    init(config: Config, settings: Settings, manager: WatchManager) {
+    init(config: Config, settings: Settings, manager: WatchManager, menuBar: MenuBar) {
         self.config = config
         self.settings = settings
         self.manager = manager
+        self.menuBar = menuBar
         manager.onStatesChanged = { [weak self] in self?.refreshModel() }
         refreshModel()
     }
@@ -135,6 +145,14 @@ final class SettingsUI {
         apply(settings.setCopyToClipboard(on))
     }
 
+    // J16 (§5.6): the "Pause automatic optimisation" switch at the top of the window —
+    // exactly what the menu item calls (icon, pause.json and the watcher gating all
+    // follow; MenuBar fires onPauseChanged back so the toggle re-renders). Works in
+    // command-line mode too: pausing is not a folders setting.
+    func setPaused(_ on: Bool) {
+        menuBar.setPaused(on)
+    }
+
     private func apply(_ result: Settings.ChangeResult) {
         switch result {
         case .applied:
@@ -163,7 +181,14 @@ final class SettingsUI {
         model.pngOutput = SettingsUI.abbreviate(settings.pngOutput)
         model.pdfOutput = SettingsUI.abbreviate(settings.pdfOutput)
         model.copyToClipboard = settings.copyToClipboard
+        model.paused = menuBar.pause.isPaused
         model.readOnly = settings.mode == .commandLine
+    }
+
+    // J16: MenuBar.onPauseChanged lands here — the switch follows every real transition,
+    // whichever side caused it (the toggle itself re-renders through this too).
+    func pauseStateDidChange() {
+        model.paused = menuBar.pause.isPaused
     }
 
     static func abbreviate(_ path: String) -> String {
@@ -237,14 +262,20 @@ final class SettingsUI {
                 return
             }
             setCopyToClipboard(argument == "on")
+        case "pause":        // J16: exactly what the window's switch calls (R5)
+            guard argument == "on" || argument == "off" else {
+                Log.write("debug: settings pause needs on or off, got: \(argument)")
+                return
+            }
+            setPaused(argument == "on")
         default:
             Log.write("debug: unknown command: \(command)")
         }
     }
 
     // One line (tests/J11.sh parses this): mode, the store's file, the monitored folders
-    // with their state, the two outputs, the last refusal, whether the window is up — and
-    // (J12, audit A12) the per-watcher failure counts.
+    // with their state, the two outputs, the last refusal, the pause state, whether the
+    // window is up — and (J12, audit A12) the per-watcher failure counts.
     private func dump() {
         let folders = settings.monitored.map { path in
             "\(path):\(manager.state(of: path).isEmpty ? "?" : manager.state(of: path))"
@@ -255,6 +286,7 @@ final class SettingsUI {
                   + " png=\(settings.pngOutput)"
                   + " pdf=\(settings.pdfOutput)"
                   + " clipboard=\(settings.copyToClipboard ? "on" : "off")"
+                  + " paused=\(menuBar.pause.isPaused ? 1 : 0)"
                   + " lastError=\(settings.lastError ?? "none")"
                   + " window=\(windowVisible ? 1 : 0)"
                   + " \(manager.failuresLine())")
@@ -290,6 +322,11 @@ private struct SettingsContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            // J16 (§5.6): Pause at the top — the same pause as the menu item (the icon
+            // follows both ways; §5.6 "Reaching Cloppy without the menu-bar icon"). NOT
+            // disabled in command-line mode: pausing works everywhere.
+            Toggle("Pause automatic optimisation", isOn: pauseBinding)
+
             if model.readOnly {
                 label("Folders are set by the command line.", prominent: false)
             }
@@ -371,6 +408,10 @@ private struct SettingsContent: View {
 
     private var clipboardBinding: Binding<Bool> {
         Binding(get: { model.copyToClipboard }, set: { actions.setCopyToClipboard($0) })
+    }
+
+    private var pauseBinding: Binding<Bool> {
+        Binding(get: { model.paused }, set: { actions.setPaused($0) })
     }
 
     private func outputRow(_ path: String, choose: @escaping () -> Void) -> some View {
