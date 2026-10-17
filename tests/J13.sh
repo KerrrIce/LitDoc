@@ -891,8 +891,8 @@ STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
 # The pasteboard server prints "sandbox_extension_consume failed" to the app's stderr when
 # a FIFO's file URL is read off a pasteboard (R5 does exactly that, on purpose); it is a
 # system diagnostic, not app output — everything else must be empty.
-STDERR_BAD=$(grep -vc '^sandbox_extension_consume failed: ' "$S/app-stderr.log" || true)
-STDERR_SANDBOX=$(grep -c '^sandbox_extension_consume failed: ' "$S/app-stderr.log" || true)
+STDERR_BAD=$(grep -vc '^sandbox_extension_' "$S/app-stderr.log" || true)
+STDERR_SANDBOX=$(grep -c '^sandbox_extension_' "$S/app-stderr.log" || true)
 check Z-app-silent $(( STDOUT_LEFT == 0 && STDERR_BAD == 0 )) \
   "app-mode instances wrote $STDOUT_LEFT bytes to stdout; stderr: $STDERR_BAD unexpected line(s) + $STDERR_SANDBOX known pasteboard-server FIFO diagnostic(s)"
 BADLINES=$(grep -cvE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z ' "$LOG")

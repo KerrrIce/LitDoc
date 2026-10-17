@@ -1297,7 +1297,9 @@ for pid in ${(f)"$(pgrep -f 'MacOS/Cloppy' 2>/dev/null)"}; do
   print "info: other Cloppy instance $pid left alone"
 done
 STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
-STDERR_LEFT=$(wc -c < "$S/app-stderr.log" | tr -d ' ')
+# sandbox_extension_*: the sandboxed test parent's exec bookkeeping, not Cloppy's output
+# (see J02's T12; the J16 build symlink trips issue_file_to_process too).
+STDERR_LEFT=$(grep -v '^sandbox_extension_' "$S/app-stderr.log" | wc -c | tr -d ' ')
 check C14-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \
   "app wrote $STDOUT_LEFT bytes to stdout, $STDERR_LEFT to stderr (should be none)"
 

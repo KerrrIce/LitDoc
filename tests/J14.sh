@@ -748,7 +748,7 @@ for pid in "${APP_PIDS[@]}"; do
 done
 check Z-nothing-running $(( LEFT == 0 )) "every instance this test started has exited (still running:${LEFT_DETAIL:- none})"
 STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
-STDERR_BAD=$(grep -vc '^sandbox_extension_consume failed: ' "$S/app-stderr.log" || true)
+STDERR_BAD=$(grep -vc '^sandbox_extension_' "$S/app-stderr.log" || true)
 check Z-app-silent $(( STDOUT_LEFT == 0 && STDERR_BAD == 0 )) \
   "app-mode instances wrote $STDOUT_LEFT bytes to stdout; $STDERR_BAD unexpected stderr line(s)"
 BADLINES=$(grep -cvE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z ' "$LOG")

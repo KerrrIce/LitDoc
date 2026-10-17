@@ -4,10 +4,12 @@
 // registered at all. Commands (tests/J03.sh posts them via tests/postdebug.swift):
 //   settings                      one "settings mode=…" line: the store's mode/file, every
 //                                 monitored folder with its state (watching|missing|conflict),
-//                                 the PNG/PDF outputs, the last refusal, window=0|1 (J11)
+//                                 the PNG/PDF outputs, the last refusal, paused=0|1 (J16),
+//                                 window=0|1 (J11)
 //   settings add-folder <path>    exactly what the window's + does after its open panel
 //                                 returns <path> (remove-folder, png-out, pdf-out likewise;
-//                                 open/close drive the window)
+//                                 open/close drive the window; pause on|off — J16 — is
+//                                 exactly what the window's Pause switch calls)
 //   dump                          one "card …" line per card (top to bottom) + "cards <count>";
 //                                 each line also carries state=<running|done> and the running
 //                                 card's progress=0.00–1.00 (J03d r2)
@@ -57,6 +59,9 @@
 //   menu pause|resume             the Pause item's action (MenuBar.swift, J07)
 //   menu open-log                 the Open-log item's action (log-only with --debug-dry-open)
 //   menu quit                     the Quit item's action: logs "stopped (quit)" and exit 0
+//   reopen                        J16 (§5.6): applicationShouldHandleReopen exactly as
+//                                 AppKit delivers it when the running Cloppy is opened
+//                                 again (Spotlight/Finder/Dock) — the Settings window opens
 //   fsevent <path> [flags]       feed <path> to exactly the code the FSEvents callback runs
 //                                 (on the watcher's event queue), with the chosen flags —
 //                                 created (default), removed, renamed, or a comma list (a
@@ -105,16 +110,19 @@ final class DebugCommands {
     private let dropZone: DropZone
     private let settings: SettingsUI   // J11: the settings window + its adapters
     private weak var watchers: WatchManager?   // J12: `fsevent` routing + the dump failures line
+    private let reopen: () -> Void     // J16: applicationShouldHandleReopen, exactly as
+                                       // AppKit would deliver it (AppDelegate hands it over)
     private var observer: NSObjectProtocol?
 
     init(cards: ResultCards, menuBar: MenuBar, dragMonitor: DragMonitor, dropZone: DropZone,
-         settings: SettingsUI, watchers: WatchManager) {
+         settings: SettingsUI, watchers: WatchManager, reopen: @escaping () -> Void) {
         self.cards = cards
         self.menuBar = menuBar
         self.dragMonitor = dragMonitor
         self.dropZone = dropZone
         self.settings = settings
         self.watchers = watchers
+        self.reopen = reopen
         observer = DistributedNotificationCenter.default().addObserver(
             forName: DebugCommands.notificationName, object: nil, queue: .main
         ) { [weak cards, weak menuBar, weak dragMonitor, weak dropZone, weak settings, weak watchers] note in
@@ -138,6 +146,10 @@ final class DebugCommands {
             } else if command.hasPrefix("drop-update ") {
                 let count = command.split(separator: " ").dropFirst().first.flatMap { Int($0) } ?? 0
                 dropZone?.debugDropUpdate(count: count)
+            } else if command == "reopen" {
+                // J16 (§5.6): what LaunchServices does when the user opens the running
+                // Cloppy again — the Settings window must come up (R4).
+                reopen()
             } else if command == "settings" || command.hasPrefix("settings ") {
                 // J11: the settings store and its window (dump/open/close/add-folder/
                 // remove-folder/png-out/pdf-out — thin adapters over the window's actions)

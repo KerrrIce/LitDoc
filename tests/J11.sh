@@ -986,7 +986,7 @@ check Z-nothing-running $(( LEFT == 0 )) "every instance this test started has e
 STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
 # The pasteboard server logs one "sandbox_extension_consume failed" line on stderr for every
 # drag-pasteboard read (J05's observation) — everything else must be silent.
-STDERR_LEFT=$(grep -v '^sandbox_extension_consume failed' "$S/app-stderr.log" | wc -c | tr -d ' ')
+STDERR_LEFT=$(grep -v '^sandbox_extension_' "$S/app-stderr.log" | wc -c | tr -d ' ')
 check Z-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \
   "app wrote $STDOUT_LEFT bytes to stdout, $STDERR_LEFT to stderr besides the pasteboard-server noise (should be none)"
 TMP_LEFT=$(ls -A "$S" 2>/dev/null | grep -c '^\.settings\.json\.tmp' || true)

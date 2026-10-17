@@ -155,6 +155,12 @@ final class MenuBar {
     // J11: the Settings item's action — AppDelegate wires it to SettingsUI.open().
     var onSettings: (() -> Void)?
 
+    // J16 (§5.6): fired on every real Pause/Resume transition (whichever side caused it —
+    // the menu item, the Settings window's switch or a debug command; they all run
+    // setPaused). AppDelegate wires it to the Settings window so its switch follows, and
+    // the icon follows the other way: one PauseState, two views of it.
+    var onPauseChanged: (() -> Void)?
+
     init(config: Config) {
         self.config = config
         pause = PauseState(file: (config.cacheDir as NSString).appendingPathComponent("pause.json"))
@@ -200,10 +206,12 @@ final class MenuBar {
             if pause.begin() != nil {
                 Log.write("paused")
                 refreshPausedAppearance()
+                onPauseChanged?()
             }
         } else if pause.end() != nil {
             Log.write("resumed")
             refreshPausedAppearance()
+            onPauseChanged?()
         }
     }
 

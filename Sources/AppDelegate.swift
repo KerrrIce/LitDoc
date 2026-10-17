@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var debugCommands: DebugCommands?
     private var settingsUI: SettingsUI?
     private var signalSources: [DispatchSourceSignal] = []  // kept alive, or their handlers never fire
+    private var openSettingsObserver: NSObjectProtocol?     // J16: com.lez.cloppy.open-settings
 
     init(config: Config, settings: Settings) {
         self.config = config
@@ -39,6 +40,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   + " dryOpen=\(config.debugDryOpen)"
                   + " dragPasteboard=\(config.dragPasteboardName ?? "drag")"
                   + " noDragMonitor=\(config.debugNoDragMonitor)")
+        // J16 (§5.6 "Reaching Cloppy without the menu-bar icon"): a second copy started by
+        // hand posts com.lez.cloppy.open-settings with its canonical cache dir; when that
+        // is OURS, open the Settings window. ALWAYS installed (not debug-only — the
+        // hand-launched copy posts it whether or not the running one takes debug commands)
+        // and it only ever opens the Settings window. Registered FIRST, before anything
+        // below: the debug observer's "debug commands enabled" line — which tests wait
+        // for before posting anything — then guarantees this one is in place too.
+        let cacheKey = Config.resolving(config.cacheDir)
+        openSettingsObserver = DistributedNotificationCenter.default().addObserver(
+            forName: SingleInstance.openSettingsNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self, note.object as? String == cacheKey else { return }
+            Log.write("settings opened (second launch)")
+            self.settingsUI?.open()
+        }
         let optimizer = PNGOptimizer(config: config)
         self.optimizer = optimizer
         // J06: the PDF compressor — its own serial queue, so a long gs run never holds up
@@ -75,9 +91,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                    pause: menuBar.pause, cards: cards)
         watcherManager = manager
         settings.onApplied = { [weak manager] in manager?.evaluate() }
-        let settingsUI = SettingsUI(config: config, settings: settings, manager: manager)
+        let settingsUI = SettingsUI(config: config, settings: settings, manager: manager,
+                                    menuBar: menuBar)
         self.settingsUI = settingsUI
         menuBar.onSettings = { [weak settingsUI] in settingsUI?.open() }
+        // J16: every real Pause/Resume transition — from the menu item, the window's own
+        // switch or a debug command — refreshes the switch; the icon follows the same
+        // PauseState the other way (one source of truth, both views).
+        menuBar.onPauseChanged = { [weak settingsUI] in settingsUI?.pauseStateDidChange() }
         manager.start()
         // J05: the drop zone and its drag monitor. The monitor (the global NSEvent half)
         // always exists — its safety net timer runs even under --debug-no-drag-monitor —
@@ -94,11 +115,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             PNGOptimizer.Pasteboard.debugVerifyMarker = true
             debugCommands = DebugCommands(cards: cards, menuBar: menuBar,
                                           dragMonitor: dragMonitor, dropZone: dropZone,
-                                          settings: settingsUI, watchers: manager)
+                                          settings: settingsUI, watchers: manager,
+                                          reopen: { [weak self] in
+                                              // J16: exactly the call AppKit makes when
+                                              // the user opens the running Cloppy again.
+                                              guard let self else { return }
+                                              _ = self.applicationShouldHandleReopen(
+                                                  NSApplication.shared,
+                                                  hasVisibleWindows: NSApplication.shared.windows
+                                                      .contains(where: { $0.isVisible }))
+                                          })
         }
         if !config.debugNoDragMonitor {
             dragMonitor.start()
         }
+    }
+
+    // J16 (§5.6 "Reaching Cloppy without the menu-bar icon", requirement (a)): LaunchServices
+    // sends this when the user opens the ALREADY-RUNNING Cloppy again — Spotlight, a
+    // double-click in Finder, the Dock. The menu-bar icon may be hidden (notch, menu-bar
+    // manager), so this is the way in: bring up the Settings window, with its Pause switch.
+    // Returning true keeps AppKit's normal behaviour for a no-window accessory app (nothing
+    // else to unhide); the window itself is opened by the same path the Settings… item uses.
+    func applicationShouldHandleReopen(_ application: NSApplication,
+                                       hasVisibleWindows flag: Bool) -> Bool {
+        Log.write("settings opened (reopen)")
+        settingsUI?.open()
+        return true
     }
 
     // DispatchSource handlers, not a raw C signal handler: the handler runs as ordinary Swift
