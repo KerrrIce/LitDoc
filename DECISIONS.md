@@ -122,6 +122,12 @@ Format: **Question** → **Decision** (job, date). *Why.* — how to change it i
     last is on the clipboard — the same rule as everywhere else; the screenshot is still in CloppyBk and on its
     card.* — Change: "don't let a drop overwrite a newer screenshot on the clipboard".
 
+30. **Opening Cloppy again (J16, your "Yes, add both")** → opening the running Cloppy from Spotlight/Finder, or
+    starting a second copy by hand, opens its Settings window; the window gets a "Pause automatic optimisation"
+    switch at the top. Only launches you make by hand trigger it — never the LaunchAgent or a restart, so a
+    restart loop can never pop windows up. The build copies move to `build.noindex/` so Spotlight ignores them.
+    — Change: "put Pause somewhere else" / "keep the build folder name".
+
 ## Hand checks waiting for the user
 
 From J06 (not yet installed — needs `./install.sh`):

@@ -589,3 +589,10 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   (each result replaced the previous one; the last to finish won). Offered "all results together"; user: "All
   results together (Recommended)". PLAN §5.5/§5.7 updated; DECISIONS #14 superseded, #29 added (a screenshot that
   finishes during a pending drop is replaced when the drop completes). PLAN §10 rows J13–J15 added.
+
+## J16 — reopen → Settings with Pause; build copies out of Spotlight (planned 2026-10-17)
+- User couldn't find Pause (menu-bar icon probably hidden by the notch / a menu-bar manager; the live app pid 27930,
+  latest build, started 2026-10-16 23:04). Asked which of two Cloppy.app build copies to open → neither (the
+  installed one is in Application Support; a second launch exits 75 silently). Offered reopen → Settings with a
+  Pause switch, and build copies out of Spotlight; user: "Yes, add both." PLAN §5.6 + J16 row; DECISIONS #30;
+  brief `/tmp/cloppy-qc/briefs/J16.md`. Dispatch after J15 merges (shared startup code).

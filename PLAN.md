@@ -262,6 +262,13 @@ never cleaned).
   overrides for tests (the window then shows the folders read-only, "set by the command line"), and tests use
   `--settings-file <path>` so they never read or write the real file.
 - Monitoring a folder outside Documents (e.g. Desktop, Downloads) makes macOS ask once for that folder.
+- (2026-10-17, user: "Yes, add both") **Reaching Cloppy without the menu-bar icon** (it can be hidden behind the notch or by a
+  menu-bar manager): opening Cloppy again — from Spotlight or by double-clicking the installed app — brings up the
+  Settings window, which now also has a **"Pause automatic optimisation"** switch at the top (the same pause as the
+  menu item; the icon follows). A second copy started by hand while Cloppy runs asks the running one to open
+  Settings and quits; nothing else changes (LaunchAgent and test launches never open the window). The build
+  copies (`build.noindex/` instead of `build/`) stay out of Spotlight, so searching "Cloppy" finds only the
+  installed app.
 
 ### 5.7 Clipboard contract (2026-10-14, for the user's Alfred clipboard panel "cbp")
 
@@ -402,6 +409,7 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J13 | 5 | Second audit (AUDIT-2, gpt-6-astra) findings B01–B08 + test-injection order; originals read-only | failing-first tests; all suites pass | **merged 2026-10-15** (`0be22ea`); live install: user |
 | J14 | 5 | Third audit pass (AUDIT-3) findings C01–C05 + quiet ignored-drag log | failing-first tests; all suites pass | **merged 2026-10-16** (`53a5921`); live install: user |
 | J15 | 5 | Multi-file drop → all results on the clipboard together (§5.5, §5.7; user 2026-10-17) | failing-first tests; all suites pass | started 2026-10-17; live install: user |
+| J16 | 5 | Reopen → Settings window with a Pause switch; build copies out of Spotlight (§5.6; user 2026-10-17) | failing-first tests; all suites pass | after J15; live install: user |
 
 Jobs may be split further if a worker struggles; record that in `JOBS.md`. Pushing / creating the GitHub
 repo only when the user asks.
