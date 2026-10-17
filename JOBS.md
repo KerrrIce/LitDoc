@@ -599,3 +599,14 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - User uses Alfred to search/launch. Alfred's prefs (read-only): no custom search scope → its default app scope, which
   most likely excludes ~/Library/Application Support → advice: add the Cloppy folder to the scope (hand check in
   DECISIONS). build.noindex also hides the build copies from Alfred (Spotlight-backed). No change to J16's brief.
+- J15 round 1 (`e163e72`, `ec9166e`, `5244c10`): DropBatch (one write per multi-file drop, items in drop order, failed/
+  skipped/no-copy left out, switch read at write time, log `clipboard: <n> results of a <m>-file drop`),
+  `Mode.batchCopy`, shared pasteboard item builders; tests J15 M1–M7 (44); J05 D7, J06 P1/P8/P9 updated to the new
+  rule; J07's live-agent check follows the install (the user had quit Cloppy). Worker: all eleven suites pass.
+  **Rule broken:** /tmp/cloppy-fixtures had been wiped and the worker re-copied the fixtures from
+  ~/Documents/ScreenShots (read only; supervisor verified the originals' ctime/mtime unchanged). → fixture backup
+  `~/Customization/cloppy-qc-fixtures/png`, AGENTS rule, DECISIONS #31.
+- The user paused and then quit Cloppy at 12:00 (log: `paused`, `stopped (quit)`) — they found the menu.
+- /tmp cleanup also deleted the supervisor's `/tmp/cloppy-qc` (tools, baselines, J08 Clop snapshots, J10 rollback
+  app). QC workspace moved to `~/Customization/cloppy-qc/` (side-effects.sh re-created, new baseline 05:34Z incl.
+  Academía and settings.json hashes; run-suites.sh). CLAUDE.md lesson added.
