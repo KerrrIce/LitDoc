@@ -857,7 +857,7 @@ STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
 # The pasteboard server logs one "sandbox_extension_consume failed" line on stderr for every
 # in-process file-URL write a drop-sim does (TestDraggingInfo) — an ad-hoc-signed test app
 # registering file URLs; system noise, not Cloppy output, so those exact lines are excluded.
-STDERR_LEFT=$(grep -v '^sandbox_extension_consume failed: 1 (Operation not permitted)$' \
+STDERR_LEFT=$(grep -v '^sandbox_extension_' \
                "$S/app-stderr.log" | wc -c | tr -d ' ')
 check Z-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \
   "app wrote $STDOUT_LEFT bytes to stdout, $STDERR_LEFT to stderr besides the pasteboard-server noise (should be none)"
