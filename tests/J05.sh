@@ -27,7 +27,8 @@
 #       running card within 0.5 s, then done "487 KB → 134 KB (−73 %)" with buttons
 #       Close|Show in Finder|Share; the pasteboard holds the copy's bytes + file URL;
 #       the zone is hidden after the drop
-#   D7  3 PNGs + 1 .txt → 3 copies, 3 cards, one ignored line, clipboard = LAST PNG's copy
+#   D7  3 PNGs + 1 .txt → 3 copies, 3 cards, one ignored line; ONE clipboard write with
+#       all three copies in drop order (§5.7, J15 "All results together")
 #   D8  the same PNG dropped twice → <name>.png and "<name> 2.png", the first unchanged
 #   D9  a symlink to a PNG → ignored at the door (regular-file rule, J13); the target
 #       unchanged, no copy of that name
@@ -608,7 +609,7 @@ check D7-three-copies $(( D7_OK && $(ls "$OPT" | grep -c '^d7[abc]\.png$') == 3 
   "3 copies in opt/: $(ls "$OPT" | grep '^d7' | tr '\n' ' ')"
 check D7-ignored-one $(( $(count_log "ignored $S/drop/notes.txt: not a PNG or PDF") == 1 )) \
   "$(count_log "ignored $S/drop/notes.txt: not a PNG or PDF") ignored line for the .txt: $(grep -F "ignored $S/drop/notes.txt" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
-sleep 0.8   # all three results are on the pasteboard by now — the LAST one wins
+sleep 0.8   # the ONE batch write lands just after the last result line (§5.7, J15)
 dump_now
 D7_CARDS=0
 if (( $(dump_count) == 4 )); then
@@ -620,9 +621,15 @@ if (( $(dump_count) == 4 )); then
 fi
 check D7-three-cards $D7_CARDS "4 cards on screen (ref + 3 dropped): dump says $(dump_count)"
 PB7=$($PB "$PBNAME")
-D7_LAST=0; [[ $(pbfield "$PB7" item0-png-sha256) == $(sha "$OPT/d7c.png") ]] && D7_LAST=1
-check D7-clipboard-last $D7_LAST \
-  "pasteboard holds the LAST PNG's copy (d7c: $(sha "$OPT/d7c.png" | cut -c1-12)…)"
+D7_BATCH=0
+[[ $(pbfield "$PB7" items) == 3 \
+   && $(pbfield "$PB7" item0-png-sha256) == $(sha "$OPT/d7a.png") \
+   && $(pbfield "$PB7" item1-png-sha256) == $(sha "$OPT/d7b.png") \
+   && $(pbfield "$PB7" item2-png-sha256) == $(sha "$OPT/d7c.png") ]] && D7_BATCH=1
+check D7-clipboard-batch $D7_BATCH \
+  "ONE write: 3 items in drop order (d7a $(sha "$OPT/d7a.png" | cut -c1-8)…, d7b $(sha "$OPT/d7b.png" | cut -c1-8)…, d7c $(sha "$OPT/d7c.png" | cut -c1-8)…)"
+check D7-batch-line $(( $(count_log "clipboard: 3 results of a 3-file drop") == 1 )) \
+  "log: clipboard: 3 results of a 3-file drop (nothing per file)"
 
 # ---------------------------------------------------------------- D8 the same PNG twice
 

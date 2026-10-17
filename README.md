@@ -36,7 +36,14 @@ ScreenShots automation (the cut-over has run).
    carries Cloppy's marker (one of its own results) is skipped with a short "Already
    optimised by Cloppy" card. PDFs run on their own queue, so a long Ghostscript run
    never holds up screenshots (10-minute limit per run).
-5. The menu-bar icon has **Settings…** (⌘,), **Pause automatic optimisation** (while
+5. **Several files dropped at once → all results on the clipboard together** (like ⌘C on
+   several files in Finder). Each file gets its own card as usual; nothing is written per
+   file — when the last file of the drop has finished (whatever its outcome), ONE
+   clipboard write puts every successful result there together, in drop order (each item
+   exactly as a single result's). Failed, skipped and "Already optimal" PDFs are left
+   out; a single-file drop is still written the moment it is done. One log line per
+   batch: `clipboard: <n> results of a <m>-file drop`.
+6. The menu-bar icon has **Settings…** (⌘,), **Pause automatic optimisation** (while
    paused nothing new is touched, and screenshots that arrive during the pause stay
    untouched after Resume too — even when their FSEvents event is delivered only after
    the Resume, and across a restart: the pause state lives in
@@ -92,7 +99,7 @@ everything (the window then shows the folders read-only, "set by the command lin
 | `Sources/SingleInstance.swift` | `flock` on `<cache>/cloppy.lock`; a second instance on the same cache exits 75. |
 | `build.sh` → `Cloppy.app` | Swift/AppKit, `LSUIElement` (no Dock icon), ad-hoc signed. |
 | LaunchAgent `com.lez.cloppy` | Runs the app at login; `KeepAlive {SuccessfulExit: false}` restarts crashes but not Quit. |
-| `tests/J02.sh`, `tests/J03.sh`, `tests/J05.sh`, `tests/J06.sh`, `tests/J07.sh`, `tests/J10.sh`, `tests/J11.sh`, `tests/J12.sh` | The PNG/folder tests, the card tests, the drop-zone tests, the PDF tests, the menu-bar/install tests, the audit-fix tests, the settings tests and the pause/failure-memory tests (all against scratch folders under `/tmp`). |
+| `tests/J02.sh`, `tests/J03.sh`, `tests/J05.sh`, `tests/J06.sh`, `tests/J07.sh`, `tests/J10.sh`, `tests/J11.sh`, `tests/J12.sh`, `tests/J13.sh`, `tests/J14.sh`, `tests/J15.sh` | The PNG/folder tests, the card tests, the drop-zone tests, the PDF tests, the menu-bar/install tests, the audit-fix tests, the settings tests, the pause/failure-memory tests, the drop-queue/dest-read tests, the audit-C tests and the multi-file-drop clipboard tests (all against scratch folders under `/tmp`). |
 
 `~/Customization/screenshot-cleanup` trashes ScreenShots and CloppyBk files older than
 30 days at every login and empties Cloppy's caches.

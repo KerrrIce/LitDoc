@@ -35,7 +35,8 @@
 #   P7  --gs-timeout 3 with a hanging fake gs → error "gs timed out after 3 s", the fake's
 #       pid gone, the next PDF still processed (a second timeout line)
 #   P8  zone: drag-moved with a PDF URL → visible; a mixed PNG + PDF drop → both handled,
-#       the test pasteboard ends with the LAST result (§5.7 — PNG item or PDF file item)
+#       ONE clipboard write with BOTH results in drop order (§5.7, J15 "All results
+#       together": PNG item + PDF file item)
 #   P9  re-drop: a marked PNG and a marked PDF dropped → two "Already optimised by Cloppy"
 #       cards (buttons Close|Show in Finder), nothing new written, two log lines
 #   P10 a symlink to a PDF → ignored at the door (lstat regular required, J13), target unchanged
@@ -438,16 +439,23 @@ check P1-metadata-producer $P1_META_PROD_OK \
 
 # the four done cards were checked per file above; nothing left to assert here
 
-# PDFs go on the clipboard as file items (§5.7): after four drops the LAST copy is there
+# The four PDFs were dropped AT ONCE → they are ONE batch (§5.7, J15 "All results
+# together"): ONE clipboard write with all four copies as file items, in drop order.
+sleep 0.8   # the batch write hops to the main thread just after the last result line
 PB1=$($PB "$PBNAME")
 P1_CLIP=0
-[[ $(pbfield "$PB1" items) == 1 \
-      && $(pbfield "$PB1" item0-string) == "$PDFFOUT/手册2023.pdf" \
-      && $(pbfield "$PB1" item0-marker) == true ]] && P1_CLIP=1
+[[ $(pbfield "$PB1" items) == 4 \
+      && $(pbfield "$PB1" item0-string) == "$PDFFOUT/paper.pdf" \
+      && $(pbfield "$PB1" item1-string) == "$PDFFOUT/tng.pdf" \
+      && $(pbfield "$PB1" item2-string) == "$PDFFOUT/thesis.pdf" \
+      && $(pbfield "$PB1" item3-string) == "$PDFFOUT/手册2023.pdf" \
+      && $(pbfield "$PB1" item3-marker) == true ]] && P1_CLIP=1
 P1_TYPES=$(print -r -- "$PB1" | sed -n 's/^item0-types=//p')
 P1_NOTYPES=0; [[ $P1_TYPES == "com.lez.cloppy.optimised,public.file-url,public.utf8-plain-text" ]] && P1_NOTYPES=1
-check P1-clipboard-last $(( P1_CLIP && P1_NOTYPES )) \
-  "the LAST PDF copy is a file item on the pasteboard (types: $P1_TYPES; no data types)"
+check P1-clipboard-batch $(( P1_CLIP && P1_NOTYPES )) \
+  "ONE write with all four PDF copies as file items, in drop order (types: $P1_TYPES; no data types)"
+check P1-batch-line $(( $(count_log "clipboard: 4 results of a 4-file drop") == 1 )) \
+  "log: clipboard: 4 results of a 4-file drop (nothing per file)"
 
 # ---------------------------------------------------------------- P8 the zone with a PDF + mixed drop
 
@@ -463,27 +471,24 @@ T8=$EPOCHREALTIME
 wait_for "optimised $PNGOUT/ref.png " 30 && wait_for "compressed $PDFFOUT/手册2023 2.pdf " 60
 P8_BOTH=$(( $(count_log "optimised $PNGOUT/ref.png ") == 1 && $(count_log "compressed $PDFFOUT/手册2023 2.pdf ") == 1 ))
 check P8-mixed-both $P8_BOTH "mixed drop: the PNG optimised into pngout and the PDF compressed into pdfout (clash → ' 2')"
-sleep 0.8   # the pasteboard write hops to the main thread just after each result line
-# §5.7 (r2): the clipboard ends with the LAST result — whichever result line is last in
-# the log owns the pasteboard (a PNG item with PNG data, or a PDF file item without).
-P8_PNG_LINE=$(grep -nF "optimised $PNGOUT/ref.png " "$LOG" | tail -1 | cut -d: -f1)
-P8_PDF_LINE=$(grep -nF "compressed $PDFFOUT/手册2023 2.pdf " "$LOG" | tail -1 | cut -d: -f1)
+sleep 0.8   # the ONE batch write hops to the main thread just after the last result line
+# §5.7 (J15, "All results together"): a mixed 2-file drop → ONE write with BOTH results,
+# in drop order — the PNG item (with its data) first, the PDF file item second.
 PB8=$($PB "$PBNAME")
-if (( P8_PDF_LINE > P8_PNG_LINE )); then
-  P8_TYPES=$(print -r -- "$PB8" | sed -n 's/^item0-types=//p')
-  P8_PB=0
-  [[ $(pbfield "$PB8" items) == 1 \
-     && $(pbfield "$PB8" item0-string) == "$PDFFOUT/手册2023 2.pdf" \
-     && $(pbfield "$PB8" item0-marker) == true \
-     && $P8_TYPES == "com.lez.cloppy.optimised,public.file-url,public.utf8-plain-text" ]] && P8_PB=1
-  check P8-pasteboard-last $P8_PB "the PDF finished last → its file item is on the pasteboard (types: $P8_TYPES)"
-else
-  P8_PB=0
-  [[ $(pbfield "$PB8" items) == 1 \
-     && $(pbfield "$PB8" item0-png-sha256) == $(sha "$PNGOUT/ref.png") \
-     && $(pbfield "$PB8" item0-fileurl) == "file://$PNGOUT/ref.png" ]] && P8_PB=1
-  check P8-pasteboard-last $P8_PB "the PNG finished last → its copy (data + URL) is on the pasteboard"
-fi
+P8_PNG_TYPES=$(print -r -- "$PB8" | sed -n 's/^item0-types=//p')
+P8_PDF_TYPES=$(print -r -- "$PB8" | sed -n 's/^item1-types=//p')
+P8_PB=0
+[[ $(pbfield "$PB8" items) == 2 \
+   && $(pbfield "$PB8" item0-png-sha256) == $(sha "$PNGOUT/ref.png") \
+   && $(pbfield "$PB8" item0-fileurl) == "file://$PNGOUT/ref.png" \
+   && $P8_PNG_TYPES == "com.lez.cloppy.optimised,public.file-url,public.png,public.utf8-plain-text" \
+   && $(pbfield "$PB8" item1-string) == "$PDFFOUT/手册2023 2.pdf" \
+   && $(pbfield "$PB8" item1-marker) == true \
+   && $P8_PDF_TYPES == "com.lez.cloppy.optimised,public.file-url,public.utf8-plain-text" ]] && P8_PB=1
+check P8-pasteboard-batch $P8_PB \
+  "ONE write with both results in drop order: the PNG item, then the PDF file item (types: $P8_PNG_TYPES / $P8_PDF_TYPES)"
+check P8-batch-line $(( $(count_log "clipboard: 2 results of a 2-file drop") == 1 )) \
+  "log: clipboard: 2 results of a 2-file drop (nothing per file)"
 
 # ---------------------------------------------------------------- P9 re-drop of marked files
 
@@ -513,6 +518,10 @@ check P9-cards $P9_CARDS "two 'Already optimised by Cloppy' cards, buttons Close
 P9_NOTHING=0
 [[ $(ls "$PNGOUT" | wc -l | tr -d ' ') == $PNG_BEFORE && $(ls "$PDFFOUT" | wc -l | tr -d ' ') == $PDF_BEFORE ]] && P9_NOTHING=1
 check P9-nothing-written $P9_NOTHING "nothing new written (pngout $PNG_BEFORE files, pdfout $PDF_BEFORE files — unchanged)"
+# Both members were skipped → the batch has NO survivor → NO write at all (§5.7, J15):
+# the pasteboard still holds P8's two-item write and no new clipboard line was logged.
+check P9-no-clipboard-write $(( $(count_log "clipboard: ") == 2 )) \
+  "both skipped → no batch write (still 2 'clipboard: ' lines: P1's and P8's; now $(count_log 'clipboard: '))"
 "$S/postdebug" "snapshot $SNAP/skipped"; sleep 0.6
 
 # ---------------------------------------------------------------- P10 a symlink to a PDF

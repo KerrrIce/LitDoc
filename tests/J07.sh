@@ -151,18 +151,24 @@ if ! swiftc -O -swift-version 5 -o "$S/postdebug" "$ROOT/tests/postdebug.swift" 
   print "FAIL setup — postdebug build failed"; cat "$S/postdebug-build.err"; exit 1
 fi
 
-# The REAL Cloppy (com.lez.cloppy) has been installed and running for the user since J08.
-# Everything below must leave it exactly as it was: its pid (read-only launchctl print) and
-# its app/plist/cache must be identical at the end (I1/I3). When it is NOT installed, the
-# original nothing-real-exists checks apply instead.
+# The REAL Cloppy (com.lez.cloppy) has been installed for the user since J08. Everything
+# below must leave it exactly as it was: its app/plist/cache must be identical at the end
+# (I1/I3), and its agent (read-only launchctl print) must be in the SAME STATE — running
+# with the same pid, or still quit: the user may quit their Cloppy at any time (J15 QC:
+# they did, mid-session), and a quit agent is not "not installed". When it is truly NOT
+# installed, the original nothing-real-exists checks apply instead.
 REAL_AGENT_PID=$(launchctl print "gui/$(id -u)/com.lez.cloppy" 2>/dev/null \
   | sed -nE 's/^[[:space:]]*pid = ([0-9]+)$/\1/p' | head -1)
 REAL_INSTALLED=0
-[[ -n $REAL_AGENT_PID && -d $REAL_APP ]] && REAL_INSTALLED=1
+[[ -d $REAL_APP ]] && REAL_INSTALLED=1
 if (( REAL_INSTALLED )); then
   REAL_APP_MTIME0=$(stat -f %m "$REAL_APP")
   REAL_PLIST_MTIME0=$(stat -f %m "$REAL_PLIST")
-  print "info: real agent com.lez.cloppy pid=$REAL_AGENT_PID (must be unchanged at the end)"
+  if [[ -n $REAL_AGENT_PID ]]; then
+    print "info: real agent com.lez.cloppy pid=$REAL_AGENT_PID (must be unchanged at the end)"
+  else
+    print "info: real agent com.lez.cloppy installed but NOT running (the user quit it) — it must still be quit at the end"
+  fi
 else
   print "info: real agent not installed (the I1/I3 checks assert nothing real exists)"
 fi
@@ -545,8 +551,13 @@ if (( REAL_INSTALLED )); then
   check I3-live-cache-intact $I3_D "the live cache $REAL_CACHE is still in place"
   REAL_AGENT_AFTER=$(launchctl print "gui/$(id -u)/com.lez.cloppy" 2>/dev/null \
     | sed -nE 's/^[[:space:]]*pid = ([0-9]+)$/\1/p' | head -1)
-  check I3-live-agent-same-pid $(( REAL_AGENT_AFTER == REAL_AGENT_PID )) \
-    "the live agent still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
+  if [[ -n $REAL_AGENT_PID ]]; then
+    check I3-live-agent-same-pid $(( REAL_AGENT_AFTER == REAL_AGENT_PID )) \
+      "the live agent still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
+  else
+    check I3-live-agent-still-quit $(( ${#REAL_AGENT_AFTER} == 0 )) \
+      "the live agent was quit before the test and still is (now: ${REAL_AGENT_AFTER:-gone}) — nothing here may start it"
+  fi
 else
   I3_A=$(launchctl list 2>/dev/null | grep -i cloppy)
   check I3-no-launchd-labels $(( ${#I3_A} == 0 )) "launchctl list | grep -i cloppy -> '${I3_A:-empty}'"
