@@ -1,5 +1,5 @@
 // Debug-only control channel (job J03): with --debug-commands the app observes distributed
-// notifications named com.lez.cloppy.debug whose object is a command string, and runs them on
+// notifications named com.lez.litdoc.debug whose object is a command string, and runs them on
 // the main thread through the same code paths the UI uses. Without the flag nothing is
 // registered at all. Commands (tests/J03.sh posts them via tests/postdebug.swift):
 //   settings                      one "settings mode=…" line: the store's mode/file, every
@@ -60,7 +60,7 @@
 //   menu open-log                 the Open-log item's action (log-only with --debug-dry-open)
 //   menu quit                     the Quit item's action: logs "stopped (quit)" and exit 0
 //   reopen                        J16 (§5.6): applicationShouldHandleReopen exactly as
-//                                 AppKit delivers it when the running Cloppy is opened
+//                                 AppKit delivers it when the running LitDoc is opened
 //                                 again (Spotlight/Finder/Dock) — the Settings window opens
 //   fsevent <path> [flags]       feed <path> to exactly the code the FSEvents callback runs
 //                                 (on the watcher's event queue), with the chosen flags —
@@ -93,7 +93,7 @@
 //   snapshot <folder>             render each card to <folder>/card-<index>.png and the drop
 //                                 zone to <folder>/zone.png
 //   drag-item <i>                 log the pasteboard types card i's drag-out item writes — the
-//                                 file URL AND com.lez.cloppy.optimised (J05)
+//                                 file URL AND com.lez.litdoc.optimised (J05)
 // Removed in J03e round 2 with the interactions they drove: select, keys (⌘C/Space/Quick
 // Look), doubleclick and clicks (Preview), `action open/copy`.
 // There is deliberately no `action <i> share …`: tests must never actually share anything;
@@ -102,7 +102,7 @@
 import Foundation
 
 final class DebugCommands {
-    static let notificationName = Notification.Name("com.lez.cloppy.debug")
+    static let notificationName = Notification.Name("com.lez.litdoc.debug")
 
     private let cards: ResultCards
     private let menuBar: MenuBar
@@ -148,7 +148,7 @@ final class DebugCommands {
                 dropZone?.debugDropUpdate(count: count)
             } else if command == "reopen" {
                 // J16 (§5.6): what LaunchServices does when the user opens the running
-                // Cloppy again — the Settings window must come up (R4).
+                // LitDoc again — the Settings window must come up (R4).
                 reopen()
             } else if command == "settings" || command.hasPrefix("settings ") {
                 // J11: the settings store and its window (dump/open/close/add-folder/

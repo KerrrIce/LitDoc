@@ -3,8 +3,8 @@
 // corner; dropped files are handled by type, in order — each PNG is optimised into a copy
 // in the PNG output folder (§5.2), each PDF is compressed into a copy in the PDF output
 // folder (§5.3); anything else is ignored. Originals are completely untouched; a dropped
-// file that already carries Cloppy's marker xattr is SKIPPED (§5.5, J06): nothing is
-// written, a short "Already optimised by Cloppy" card, one log line. One card per file.
+// file that already carries LitDoc's marker xattr is SKIPPED (§5.5, J06): nothing is
+// written, a short "Already optimised by LitDoc" card, one log line. One card per file.
 // The clipboard (J15, §5.7, user 2026-10-17 "All results together"): a drop of ONE file
 // is written the moment it is done, as always; a drop of SEVERAL files never writes per
 // file — when the whole batch has finished, ONE write puts every successful result on the
@@ -15,7 +15,7 @@
 //     seen; the items are read on a BACKGROUND queue (pasteboard reads can block for
 //     30 s+ when the pasteboard server is slow) and the zone shows only when at least one
 //     item is a file URL to an existing regular .png or .pdf file (J06). A drag carrying
-//     Cloppy's marker type (a card's own drag-out) never shows it. Mouse-up hides the zone
+//     LitDoc's marker type (a card's own drag-out) never shows it. Mouse-up hides the zone
 //     again unless a drop is in progress; a safety net hides it when no drag event arrived
 //     for 2 s and no mouse button is pressed, so a missed mouse-up can never leave it on
 //     screen forever.
@@ -123,18 +123,22 @@ final class DragMonitor {
             Thread.sleep(forTimeInterval: config.debugSlowDragRead)
         }
         let pasteboard = DragMonitor.dragPasteboard(config: config)
-        let marker = NSPasteboard.PasteboardType(PNGOptimizer.tag)
-        // A drag carrying Cloppy's marker (a card's drag-out, J05) never shows the zone.
+        // A drag carrying LitDoc's marker — or the OLD Cloppy one (J17: a card dragged out
+        // before the rename, or the installed app mid-upgrade) — never shows the zone.
         // Types are metadata only — no data is fetched, so no sandbox machinery wakes up.
-        if (pasteboard.types ?? []).contains(marker) {
+        let ownMarkers: Set<NSPasteboard.PasteboardType> = [
+            NSPasteboard.PasteboardType(PNGOptimizer.tag),
+            NSPasteboard.PasteboardType(PNGOptimizer.legacyTag),
+        ]
+        if !((pasteboard.types ?? []).filter(ownMarkers.contains).isEmpty) {
             DispatchQueue.main.async { [weak self] in
-                self?.logIgnoredDrag("Cloppy marker")
+                self?.logIgnoredDrag("own marker")
             }
             return
         }
-        for item in pasteboard.pasteboardItems ?? [] where item.types.contains(marker) {
+        for item in pasteboard.pasteboardItems ?? [] where !item.types.filter(ownMarkers.contains).isEmpty {
             DispatchQueue.main.async { [weak self] in
-                self?.logIgnoredDrag("Cloppy marker")
+                self?.logIgnoredDrag("own marker")
             }
             return
         }
@@ -254,7 +258,7 @@ final class DropZone {
     private var enteredDrag: (sequence: Int, accepts: Bool)?   // the ONE acceptance decision
                                             // per drag (J05 r2) — draggingUpdated must not
                                             // re-read the pasteboard at ~60 Hz while hovering
-    private let dropQueue = DispatchQueue(label: "com.lez.cloppy.drop", qos: .userInitiated)
+    private let dropQueue = DispatchQueue(label: "com.lez.litdoc.drop", qos: .userInitiated)
                                             // J13 (audit B08): the drop's URL read and the
                                             // per-file validation (lstat/marker checks) run
                                             // here, never on the main thread
@@ -554,8 +558,8 @@ final class DropZone {
     // DropBatch, and when the LAST member has finished — optimised, already optimal, error
     // or skipped — ONE write puts every successful result there together, in drop order.
     // J06 re-drop skip (§5.5, user 2026-10-14 "Skip it"): a dropped file that already carries
-    // Cloppy's marker xattr (one of Cloppy's own results, e.g. from the output folder) is
-    // skipped entirely — nothing is written, a short "Already optimised by Cloppy" card
+    // LitDoc's marker xattr (one of LitDoc's own results, e.g. from the output folder) is
+    // skipped entirely — nothing is written, a short "Already optimised by LitDoc" card
     // (Close, Show in Finder), one log line, and it contributes nothing to the batch write.
     // J13 (audit B08): the per-file filesystem checks (the marker xattr) run on the drop
     // queue, never on the main thread; only the cards hop back to main.
@@ -580,11 +584,11 @@ final class DropZone {
         }
         for url in urls {
             let path = url.path
-            if Xattr.has(PNGOptimizer.tag, path: path) {
-                Log.write("skipped \(path): already optimised by Cloppy")
+            if PNGOptimizer.carriesMarker(path) {
+                Log.write("skipped \(path): already optimised by LitDoc")
                 DispatchQueue.main.async { [weak self] in
                     self?.cards.show(ResultEvent(kind: .skipped, path: path,
-                                                 status: "Already optimised by Cloppy",
+                                                 status: "Already optimised by LitDoc",
                                                  source: nil, original: nil))
                 }
                 batch?.memberFinished(source: path, output: nil, pdf: false)   // done, left out
@@ -724,7 +728,7 @@ final class DropZone {
 // of 1 never comes here (its copy is written the moment it is done, as before); a batch
 // of ≥ 2 NEVER writes the clipboard per file — every member reports its outcome, and
 // when the LAST one has finished (any outcome: optimised, already optimal, error,
-// skipped as already optimised by Cloppy) ONE write puts every successful result there
+// skipped as already optimised by LitDoc) ONE write puts every successful result there
 // together, like ⌘C on several files in Finder: one clearContents + writeObjects with one
 // NSPasteboardItem per result, in drop order, each built exactly like today's single item
 // (PNG: image data + file URL + path + marker type; PDF: a file item without data).

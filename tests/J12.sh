@@ -3,10 +3,10 @@
 # FSEvents arrival must get the same pause-window test the rescan uses, and the pause state
 # must survive a restart via <cache>/pause.json) and A12 (failure records for deleted files
 # are pruned on every rescan / on a removed event; a hard cap of 1000 records, oldest first).
-# Scratch folder /tmp/cloppy-J12 only; the named pasteboard com.lez.cloppy.test-J12 keeps
+# Scratch folder /tmp/cloppy-J12 only; the named pasteboard com.lez.litdoc.test-J12 keeps
 # everything off the real clipboard; every instance runs --debug-no-drag-monitor with its own
 # cache dir under the scratch folder and in command-line mode (--watch/--optimized-dir), so
-# the REAL settings.json and the REAL cache are never touched. The REAL Cloppy (LaunchAgent
+# the REAL settings.json and the REAL cache are never touched. The REAL LitDoc (LaunchAgent
 # com.lez.cloppy) stays untouched: its pid is recorded read-only at the start (launchctl
 # print) and verified at the end, its settings.json sha-compared before/after. Tests stop
 # only the instances they started. Checks:
@@ -31,13 +31,13 @@
 set -u
 
 ROOT=${0:A:h:h}   # …/tests/J12.sh → repository root (build.sh, Sources/, build/)
-APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
+APP_BIN="$ROOT/build/LitDoc.app/Contents/MacOS/LitDoc"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J12
-PBNAME=com.lez.cloppy.test-J12
-LOG=$S/cloppy.log
+PBNAME=com.lez.litdoc.test-J12
+LOG=$S/litdoc.log
 REAL_LABEL=com.lez.cloppy
-REAL_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"
+REAL_SETTINGS="$HOME/Library/Application Support/LitDoc/settings.json"
 
 PASS=0
 FAIL=0
@@ -69,7 +69,7 @@ count_log() { grep -cF -- "$1" "$LOG" }   # 0 when absent (grep prints 0, exit 1
 
 sha() { shasum -a 256 -- "$1" 2>/dev/null | awk '{print $1}' }
 
-tagged() { [[ $(xattr -p com.lez.cloppy.optimised "$1" 2>/dev/null) == true ]] }
+tagged() { [[ $(xattr -p com.lez.litdoc.optimised "$1" 2>/dev/null) == true ]] }
 
 agent_pid_of() {  # read-only: the pid launchd reports for a label ("" when not loaded)
   launchctl print "gui/$(id -u)/$1" 2>/dev/null \
@@ -121,7 +121,7 @@ start_app() {  # start_app [extra args…] — manual instance; $WATCH/$OPT/$TAG
   # Both before-counts are taken BEFORE the launch: a warm app can log its lines faster than
   # any count taken after it. The debug-observer count is the J07 lesson — a pid exists
   # before its observer is registered, and a command posted in between is silently lost.
-  STARTED_AT_COUNT=$(grep -c 'started Cloppy' "$LOG")
+  STARTED_AT_COUNT=$(grep -c 'started LitDoc' "$LOG")
   DEBUG_AT_COUNT=$(grep -c 'debug commands enabled' "$LOG")
   "$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache-$TAG" --log "$LOG" \
     --optimized-dir "$OPT" --pasteboard "$PBNAME" --rescan-interval 5 \
@@ -135,7 +135,7 @@ wait_started() {  # the NEXT started line AND its own "debug commands enabled" l
   local timeout=${1:-15}
   local deadline=$(( $(date +%s) + timeout ))
   while (( $(date +%s) < deadline )); do
-    (( $(grep -c 'started Cloppy' "$LOG") > STARTED_AT_COUNT )) \
+    (( $(grep -c 'started LitDoc' "$LOG") > STARTED_AT_COUNT )) \
       && (( $(grep -c 'debug commands enabled' "$LOG") > DEBUG_AT_COUNT )) && return 0
     sleep 0.25
   done
@@ -170,7 +170,7 @@ pause_json_field() {
 
 # ---------------------------------------------------------------- setup
 
-# The REAL Cloppy runs for the user right now (com.lez.cloppy). Record its pid read-only and
+# The REAL LitDoc runs for the user right now (com.lez.cloppy). Record its pid read-only and
 # the sha of its settings.json; the last section proves both are unchanged.
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
@@ -487,10 +487,10 @@ fi
 check Z-real-settings $Z_SETTINGS \
   "the REAL settings.json untouched by this suite (sha ${REAL_SETTINGS_SHA0:0:12}…)"
 
-BAD_CACHES=$(grep 'started Cloppy' "$LOG" | grep -vc 'cache=/tmp/cloppy-J12' || true)
+BAD_CACHES=$(grep 'started LitDoc' "$LOG" | grep -vc 'cache=/tmp/cloppy-J12' || true)
 check Z-scratch-caches $(( BAD_CACHES == 0 )) \
   "$BAD_CACHES instance(s) ran outside the scratch cache ($S) — the real cache was never used"
-BAD_MONITOR=$(grep 'started Cloppy' "$LOG" | grep -vc 'noDragMonitor=true' || true)
+BAD_MONITOR=$(grep 'started LitDoc' "$LOG" | grep -vc 'noDragMonitor=true' || true)
 check Z-no-drag-monitor $(( BAD_MONITOR == 0 && $(count_log "drag monitor started (pasteboard=drag)") == 0 )) \
   "$BAD_MONITOR started line(s) without the flag; $(count_log 'drag monitor started (pasteboard=drag)') real drag-monitor line(s)"
 
@@ -503,7 +503,7 @@ for pid in "${APP_PIDS[@]}"; do
 done
 check Z-nothing-running $(( LEFT == 0 )) "every instance this test started has exited (still running:${LEFT_DETAIL:- none})"
 STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
-# sandbox_extension_*: the sandboxed test parent's exec bookkeeping, not Cloppy's output
+# sandbox_extension_*: the sandboxed test parent's exec bookkeeping, not LitDoc's output
 # (see J02's T12; the J16 build symlink trips issue_file_to_process too).
 STDERR_LEFT=$(grep -v '^sandbox_extension_' "$S/app-stderr.log" | wc -c | tr -d ' ')
 check Z-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \

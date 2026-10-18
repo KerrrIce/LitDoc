@@ -2,11 +2,11 @@
 # J15 — a multi-file drop puts ALL its results on the clipboard together (PLAN.md §5.5/§5.7,
 # DECISIONS #29; brief /tmp/cloppy-qc/briefs/J15.md; user 2026-10-17: "All results together",
 # like ⌘C on several files in Finder). Scratch folder /tmp/cloppy-J15 only; the named
-# pasteboards com.lez.cloppy.test-J15 (results) and com.lez.cloppy.test-J15-drag (the drag
+# pasteboards com.lez.litdoc.test-J15 (results) and com.lez.litdoc.test-J15-drag (the drag
 # source) keep everything off the real clipboard and the REAL drag pasteboard. Every
 # instance runs --debug-no-drag-monitor and either command-line mode
 # (--watch/--optimized-dir/--pdf-dir) or its own --settings-file under /tmp, so the REAL
-# settings.json is never touched. The REAL Cloppy (LaunchAgent com.lez.cloppy) stays
+# settings.json is never touched. The REAL LitDoc (LaunchAgent com.lez.cloppy) stays
 # untouched: its pid is recorded read-only at the start and verified at the end. The test
 # PDF (TNG.pdf) is copied READ-ONLY out of ~/Academía (notes/pdf-research.md) and its sha256
 # verified unchanged at the end. Cards really appear on the user's screen while this runs;
@@ -26,7 +26,7 @@
 #       batch line
 #   M5  "Copy results to the clipboard" off (settings clipboard off) → a 2-file drop writes
 #       its copies and cards but NOTHING to the pasteboard
-#   M6  a member already marked by Cloppy (skipped) → left out; one survivor → that single
+#   M6  a member already marked by LitDoc (skipped) → left out; one survivor → that single
 #       item, "1 results of a 2-file drop"
 #   M7  the batch waits for its slowest member: a fake gs sleeping 5 s then failing — the
 #       two PNGs finish first, the changeCount stays frozen until the PDF's error lands
@@ -37,12 +37,12 @@ set -u
 zmodload zsh/datetime   # EPOCHREALTIME for M7's timing
 
 ROOT=${0:A:h:h}   # …/tests/J15.sh → repository root (build.sh, Sources/, build/)
-APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
+APP_BIN="$ROOT/build/LitDoc.app/Contents/MacOS/LitDoc"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J15
-PBNAME=com.lez.cloppy.test-J15
-DRAGPB=com.lez.cloppy.test-J15-drag
-LOG=$S/cloppy.log
+PBNAME=com.lez.litdoc.test-J15
+DRAGPB=com.lez.litdoc.test-J15-drag
+LOG=$S/litdoc.log
 REAL_LABEL=com.lez.cloppy
 ACAD_TNG="/Users/lez/Academía/TNG.pdf"
 
@@ -104,7 +104,7 @@ trap cleanup_instances EXIT
 
 STARTED_AT_COUNT=0
 start_app() {  # start_app [extra args…] — every path under $S, own settings/pasteboards
-  STARTED_AT_COUNT=$(grep -c 'started Cloppy' "$LOG")
+  STARTED_AT_COUNT=$(grep -c 'started LitDoc' "$LOG")
   "$APP_BIN" --cache-dir "$S/cache" --log "$LOG" \
     --pasteboard "$PBNAME" --rescan-interval 5 --debug-commands \
     --debug-dry-open --debug-no-drag-monitor --drag-pasteboard "$DRAGPB" "$@" \
@@ -134,18 +134,18 @@ stop_app_checked() {  # stop_app_checked <id> — SIGTERM: exit 0 + a new "stopp
   check "$id-sigterm-stopped-line" $(( after > before )) "stopped line logged (before=$before after=$after)"
 }
 
-wait_started() {  # the NEXT "started Cloppy" line AND its debug observer (AGENTS lesson:
+wait_started() {  # the NEXT "started LitDoc" line AND its debug observer (AGENTS lesson:
   # a pid exists before the observer is registered; a command posted in between is lost)
   local before=$STARTED_AT_COUNT after
   local timeout=${1:-15}
   local waited=0
   while (( waited < timeout )); do
-    after=$(grep -c 'started Cloppy' "$LOG")
+    after=$(grep -c 'started LitDoc' "$LOG")
     (( after > before )) && break
     sleep 0.25
     waited=$(( waited + 0.25 ))
   done
-  after=$(grep -c 'started Cloppy' "$LOG")
+  after=$(grep -c 'started LitDoc' "$LOG")
   (( after > before )) || return 1
   wait_for "debug commands enabled" 5
 }
@@ -179,7 +179,7 @@ sample_until() {  # sample_until <start-cc> <until-pattern> <timeout>
 
 # ---------------------------------------------------------------- setup
 
-# The REAL Cloppy runs for the user right now (com.lez.cloppy). Record its pid read-only;
+# The REAL LitDoc runs for the user right now (com.lez.cloppy). Record its pid read-only;
 # the last section proves it never changed. Everything below uses only scratch paths.
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
@@ -235,9 +235,9 @@ chmod -R u+w "$S/drop"
 head -c 120000 /dev/urandom > "$S/drop/m2bad.png"
 head -c 80000  /dev/urandom > "$S/drop/m3a.png"
 head -c 80000  /dev/urandom > "$S/drop/m3b.png"
-# M6's marked member: a real PNG copy carrying Cloppy's marker (skipped at the door).
+# M6's marked member: a real PNG copy carrying LitDoc's marker (skipped at the door).
 cp -- "$F3" "$S/drop/m6marked.png"
-xattr -w com.lez.cloppy.optimised true "$S/drop/m6marked.png"
+xattr -w com.lez.litdoc.optimised true "$S/drop/m6marked.png"
 
 GENERAL0=$($PB --general-changecount)
 
@@ -277,8 +277,8 @@ check M1-exactly-one-write $(( M1_CC1 == M1_CC0 + 1 )) "changeCount $M1_CC0 -> $
 # The four items, in drop order, with today's exact types and paths.
 PB1=$($PB "$PBNAME")
 M1_ITEMS=$(pbfield "$PB1" items)
-M1_T0_PNG="com.lez.cloppy.optimised,public.file-url,public.png,public.utf8-plain-text"
-M1_T_PDF="com.lez.cloppy.optimised,public.file-url,public.utf8-plain-text"
+M1_T0_PNG="com.lez.litdoc.optimised,public.file-url,public.png,public.utf8-plain-text"
+M1_T_PDF="com.lez.litdoc.optimised,public.file-url,public.utf8-plain-text"
 M1_OK=1; M1_DETAIL=""
 [[ $M1_ITEMS == 4 ]] || { M1_OK=0; M1_DETAIL=" items=$M1_ITEMS"; }
 for i in 0 1 2; do
@@ -295,10 +295,10 @@ done
 [[ $(pbfield "$PB1" item3-marker) == true ]] || { M1_OK=0; M1_DETAIL="$M1_DETAIL item3-marker=$(pbfield "$PB1" item3-marker)"; }
 check M1-four-items-in-order $M1_OK "4 items in drop order (m1a, m1b, m1c PNGs with the copy's bytes, tng.pdf file item)${M1_DETAIL:+ —$M1_DETAIL}"
 M1_XATTR=0
-[[ $(xattr -p com.lez.cloppy.optimised "$PNGOUT/m1a.png" 2>/dev/null) == true \
-   && $(xattr -p com.lez.cloppy.optimised "$PNGOUT/m1b.png" 2>/dev/null) == true \
-   && $(xattr -p com.lez.cloppy.optimised "$PNGOUT/m1c.png" 2>/dev/null) == true \
-   && $(xattr -p com.lez.cloppy.optimised "$PDFFOUT/tng.pdf" 2>/dev/null) == true ]] && M1_XATTR=1
+[[ $(xattr -p com.lez.litdoc.optimised "$PNGOUT/m1a.png" 2>/dev/null) == true \
+   && $(xattr -p com.lez.litdoc.optimised "$PNGOUT/m1b.png" 2>/dev/null) == true \
+   && $(xattr -p com.lez.litdoc.optimised "$PNGOUT/m1c.png" 2>/dev/null) == true \
+   && $(xattr -p com.lez.litdoc.optimised "$PDFFOUT/tng.pdf" 2>/dev/null) == true ]] && M1_XATTR=1
 check M1-copies-marked $M1_XATTR "every published copy carries the marker xattr 'true'"
 
 stop_app_checked A-stop
@@ -310,7 +310,7 @@ stop_app_checked A-stop
 W2=$S/s2
 SETTINGS=$W2/settings.json
 mkdir -p "$W2"   # the app would otherwise CREATE the settings file — with the REAL home-
-                 # folder defaults (~/Documents/CloppyBk outputs); never let it fall back
+                 # folder defaults (~/Documents/LitDocBk outputs); never let it fall back
 cat > $SETTINGS <<EOF
 {
   "monitoredFolders" : [
@@ -323,7 +323,7 @@ EOF
 [[ -s $SETTINGS ]] || { print "FAIL setup — cannot write $SETTINGS"; exit 1 }
 start_app --settings-file "$SETTINGS"
 wait_started 15 || { check S2 0 "app did not start (run 2)"; print "J15: $PASS passed, $FAIL failed (aborted)"; exit 1 }
-S2_LINE=$(grep 'started Cloppy' "$LOG" | tail -1)
+S2_LINE=$(grep 'started LitDoc' "$LOG" | tail -1)
 S2_OK=0; [[ $S2_LINE == *" optimized=$W2/pngout "* ]] && S2_OK=1
 check S2 $S2_OK "app started (file mode, $SETTINGS, PNG output $W2/pngout — a wrong output folder aborts the run)"
 (( S2_OK )) || { print "J15: $PASS passed, $FAIL failed (aborted — wrong output folder)"; exit 1 }
@@ -394,11 +394,11 @@ check M4-marked-before-copied $(( $(count_log "clipboard write: marker present o
 # ---------------------------------------------------------------- M6 a skipped member
 M6_CC0=$(pbcc "$PBNAME")
 "$S/postdebug" "drop-sim $S/drop/m6marked.png $S/drop/m6good.png"
-wait_for "skipped $S/drop/m6marked.png: already optimised by Cloppy" 10
+wait_for "skipped $S/drop/m6marked.png: already optimised by LitDoc" 10
 check M6-skip-line $(( $? == 0 )) "the marked member was skipped: $(grep -F "skipped $S/drop/m6marked.png" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 wait_for "optimised $W2/pngout/m6good.png " 30
 COMPLETE_PATTERNS=(
-  "skipped $S/drop/m6marked.png: already optimised by Cloppy"
+  "skipped $S/drop/m6marked.png: already optimised by LitDoc"
   "(optimised|already optimal) $W2/pngout/m6good.png "
 )
 sample_until "$M6_CC0" "clipboard: 1 results of a 2-file drop" 20

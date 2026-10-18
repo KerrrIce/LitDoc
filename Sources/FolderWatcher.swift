@@ -16,7 +16,7 @@ final class FolderWatcher {
         | Int(kFSEventStreamEventFlagKernelDropped)
         | Int(kFSEventStreamEventFlagRootChanged)
     // Only arrivals count: Created or Renamed into place (a browser finishing a download, or
-    // screencapture mv-ing its hidden temp file to the final name). Cloppy's own folder-mode
+    // screencapture mv-ing its hidden temp file to the final name). LitDoc's own folder-mode
     // writes land in the optimized dir (never watched — Config refuses --watch ==
     // --optimized-dir), and tagging an original is a plain modification, so neither
     // re-triggers anything.
@@ -101,7 +101,7 @@ final class FolderWatcher {
                                           // arriving after the add - its rescans ignore any
                                           // older "date added" (nil = folders present at
                                           // launch: keep the 10-minute lookback)
-    private let eventQueue = DispatchQueue(label: "com.lez.cloppy.watcher")  // serial; owns everything below
+    private let eventQueue = DispatchQueue(label: "com.lez.litdoc.watcher")  // serial; owns everything below
     private var pending = Set<String>() // queued or being waited on or being optimised
     private var stream: FSEventStreamRef?
     private var restartScheduled = false
@@ -331,7 +331,7 @@ final class FolderWatcher {
     // MARK: - candidates
 
     // .png, not hidden, a regular file, within the size window. Tagged files (every original
-    // Cloppy has already processed, J02b) are skipped silently — logging them would echo every
+    // LitDoc has already processed, J02b) are skipped silently — logging them would echo every
     // optimisation back into the log. Vanished paths (the old name of a rename) stay silent too.
     private func isCandidate(_ path: String, logIgnored: Bool) -> Bool {
         func ignore(_ reason: String) -> Bool {
@@ -342,7 +342,10 @@ final class FolderWatcher {
         guard let size = regularFileSize(path) else { return false }
         guard size >= FolderWatcher.minBytes else { return ignore("too small (\(size) bytes)") }
         guard size <= FolderWatcher.maxBytes else { return ignore("too large (\(size) bytes)") }
-        guard !Xattr.has(PNGOptimizer.tag, path: path) else { return false }   // no echo noise
+        guard !PNGOptimizer.carriesMarker(path) else { return false }   // no echo noise
+                                                                            // (J17: the old
+                                                                            // com.lez.cloppy marker
+                                                                            // counts too)
         return true
     }
 
@@ -464,7 +467,7 @@ final class FolderWatcher {
     // Untagged candidates added to the folder in the last 10 minutes ("date added" resource
     // value, falling back to the creation date) that are not already pending. Catches files
     // whose FSEvents event never arrived. Files whose "date added" falls inside a pause
-    // window are skipped, silently: they arrived while Cloppy was paused and stay untouched
+    // window are skipped, silently: they arrived while LitDoc was paused and stay untouched
     // after Resume too (J07) — logging would echo them on every rescan for 10 minutes.
     // J11: a folder added at runtime passes `since` — its rescans only ever pick up PNGs
     // that arrived AFTER the add, never the files that were already in it.

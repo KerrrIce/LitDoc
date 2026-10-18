@@ -2,11 +2,11 @@
 # J14 — the third audit pass's findings (brief /tmp/cloppy-qc/briefs/J14.md;
 # notes/audit-2026-10-15-gpt-6-astra-part2.md, C01–C05) plus the supervisor's log-noise
 # item from the live log. Scratch folder /tmp/cloppy-J14 only; the named pasteboards
-# com.lez.cloppy.test-J14 (results) and com.lez.cloppy.test-J14-drag (drags) keep
+# com.lez.litdoc.test-J14 (results) and com.lez.litdoc.test-J14-drag (drags) keep
 # everything off the real clipboard and the REAL drag pasteboard. Every instance runs
 # --debug-no-drag-monitor with its own cache dir under the scratch folder, in command-line
 # mode (--optimized-dir, no --watch: drops only), so the REAL settings.json and the REAL
-# cache are never touched. The REAL Cloppy (LaunchAgent com.lez.cloppy) stays untouched:
+# cache are never touched. The REAL LitDoc (LaunchAgent com.lez.cloppy) stays untouched:
 # its pid is recorded read-only at the start (launchctl print) and verified at the end,
 # its settings.json sha-compared before/after. Installer checks run under a fake HOME
 # with a launchctl shim that only logs; the REAL-path installer cases are PRINT-ONLY (a
@@ -17,9 +17,9 @@
 #       install.sh appends) — is resolved PHYSICALLY (realpath of the deepest existing
 #       ancestor, the same helper as the prefix) and refused (exit 64, in install,
 #       uninstall and print mode, before any launchctl call or deletion) when it equals or
-#       lies inside a live location: ~/Documents/ScreenShots, ~/Documents/CloppyBk,
-#       ~/Library/Caches/Cloppy, ~/Library/Logs/cloppy.log, ~/Library/Application
-#       Support/Cloppy (settings.json included), ~/Library/LaunchAgents — and the folders
+#       lies inside a live location: ~/Documents/ScreenShots, ~/Documents/LitDocBk,
+#       ~/Library/Caches/LitDoc, ~/Library/Logs/cloppy.log, ~/Library/Application
+#       Support/LitDoc (settings.json included), ~/Library/LaunchAgents — and the folders
 #       the real settings.json currently lists (monitored + both outputs, read read-only).
 #       Scratch symlink aliases to each live path are refused; a direct live --pdf-dir
 #       too; a clean test plan still installs.
@@ -54,15 +54,15 @@ set -u
 zmodload zsh/datetime   # EPOCHREALTIME for the latency measurements (C3)
 
 ROOT=${0:A:h:h}   # …/tests/J14.sh → repository root (build.sh, Sources/, build/, install.sh)
-APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
+APP_BIN="$ROOT/build/LitDoc.app/Contents/MacOS/LitDoc"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J14
-PBNAME=com.lez.cloppy.test-J14
-DRAGPB=com.lez.cloppy.test-J14-drag
-LOG=$S/cloppy.log
+PBNAME=com.lez.litdoc.test-J14
+DRAGPB=com.lez.litdoc.test-J14-drag
+LOG=$S/litdoc.log
 REAL_LABEL=com.lez.cloppy
-REAL_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"
-REAL_APP_SUPPORT="$HOME/Library/Application Support/Cloppy"
+REAL_SETTINGS="$HOME/Library/Application Support/LitDoc/settings.json"
+REAL_APP_SUPPORT="$HOME/Library/Application Support/LitDoc"
 REAL_LAUNCHAGENTS="$HOME/Library/LaunchAgents"
 
 PASS=0
@@ -105,7 +105,7 @@ wait_for_more() {  # wait_for_more <fixed string> <baseline count> <timeout seco
 
 sha() { shasum -a 256 -- "$1" 2>/dev/null | awk '{print $1}' }
 
-tagged() { [[ $(xattr -p com.lez.cloppy.optimised "$1" 2>/dev/null) == true ]] }
+tagged() { [[ $(xattr -p com.lez.litdoc.optimised "$1" 2>/dev/null) == true ]] }
 
 agent_pid_of() {  # read-only: the pid launchd reports for a label ("" when not loaded)
   launchctl print "gui/$(id -u)/$1" 2>/dev/null \
@@ -163,7 +163,7 @@ start_app() {  # start_app [extra args…] — command-line mode, drops only (no
                # the app neither watches nor reads/writes any settings file)
   # Both before-counts are taken BEFORE the launch (the J07 lesson: a pid exists before
   # its debug observer is registered, and a command posted in between is silently lost).
-  STARTED_AT_COUNT=$(grep -c 'started Cloppy' "$LOG")
+  STARTED_AT_COUNT=$(grep -c 'started LitDoc' "$LOG")
   DEBUG_AT_COUNT=$(grep -c 'debug commands enabled' "$LOG")
   "$APP_BIN" --cache-dir "$S/cache-$TAG" --log "$LOG" --optimized-dir "$OPT" \
     --pasteboard "$PBNAME" --drag-pasteboard "$DRAGPB" --debug-commands --debug-dry-open \
@@ -177,7 +177,7 @@ wait_started() {  # the NEXT started line AND its own "debug commands enabled" l
   local timeout=${1:-15}
   local deadline=$(( $(date +%s) + timeout ))
   while (( $(date +%s) < deadline )); do
-    (( $(grep -c 'started Cloppy' "$LOG") > STARTED_AT_COUNT )) \
+    (( $(grep -c 'started LitDoc' "$LOG") > STARTED_AT_COUNT )) \
       && (( $(grep -c 'debug commands enabled' "$LOG") > DEBUG_AT_COUNT )) && return 0
     sleep 0.25
   done
@@ -229,7 +229,7 @@ fast() { awk -v t="$1" 'BEGIN{ print (t <= 0.3) ? 1 : 0 }' }   # the ≤ 0.3 s r
 
 # ---------------------------------------------------------------- setup
 
-# The REAL Cloppy runs for the user right now (com.lez.cloppy). Record its pid read-only
+# The REAL LitDoc runs for the user right now (com.lez.cloppy). Record its pid read-only
 # and the sha of its settings.json; the last section proves both are unchanged.
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
@@ -276,9 +276,11 @@ check S1 1 "fixtures ready ($(stat -f %z "$REF") bytes)"
 SHIMDIR=$S/shim
 FAKEHOME=$S/fakehome
 SHIMLOG=$S/launchctl-calls.log
-mkdir -p "$SHIMDIR" "$FAKEHOME/Library/LaunchAgents" "$FAKEHOME/Library/Application Support/Cloppy" \
-         "$FAKEHOME/Library/Caches/Cloppy" "$FAKEHOME/Library/Logs" "$FAKEHOME/Documents/ScreenShots" \
-         "$FAKEHOME/Documents/CloppyBk" "$FAKEHOME/Custom/Watched" "$FAKEHOME/Custom/Out" \
+mkdir -p "$SHIMDIR" "$FAKEHOME/Library/LaunchAgents" "$FAKEHOME/Library/Application Support/LitDoc" \
+         "$FAKEHOME/Library/Application Support/Cloppy" \
+         "$FAKEHOME/Library/Caches/LitDoc" "$FAKEHOME/Library/Caches/Cloppy" "$FAKEHOME/Library/Logs" \
+         "$FAKEHOME/Documents/ScreenShots" "$FAKEHOME/Documents/LitDocBk" "$FAKEHOME/Documents/CloppyBk" \
+         "$FAKEHOME/Custom/Watched" "$FAKEHOME/Custom/Out" \
          "$S/r1/watch"
 cat > "$SHIMDIR/launchctl" <<'SHIM'
 #!/bin/zsh
@@ -288,11 +290,14 @@ exit 0
 SHIM
 chmod +x "$SHIMDIR/launchctl"
 : > "$SHIMLOG"
-FAKE_REAL="$FAKEHOME/Library/Application Support/Cloppy"
+FAKE_REAL="$FAKEHOME/Library/Application Support/LitDoc"
 printf 'live app marker' > "$FAKE_REAL/marker.txt"
-printf 'live cache marker' > "$FAKEHOME/Library/Caches/Cloppy/marker.txt"
+printf 'live cache marker' > "$FAKEHOME/Library/Caches/LitDoc/marker.txt"
 printf 'live screenshots marker' > "$FAKEHOME/Documents/ScreenShots/marker.txt"
-printf 'live output marker' > "$FAKEHOME/Documents/CloppyBk/marker.txt"
+printf 'live output marker' > "$FAKEHOME/Documents/LitDocBk/marker.txt"
+# J17: the OLD Cloppy set is live as well until the user runs the migration
+printf 'live old cache marker' > "$FAKEHOME/Library/Caches/Cloppy/marker.txt"
+printf 'live old output marker' > "$FAKEHOME/Documents/CloppyBk/marker.txt"
 printf 'live log line' > "$FAKEHOME/Library/Logs/cloppy.log"
 
 # The fake home's "real" settings store lists a monitored folder and both outputs under
@@ -317,8 +322,10 @@ run_install_realhome() {  # run_install_realhome <args…> — PRINT-ONLY cases 
 }
 shim_is_empty() { [[ ! -s $SHIMLOG ]] && echo 1 || echo 0 }
 markers_intact() {
-  [[ -f "$FAKE_REAL/marker.txt" && -f "$FAKEHOME/Library/Caches/Cloppy/marker.txt" \
+  [[ -f "$FAKE_REAL/marker.txt" && -f "$FAKEHOME/Library/Caches/LitDoc/marker.txt" \
      && -f "$FAKEHOME/Documents/ScreenShots/marker.txt" \
+     && -f "$FAKEHOME/Documents/LitDocBk/marker.txt" \
+     && -f "$FAKEHOME/Library/Caches/Cloppy/marker.txt" \
      && -f "$FAKEHOME/Documents/CloppyBk/marker.txt" \
      && -f "$FAKEHOME/Library/Logs/cloppy.log" ]] && echo 1 || echo 0
 }
@@ -327,10 +334,11 @@ markers_intact() {
 # scratch symlink ALIAS of the live path (the physical resolution must follow it), plus
 # the settings-listed folders and an interior path.
 ln -sfn "$FAKEHOME/Documents/ScreenShots" "$S/r1/alias-watch"
-ln -sfn "$FAKEHOME/Library/Caches/Cloppy" "$S/r1/alias-cache"
+ln -sfn "$FAKEHOME/Library/Caches/LitDoc" "$S/r1/alias-cache"
 ln -sfn "$FAKEHOME/Library/Logs/cloppy.log" "$S/r1/alias-log"
-ln -sfn "$FAKEHOME/Documents/CloppyBk" "$S/r1/alias-opt"
-ln -sfn "$FAKEHOME/Documents/CloppyBk" "$S/r1/alias-pdf"
+ln -sfn "$FAKEHOME/Library/Caches/Cloppy" "$S/r1/alias-old-cache"   # J17: old set, alias target exists
+ln -sfn "$FAKEHOME/Documents/LitDocBk" "$S/r1/alias-opt"
+ln -sfn "$FAKEHOME/Documents/LitDocBk" "$S/r1/alias-pdf"
 ln -sfn "$FAKE_REAL/settings.json" "$S/r1/alias-settings"
 
 typeset -a C1_CASES
@@ -341,7 +349,10 @@ C1_CASES=(
   "opt-alias|-- --optimized-dir $S/r1/alias-opt|"
   "pdf-alias|-- --pdf-dir $S/r1/alias-pdf|"
   "settings-alias|-- --settings-file $S/r1/alias-settings|"
-  "cache-interior|-- --cache-dir $FAKEHOME/Library/Caches/Cloppy/deep/sub|"
+  "cache-interior|-- --cache-dir $FAKEHOME/Library/Caches/LitDoc/deep/sub|"
+  "old-cache-alias|-- --cache-dir $S/r1/alias-old-cache|"
+  "old-opt-direct|-- --optimized-dir $FAKEHOME/Documents/CloppyBk|"
+  "old-cache-direct|-- --cache-dir $FAKEHOME/Library/Caches/Cloppy|"
   "watch-settings-listed|--watch $FAKEHOME/Custom/Watched|"
   "pdf-settings-listed|-- --pdf-dir $FAKEHOME/Custom/Out|"
   "opt-settings-listed|-- --optimized-dir $FAKEHOME/Custom/Out|"
@@ -351,7 +362,7 @@ for spec in "${C1_CASES[@]}"; do
   c1_parts=("${(s:|:)spec}")
   DESC=${c1_parts[1]}
   ARGS_TAIL=${c1_parts[2]}
-  OUT_C=$(run_install --label com.lez.cloppy.j14-$DESC --prefix "$S/r1/inst-$DESC" \
+  OUT_C=$(run_install --label com.lez.litdoc.j14-$DESC --prefix "$S/r1/inst-$DESC" \
            --watch "$S/r1/watch" ${=ARGS_TAIL} 2>&1)
   RC_C=$?
   [[ $RC_C == 64 ]] || { C1_OK=0; C1_DETAIL="$C1_DETAIL [$DESC: exit $RC_C]"; }
@@ -361,14 +372,14 @@ check C1-refuses-every-destination $(( C1_OK && $(shim_is_empty) == 1 && $(marke
 
 # The APPENDED destinations are checked too: a prefix inside the live cache makes the
 # auto-appended --cache-dir <prefix>/cache a live path — refused in print mode.
-OUT_CA=$(run_install --print --label com.lez.cloppy.j14a --prefix "$FAKEHOME/Library/Caches/Cloppy/j14app" \
+OUT_CA=$(run_install --print --label com.lez.litdoc.j14a --prefix "$FAKEHOME/Library/Caches/LitDoc/j14app" \
           --watch "$S/r1/watch" 2>&1)
 RC_CA=$?
 check C1-refuses-appended-cache $(( RC_CA == 64 && $(shim_is_empty) == 1 && $(markers_intact) == 1 )) \
-  "appended --cache-dir inside the live cache (prefix inside Caches/Cloppy): exit $RC_CA, shim empty, markers intact"
+  "appended --cache-dir inside the live cache (prefix inside Caches/LitDoc): exit $RC_CA, shim empty, markers intact"
 
 # UNINSTALL mode refuses a live --watch the same way — before any bootout or deletion.
-OUT_CU=$(run_install --uninstall --label com.lez.cloppy.j14u --prefix "$S/r1/inst-u" \
+OUT_CU=$(run_install --uninstall --label com.lez.litdoc.j14u --prefix "$S/r1/inst-u" \
           --watch "$S/r1/alias-watch" 2>&1)
 RC_CU=$?
 check C1-refuses-uninstall-watch $(( RC_CU == 64 && $(shim_is_empty) == 1 && $(markers_intact) == 1 )) \
@@ -378,24 +389,26 @@ check C1-refuses-uninstall-watch $(( RC_CU == 64 && $(shim_is_empty) == 1 && $(m
 # a direct live --watch, interior live paths, and a prefix inside the real cache. A
 # --print touches nothing; the guard must fire anyway.
 ln -sfn "$HOME/Documents/ScreenShots" "$S/r1/real-alias-watch"
-ln -sfn "$HOME/Library/Caches/Cloppy" "$S/r1/real-alias-cache"
+ln -sfn "$HOME/Library/Caches/Cloppy" "$S/r1/real-alias-old-cache"   # exists (old install)
 ln -sfn "$HOME/Library/Logs/cloppy.log" "$S/r1/real-alias-log"
-ln -sfn "$HOME/Documents/CloppyBk" "$S/r1/real-alias-opt"
-ln -sfn "$HOME/Documents/CloppyBk" "$S/r1/real-alias-pdf"
-ln -sfn "$REAL_SETTINGS" "$S/r1/real-alias-settings"
+ln -sfn "$HOME/Documents/CloppyBk" "$S/r1/real-alias-old-opt"
+ln -sfn "$HOME/Documents/CloppyBk" "$S/r1/real-alias-old-pdf"
+ln -sfn "$HOME/Library/Application Support/Cloppy/settings.json" "$S/r1/real-alias-old-settings"
 typeset -a C1R_CASES
 C1R_CASES=(
   "real-watch-alias|--watch $S/r1/real-alias-watch|$S/r1/inst-r"
-  "real-cache-alias|-- --cache-dir $S/r1/real-alias-cache|$S/r1/inst-r2"
+  "real-old-cache-alias|-- --cache-dir $S/r1/real-alias-old-cache|$S/r1/inst-r2"
   "real-log-alias|-- --log $S/r1/real-alias-log|$S/r1/inst-r3"
-  "real-opt-alias|-- --optimized-dir $S/r1/real-alias-opt|$S/r1/inst-r4"
-  "real-pdf-alias|-- --pdf-dir $S/r1/real-alias-pdf|$S/r1/inst-r5"
-  "real-settings-alias|-- --settings-file $S/r1/real-alias-settings|$S/r1/inst-r6"
-  "real-pdf-direct|-- --pdf-dir $HOME/Documents/CloppyBk|$S/r1/inst-r7"
+  "real-old-opt-alias|-- --optimized-dir $S/r1/real-alias-old-opt|$S/r1/inst-r4"
+  "real-old-pdf-alias|-- --pdf-dir $S/r1/real-alias-old-pdf|$S/r1/inst-r5"
+  "real-old-settings-alias|-- --settings-file $S/r1/real-alias-old-settings|$S/r1/inst-r6"
+  "real-pdf-direct|-- --pdf-dir $HOME/Documents/LitDocBk|$S/r1/inst-r7"
   "real-watch-direct|--watch $HOME/Documents/ScreenShots|$S/r1/inst-r8"
-  "real-cache-interior|-- --cache-dir $HOME/Library/Caches/Cloppy/work|$S/r1/inst-r9"
+  "real-cache-interior|-- --cache-dir $HOME/Library/Caches/LitDoc/work|$S/r1/inst-r9"
   "real-launchagents-watch|--watch $REAL_LAUNCHAGENTS/mine|$S/r1/inst-r10"
-  "real-prefix-in-cache|-|$HOME/Library/Caches/Cloppy/j14"
+  "real-prefix-in-cache|-|$HOME/Library/Caches/LitDoc/j14"
+  "real-new-cache-direct|-- --cache-dir $HOME/Library/Caches/LitDoc|$S/r1/inst-r11"
+  "real-old-prefix-direct|-|$HOME/Library/Application Support/Cloppy|$S/r1/inst-r13"
 )
 C1R_OK=1; C1R_DETAIL=""
 for spec in "${C1R_CASES[@]}"; do
@@ -404,30 +417,36 @@ for spec in "${C1R_CASES[@]}"; do
   ARGS_TAIL=${c1r_parts[2]}
   PREFIX_VAL=${c1r_parts[3]}
   if [[ $ARGS_TAIL == - ]]; then
-    OUT_R=$(run_install_realhome --label com.lez.cloppy.j14r --prefix "$PREFIX_VAL" \
+    OUT_R=$(run_install_realhome --label com.lez.litdoc.j14r --prefix "$PREFIX_VAL" \
              --watch "$S/r1/watch" 2>&1)
   else
-    OUT_R=$(run_install_realhome --label com.lez.cloppy.j14r --prefix "$PREFIX_VAL" \
+    OUT_R=$(run_install_realhome --label com.lez.litdoc.j14r --prefix "$PREFIX_VAL" \
              --watch "$S/r1/watch" ${=ARGS_TAIL} 2>&1)
   fi
   RC_R=$?
   [[ $RC_R == 64 ]] || { C1R_OK=0; C1R_DETAIL="$C1R_DETAIL [$DESC: exit $RC_R]"; }
 done
+# the new store's path contains a space — it cannot ride through the pipe-spec word
+# splitting above, so it gets its own explicit run
+OUT_R2=$(run_install_realhome --label com.lez.litdoc.j14s --prefix "$S/r1/inst-r12" \
+          --watch "$S/r1/watch" -- --settings-file "$REAL_SETTINGS" 2>&1)
+RC_R2=$?
+[[ $RC_R2 == 64 ]] || { C1R_OK=0; C1R_DETAIL="$C1R_DETAIL [real-new-settings-direct: exit $RC_R2]"; }
 check C1-refuses-real-paths-print $(( C1R_OK && $(shim_is_empty) == 1 )) \
-  "PRINT-ONLY on the real home: aliases + direct live --pdf-dir/--watch + interior + prefix-in-cache all exit 64:${C1R_DETAIL:- all refused}"
+  "PRINT-ONLY on the real home: aliases + direct live --pdf-dir/--watch + interior + prefix-in-cache + both settings stores all exit 64:${C1R_DETAIL:- all refused}"
 
 # Controls: a clean test plan still installs end to end, and its --print still exits 0.
 : > "$SHIMLOG"
-P1K=$S/r1/inst-ok; L1K=com.lez.cloppy.j14ok
+P1K=$S/r1/inst-ok; L1K=com.lez.litdoc.j14ok
 OUT_K=$(run_install --label "$L1K" --prefix "$P1K" --watch "$S/r1/watch" \
          -- --pdf-dir "$S/r1/ok-pdf" --settings-file "$S/r1/ok-settings.json" 2>&1)
 RC_K=$?
 K_LINT=$(plutil -lint "$P1K/$L1K.plist" 2>&1)
 K_LINT_OK=0; [[ $K_LINT == *"OK"* ]] && K_LINT_OK=1
-K_APP=0; [[ -d "$P1K/Cloppy.app" ]] && K_APP=1
+K_APP=0; [[ -d "$P1K/LitDoc.app" ]] && K_APP=1
 check C1-clean-install-ok $(( RC_K == 0 && K_LINT_OK && K_APP )) \
   "clean test install with explicit --pdf-dir/--settings-file: exit $RC_K, plist lints ($K_LINT), app present=$K_APP"
-OUT_KP=$(run_install --print --label com.lez.cloppy.j14p --prefix "$S/r1/inst-p" --watch "$S/r1/watch" 2>&1)
+OUT_KP=$(run_install --print --label com.lez.litdoc.j14p --prefix "$S/r1/inst-p" --watch "$S/r1/watch" 2>&1)
 RC_KP=$?
 check C1-clean-print-ok $(( RC_KP == 0 )) "clean test --print still exits 0 ($RC_KP)"
 check C1-real-layout-print $(( $(cd "$ROOT" && ./install.sh --print >/dev/null 2>&1; echo $?) == 0 )) \
@@ -733,7 +752,7 @@ fi
 check Z-real-settings $Z_SETTINGS \
   "the REAL settings.json untouched by this suite (sha ${REAL_SETTINGS_SHA0:0:12}…)"
 
-BAD_CACHES=$(grep 'started Cloppy' "$LOG" | grep -vc 'cache=/tmp/cloppy-J14' || true)
+BAD_CACHES=$(grep 'started LitDoc' "$LOG" | grep -vc 'cache=/tmp/cloppy-J14' || true)
 check Z-scratch-caches $(( BAD_CACHES == 0 )) \
   "$BAD_CACHES instance(s) ran outside the scratch cache ($S) — the real cache was never used"
 check Z-no-drag-monitor $(( $(count_log "drag monitor started (pasteboard=drag)") == 0 )) \

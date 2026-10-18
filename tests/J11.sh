@@ -1,15 +1,15 @@
 #!/bin/zsh
 # J11 — the settings window: monitored folders and output folders (PLAN.md §5.6; brief
 # /tmp/cloppy-qc/briefs/J11.md). Scratch folder /tmp/cloppy-J11 only; the named pasteboards
-# com.lez.cloppy.test-J11 (results) and com.lez.cloppy.test-J11-drag (drop simulations) keep
+# com.lez.litdoc.test-J11 (results) and com.lez.litdoc.test-J11-drag (drop simulations) keep
 # everything off the real clipboard and the REAL drag pasteboard. Every instance passes
 # --settings-file under /tmp/cloppy-J11 — the REAL
-# ~/Library/Application Support/Cloppy/settings.json is never created, read-changed or
-# written by this suite. The REAL Cloppy (LaunchAgent com.lez.cloppy) stays untouched: its
+# ~/Library/Application Support/LitDoc/settings.json is never created, read-changed or
+# written by this suite. The REAL LitDoc (LaunchAgent com.lez.cloppy) stays untouched: its
 # pid is recorded read-only at the start (launchctl print) and verified at the end; the
 # installer checks run under a fake HOME with a launchctl shim that only logs (as J10).
 # Every test that opens the window runs --debug-no-activate and checks the front app is
-# unchanged (like J03's C13) — the suite never activates Cloppy or moves the pointer, and
+# unchanged (like J03's C13) — the suite never activates LitDoc or moves the pointer, and
 # no command ever opens/shares anything (--debug-dry-open throughout). Tests stop only the
 # instances they started. Checks:
 #   S1  first start with a non-existent --settings-file and --debug-default-root → the
@@ -60,15 +60,16 @@
 set -u
 
 ROOT=${0:A:h:h}   # …/tests/J11.sh → repository root (build.sh, Sources/, install.sh, build/)
-APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
+APP_BIN="$ROOT/build/LitDoc.app/Contents/MacOS/LitDoc"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J11
-PBNAME=com.lez.cloppy.test-J11
-DRAGPB=com.lez.cloppy.test-J11-drag
-LOG=$S/cloppy.log
+PBNAME=com.lez.litdoc.test-J11
+DRAGPB=com.lez.litdoc.test-J11-drag
+LOG=$S/litdoc.log
 SNAP=$S/snap
 REAL_LABEL=com.lez.cloppy
-REAL_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"
+REAL_SETTINGS="$HOME/Library/Application Support/LitDoc/settings.json"
+REAL_OLD_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"   # J17: still live
 
 PASS=0
 FAIL=0
@@ -119,7 +120,7 @@ agent_pid_of() {  # read-only: the pid launchd reports for a label ("" when not 
 STARTED_AT_COUNT=0
 start_app() {  # start_app [extra args…] — FILE mode (settings.json) unless overridden;
   # every path under $S. $SETTINGS selects the store file.
-  STARTED_AT_COUNT=$(grep -c 'started Cloppy' "$LOG")
+  STARTED_AT_COUNT=$(grep -c 'started LitDoc' "$LOG")
   "$APP_BIN" --settings-file "$SETTINGS" --cache-dir "$S/cache" --log "$LOG" \
     --pasteboard "$PBNAME" --rescan-interval "${RESCAN:-5}" --debug-commands \
     --debug-dry-open --debug-no-drag-monitor --drag-pasteboard "$DRAGPB" \
@@ -150,19 +151,19 @@ stop_app_checked() {  # stop_app_checked <id> — SIGTERM: exit 0 + a new "stopp
   check "$id-sigterm-stopped-line" $(( after > before )) "stopped line logged (before=$before after=$after)"
 }
 
-wait_started() {  # the NEXT "started Cloppy" line AND its debug observer: every instance
+wait_started() {  # the NEXT "started LitDoc" line AND its debug observer: every instance
   # here runs --debug-commands, and a pid exists before its observer is registered — a
   # command posted in between is silently lost (AGENTS.md lesson, J11 round 2).
   local before=$STARTED_AT_COUNT after
   local timeout=${1:-15}
   local waited=0
   while (( waited < timeout )); do
-    after=$(grep -c 'started Cloppy' "$LOG")
+    after=$(grep -c 'started LitDoc' "$LOG")
     (( after > before )) && break
     sleep 0.25
     waited=$(( waited + 0.25 ))
   done
-  after=$(grep -c 'started Cloppy' "$LOG")
+  after=$(grep -c 'started LitDoc' "$LOG")
   (( after > before )) || return 1
   wait_for "debug commands enabled" 5
 }
@@ -203,7 +204,7 @@ cards_count() {  # posts a dump, prints the newest "cards <n>" count
 
 # ---------------------------------------------------------------- setup
 
-# The REAL Cloppy runs for the user right now (com.lez.cloppy). Record its pid read-only;
+# The REAL agent runs for the user right now (com.lez.cloppy, the old install). Record its pid read-only;
 # the last section proves it never changed. Everything below uses only scratch paths.
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
@@ -258,8 +259,8 @@ d = json.load(open(path))
 want = {
     "version": 1,
     "monitoredFolders": [root + "/Documents/ScreenShots"],
-    "pngOutputFolder": root + "/Documents/CloppyBk",
-    "pdfOutputFolder": root + "/Documents/CloppyBk",
+    "pngOutputFolder": root + "/Documents/LitDocBk",
+    "pdfOutputFolder": root + "/Documents/LitDocBk",
     "copyToClipboard": True,   # J06 r2 (§5.6): on by default
 }
 ok = d == want
@@ -270,7 +271,7 @@ print(1 if ok and indented else 0)
 PY
 )
 check S1-defaults-under-root $(( S1_JSON_OK == 1 )) \
-  "the three defaults live under the --debug-default-root (ScreenShots + CloppyBk ×2), pretty JSON, version 1"
+  "the three defaults live under the --debug-default-root (ScreenShots + LitDocBk ×2), pretty JSON, version 1"
 S1_LOGGED=$(( $(count_log "settings: created $SETTINGS with defaults") == 1 ))
 check S1-created-line $S1_LOGGED "exactly one 'settings: created … with defaults' line ($(count_log "settings: created $SETTINGS with defaults"))"
 
@@ -281,21 +282,32 @@ S1_NONE=0; [[ ! -e $S/never-created.json ]] && S1_NONE=1
 S1_HOME=0
 grep -qF "settingsMode: file" <<< "$S1_PC_OUT" \
   && grep -qF "monitoredFolders: $HOME/Documents/ScreenShots" <<< "$S1_PC_OUT" \
-  && grep -qF "pngOutputFolder: $HOME/Documents/CloppyBk" <<< "$S1_PC_OUT" \
-  && grep -qF "pdfOutputFolder: $HOME/Documents/CloppyBk" <<< "$S1_PC_OUT" && S1_HOME=1
+  && grep -qF "pngOutputFolder: $HOME/Documents/LitDocBk" <<< "$S1_PC_OUT" \
+  && grep -qF "pdfOutputFolder: $HOME/Documents/LitDocBk" <<< "$S1_PC_OUT" && S1_HOME=1
 check S1-print-config $(( S1_PC_RC == 0 && S1_HOME && S1_NONE )) \
   "--print-config (rc=$S1_PC_RC) shows the real-home defaults and creates no file"
 # and the real store is untouched (this suite must never create or write it). It EXISTS
 # since the live J11 install created it with its defaults (2026-10-14) — so the check is
 # byte-identity, not absence.
 REAL_SETTINGS_SHA0=$(sha "$REAL_SETTINGS" 2>/dev/null || true)
+REAL_OLD_SETTINGS_SHA0=$(sha "$REAL_OLD_SETTINGS" 2>/dev/null || true)
+# J17: BOTH stores count — the old Cloppy one is the live file until the user runs the
+# new install.sh; the LitDoc one appears with the migration. Whichever exists must stay
+# byte-identical, and neither may appear from nothing.
 S1_REAL=0
 if [[ ! -e $REAL_SETTINGS ]]; then
   S1_REAL=1
 elif [[ $(sha "$REAL_SETTINGS") == "$REAL_SETTINGS_SHA0" ]]; then
   S1_REAL=1
 fi
-check S1-real-store-untouched $S1_REAL "the REAL $REAL_SETTINGS is untouched (byte-identical: ${REAL_SETTINGS_SHA0:0:12}…)"
+S1_OLD_REAL=0
+if [[ ! -e $REAL_OLD_SETTINGS ]]; then
+  S1_OLD_REAL=1
+elif [[ $(sha "$REAL_OLD_SETTINGS") == "$REAL_OLD_SETTINGS_SHA0" ]]; then
+  S1_OLD_REAL=1
+fi
+check S1-real-store-untouched $(( S1_REAL && S1_OLD_REAL )) \
+  "the REAL settings stores are untouched (new: ${REAL_SETTINGS_SHA0:0:12}…, old: ${REAL_OLD_SETTINGS_SHA0:0:12}…)"
 
 # ================================================================ S2 two monitored folders
 
@@ -338,7 +350,7 @@ for i in {1..10}; do
 done
 [[ $S2_CARDS == none ]] && S2_CARDS=${C:-0}
 check S2-one-card-each $(( S2_CARDS == 2 )) "dump shows $S2_CARDS card(s) (need 2 — one per folder)"
-S2_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised $W2/dir1/s2-one.png 2>/dev/null) == true ]] && S2_TAG=1
+S2_TAG=0; [[ $(xattr -p com.lez.litdoc.optimised $W2/dir1/s2-one.png 2>/dev/null) == true ]] && S2_TAG=1
 check S2-originals-tagged $S2_TAG "the dir1 original carries the marker (untouched otherwise)"
 
 # ================================================================ S3 runtime add/remove
@@ -353,7 +365,7 @@ check S3-add-watched $(( $(count_log "settings: added monitored folder $W3/dir3"
   "log: settings: added monitored folder (add lines: $(count_log "settings: added monitored folder"))"
 sleep 7   # ≥ one rescan at 5 s must NOT pick the pre-existing file up
 S3_PRE_LINES=$(( $(count_log "source $DIR3/pre-existing.png") + $(count_log "error $DIR3/pre-existing.png") ))
-S3_PRE_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised $W3/dir3/pre-existing.png 2>/dev/null) == true ]] && S3_PRE_TAG=1
+S3_PRE_TAG=0; [[ $(xattr -p com.lez.litdoc.optimised $W3/dir3/pre-existing.png 2>/dev/null) == true ]] && S3_PRE_TAG=1
 S3_PRE_SHA_OK=$(sha_same $W3/dir3/pre-existing.png $PRE_SHA)
 check S3-preexisting-untouched $(( S3_PRE_LINES == 0 && S3_PRE_TAG == 0 && S3_PRE_SHA_OK )) \
   "the PNG already inside dir3: $S3_PRE_LINES result lines, marker=$S3_PRE_TAG, byte-identical (sha ok=$S3_PRE_SHA_OK)"
@@ -400,7 +412,7 @@ check S4-screenshot-copy $(( $(stat -f %z $W4/newout/s4-shot.png 2>/dev/null || 
 cp "$REF" $W4/dropme.png; chmod u+w $W4/dropme.png
 "$S/postdebug" "drop-sim $W4/dropme.png" >/dev/null 2>&1
 wait_for "optimised $W4/newout/dropme.png " 20
-S4_DROP=0; [[ -f $W4/newout/dropme.png && $(xattr -p com.lez.cloppy.optimised $W4/dropme.png 2>/dev/null) != true ]] && S4_DROP=1
+S4_DROP=0; [[ -f $W4/newout/dropme.png && $(xattr -p com.lez.litdoc.optimised $W4/dropme.png 2>/dev/null) != true ]] && S4_DROP=1
 check S4-drop-copy $S4_DROP "the next drop lands there too; the dropped original untouched"
 # earlier copies stay where they were
 S4_STAY=0; [[ -f $W2/out/s2-one.png && -f $W2/out/fresh.png ]] && S4_STAY=1
@@ -567,8 +579,8 @@ import json, sys
 d = json.load(open(sys.argv[1]))
 root = sys.argv[2]
 ok = d["monitoredFolders"] == [root + "/Documents/ScreenShots"] \
-     and d["pngOutputFolder"] == root + "/Documents/CloppyBk" \
-     and d["pdfOutputFolder"] == root + "/Documents/CloppyBk"
+     and d["pngOutputFolder"] == root + "/Documents/LitDocBk" \
+     and d["pdfOutputFolder"] == root + "/Documents/LitDocBk"
 print(1 if ok else 0)
 PY
 )
@@ -595,7 +607,7 @@ wait_started 15 || check S10-start 0 "app did not start"
 wait_for "Z watching $(realpath $W10/dir1)" 5
 # The window is up and stays up: open() only re-orders it now, so a second attempt is
 # immune to a one-off user click on the freshly popped-up window (the user works on this
-# Mac; clicking the window WOULD front Cloppy — that is the user's click, not ours).
+# Mac; clicking the window WOULD front LitDoc — that is the user's click, not ours).
 front_check() {  # front_check → 1 when the front app survives an `open`
   local front0 front1
   front0=$(lsappinfo front 2>/dev/null)
@@ -614,9 +626,9 @@ S10_FRONT=$(front_check)
 check S10-front-unchanged $(( S10_FRONT == 1 ))   "front app unchanged by settings open (--debug-no-activate; the window opens bottom-left, out of the user's way)"
 FRONT_NOW=$(lsappinfo front 2>/dev/null)
 FRONT_BUNDLE=$(lsappinfo info -only bundleid "$FRONT_NOW" 2>/dev/null)
-S10_NOT_CLOPPY=0; [[ -n $FRONT_BUNDLE && $FRONT_BUNDLE != *com.lez.cloppy* ]] && S10_NOT_CLOPPY=1
+S10_NOT_CLOPPY=0; [[ -n $FRONT_BUNDLE && $FRONT_BUNDLE != *com.lez.cloppy* && $FRONT_BUNDLE != *com.lez.litdoc* ]] && S10_NOT_CLOPPY=1
 check S10-front-not-cloppy $S10_NOT_CLOPPY \
-  "front bundle: ${FRONT_BUNDLE:-none} (--debug-no-activate never activates Cloppy)"
+  "front bundle: ${FRONT_BUNDLE:-none} (--debug-no-activate never activates LitDoc; old and new ids alike)"
 
 mkdir -p $SNAP
 "$S/postdebug" "snapshot $SNAP/normal" >/dev/null 2>&1
@@ -654,7 +666,7 @@ stop_app_checked S10-stop
 SHIMDIR=$S/shim
 FAKEHOME=$S/fakehome
 SHIMLOG=$S/launchctl-calls.log
-mkdir -p "$SHIMDIR" "$FAKEHOME/Library/LaunchAgents" "$FAKEHOME/Library/Application Support/Cloppy" \
+mkdir -p "$SHIMDIR" "$FAKEHOME/Library/LaunchAgents" "$FAKEHOME/Library/Application Support/LitDoc" \
          "$FAKEHOME/Library/Caches" "$FAKEHOME/Library/Logs" "$S/watch11"
 cat > "$SHIMDIR/launchctl" <<'SHIM'
 #!/bin/zsh
@@ -674,8 +686,8 @@ run_install() {  # run_install <install.sh args…> — under the fake HOME with
 S11_OUT=$(run_install --print)
 S11_RC=$?
 S11_ARGS=$(sed -n '/program arguments:/,$p' <<< "$S11_OUT" | grep -c '^    ')
-S11_BIN=0; grep -qF "    $FAKEHOME/Library/Application Support/Cloppy/Cloppy.app/Contents/MacOS/Cloppy" <<< "$S11_OUT" && S11_BIN=1
-S11_SETTINGS=0; grep -qF "$FAKEHOME/Library/Application Support/Cloppy/settings.json" <<< "$S11_OUT" && S11_SETTINGS=1
+S11_BIN=0; grep -qF "    $FAKEHOME/Library/Application Support/LitDoc/LitDoc.app/Contents/MacOS/LitDoc" <<< "$S11_OUT" && S11_BIN=1
+S11_SETTINGS=0; grep -qF "$FAKEHOME/Library/Application Support/LitDoc/settings.json" <<< "$S11_OUT" && S11_SETTINGS=1
 S11_NOWATCH=1; grep -qF -- "--watch" <<< "$S11_OUT" && S11_NOWATCH=0
 check S11-print-args $(( S11_RC == 0 && S11_ARGS == 1 && S11_BIN && S11_NOWATCH )) \
   "real-layout --print (rc=$S11_RC): ProgramArguments = the binary only ($S11_ARGS argument line(s), --watch absent=$S11_NOWATCH)"
@@ -685,23 +697,23 @@ check S11-print-settings $S11_SETTINGS "--print shows the settings file path"
 : > "$SHIMLOG"
 S11B_OUT=$(run_install --watch "$S/watch11" 2>&1)
 S11B_RC=$?
-S11B_MSG=0; grep -qF "folders are set in Cloppy's Settings window now" <<< "$S11B_OUT" && S11B_MSG=1
+S11B_MSG=0; grep -qF "folders are set in LitDoc's Settings window now" <<< "$S11B_OUT" && S11B_MSG=1
 S11B_SHIM=1; [[ -s $SHIMLOG ]] && S11B_SHIM=0
 check S11-watch-refused $(( S11B_RC == 64 && S11B_MSG && S11B_SHIM )) \
   "--watch without --label/--prefix: exit $S11B_RC, message shown, no launchctl call"
 
 # (c) --uninstall keeps a planted settings.json (and says so)
-printf '{\n  "planted" : true\n}\n' > "$FAKEHOME/Library/Application Support/Cloppy/settings.json"
-S11_PLANT_SHA=$(sha "$FAKEHOME/Library/Application Support/Cloppy/settings.json")
-mkdir -p "$FAKEHOME/Library/Application Support/Cloppy/Cloppy.app/Contents/MacOS"
-printf 'fake binary' > "$FAKEHOME/Library/Application Support/Cloppy/Cloppy.app/Contents/MacOS/Cloppy"
+printf '{\n  "planted" : true\n}\n' > "$FAKEHOME/Library/Application Support/LitDoc/settings.json"
+S11_PLANT_SHA=$(sha "$FAKEHOME/Library/Application Support/LitDoc/settings.json")
+mkdir -p "$FAKEHOME/Library/Application Support/LitDoc/LitDoc.app/Contents/MacOS"
+printf 'fake binary' > "$FAKEHOME/Library/Application Support/LitDoc/LitDoc.app/Contents/MacOS/LitDoc"
 S11C_OUT=$(run_install --uninstall)
 S11C_RC=$?
 S11C_KEPT=0
-[[ -f "$FAKEHOME/Library/Application Support/Cloppy/settings.json" \
-   && $(sha "$FAKEHOME/Library/Application Support/Cloppy/settings.json") == $S11_PLANT_SHA ]] && S11C_KEPT=1
-S11C_APP=0; [[ ! -e "$FAKEHOME/Library/Application Support/Cloppy/Cloppy.app" ]] && S11C_APP=1
-S11C_SAYS=0; grep -qF "kept settings: $FAKEHOME/Library/Application Support/Cloppy/settings.json" <<< "$S11C_OUT" && S11C_SAYS=1
+[[ -f "$FAKEHOME/Library/Application Support/LitDoc/settings.json" \
+   && $(sha "$FAKEHOME/Library/Application Support/LitDoc/settings.json") == $S11_PLANT_SHA ]] && S11C_KEPT=1
+S11C_APP=0; [[ ! -e "$FAKEHOME/Library/Application Support/LitDoc/LitDoc.app" ]] && S11C_APP=1
+S11C_SAYS=0; grep -qF "kept settings: $FAKEHOME/Library/Application Support/LitDoc/settings.json" <<< "$S11C_OUT" && S11C_SAYS=1
 check S11-uninstall-keeps $(( S11C_RC == 0 && S11C_KEPT && S11C_APP && S11C_SAYS )) \
   "--uninstall (rc=$S11C_RC): app removed, settings.json kept and named in the output"
 
@@ -731,8 +743,8 @@ cp "$REF" $W12/dir1/paused-1.png; chmod u+w $W12/dir1/paused-1.png
 cp "$REF2" $W12/dir2/paused-2.png; chmod u+w $W12/dir2/paused-2.png
 sleep 12   # arrivals + ≥ 2 rescans at 5 s, all paused
 S12_P1=$(( $(count_log "optimised $W12/out/paused-1.png ") + $(count_log "optimised $W12/out/paused-2.png ") ))
-S12_T1=0; [[ $(xattr -p com.lez.cloppy.optimised $W12/dir1/paused-1.png 2>/dev/null) != true \
-          && $(xattr -p com.lez.cloppy.optimised $W12/dir2/paused-2.png 2>/dev/null) != true ]] && S12_T1=1
+S12_T1=0; [[ $(xattr -p com.lez.litdoc.optimised $W12/dir1/paused-1.png 2>/dev/null) != true \
+          && $(xattr -p com.lez.litdoc.optimised $W12/dir2/paused-2.png 2>/dev/null) != true ]] && S12_T1=1
 check S12-paused-untouched $(( S12_P1 == 0 && S12_T1 )) \
   "while paused: both folders' PNGs untouched (optimised lines=$S12_P1, markers=none)"
 "$S/postdebug" "menu resume" >/dev/null 2>&1
@@ -781,7 +793,7 @@ settings_cmd "add-folder $W13/again"
 wait_for_count "Z watching $DIR13" 2 8
 sleep 6   # ≥ 2 rescans at 2 s after the re-add
 S13_LINES=$(( $(count_log "source $DIR13/stale.png") + $(count_log "error $DIR13/stale.png") ))
-S13_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised $W13/again/stale.png 2>/dev/null) != true ]] && S13_TAG=1
+S13_TAG=0; [[ $(xattr -p com.lez.litdoc.optimised $W13/again/stale.png 2>/dev/null) != true ]] && S13_TAG=1
 S13_NOCOPY=0; [[ ! -e $W13/out/stale.png ]] && S13_NOCOPY=1
 check S13-stale-untouched $(( S13_LINES == 0 && S13_TAG && S13_NOCOPY )) \
   "PNG from the un-monitored gap untouched after the re-add ($S13_LINES result lines, marker kept off=$S13_TAG, no copy=$S13_NOCOPY)"
@@ -823,7 +835,7 @@ settings_cmd "add-folder $W14/dir1"
 wait_for_count "Z watching $DIR14" 2 8
 sleep 6   # ≥ 2 rescans at 2 s after the re-add
 S14_LINES=$(( $(count_log "source $DIR14/gap.png") + $(count_log "error $DIR14/gap.png") ))
-S14_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised $W14/dir1/gap.png 2>/dev/null) != true ]] && S14_TAG=1
+S14_TAG=0; [[ $(xattr -p com.lez.litdoc.optimised $W14/dir1/gap.png 2>/dev/null) != true ]] && S14_TAG=1
 S14_NOCOPY=0; [[ ! -e $W14/out/gap.png ]] && S14_NOCOPY=1
 check S14-gap-untouched $(( S14_LINES == 0 && S14_TAG && S14_NOCOPY )) \
   "launch-folder PNG from the un-monitored gap untouched after the re-add ($S14_LINES result lines, marker kept off=$S14_TAG, no copy=$S14_NOCOPY)"
@@ -933,7 +945,7 @@ stop_app_checked K5b-stop
 
 # K6: command-line mode with --no-clipboard → off; `settings clipboard on` refused
 K6_SETTINGS=$WK/ignored.json
-STARTED_AT_COUNT=$(grep -c 'started Cloppy' "$LOG")
+STARTED_AT_COUNT=$(grep -c 'started LitDoc' "$LOG")
 "$APP_BIN" --watch "$(realpath $WK/dir)" --optimized-dir $WK/out \
   --no-clipboard --cache-dir $S/cache-k6 --log "$LOG" --pasteboard "$PBNAME" --debug-commands \
   --debug-dry-open --debug-no-drag-monitor --debug-no-activate --settings-file "$K6_SETTINGS" \

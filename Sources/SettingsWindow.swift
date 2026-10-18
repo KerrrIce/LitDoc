@@ -1,8 +1,8 @@
 // The Settings window (PLAN.md §5.6, job J11): one small SwiftUI window in a normal
-// titled, closable NSWindow, about 460 pt wide, reused while Cloppy runs (close hides it;
-// opening it again — Settings… ⌘, — brings the SAME window back, and activates Cloppy;
+// titled, closable NSWindow, about 460 pt wide, reused while LitDoc runs (close hides it;
+// opening it again — Settings… ⌘, — brings the SAME window back, and activates LitDoc;
 // still no Dock icon). Opening normally activates the app; --debug-no-activate (tests)
-// orders the window front WITHOUT activating Cloppy or touching the user's front app.
+// orders the window front WITHOUT activating LitDoc or touching the user's front app.
 //
 // Content: the monitored-folders list (folder icon + path abbreviated with ~; a missing
 // folder shows a small orange "missing" note, one conflicting with an output folder a
@@ -18,7 +18,7 @@
 // a URL, `settings dump` prints one line, `settings open`/`settings close` drive the
 // window, `settings pause on|off` (J16) is exactly what the Pause switch calls, and
 // `snapshot <folder>` renders it to <folder>/settings.png when it is open.
-// J16 (§5.6): the window opens on its own when the running Cloppy is "opened again" —
+// J16 (§5.6): the window opens on its own when the running LitDoc is "opened again" —
 // applicationShouldHandleReopen (Spotlight/Finder/Dock) or a by-hand second launch — and
 // carries a "Pause automatic optimisation" switch at its top, bound to the same
 // PauseState as the menu item (AppDelegate wires menuBar ↔ SettingsUI).
@@ -77,11 +77,11 @@ final class SettingsUI {
         if window == nil { buildWindow() }
         guard let window else { return }
         if config.debugNoActivate {
-            // Tests: the window is ordered front WITHOUT activating Cloppy — the user's
+            // Tests: the window is ordered front WITHOUT activating LitDoc — the user's
             // front app and focus must not change while the suite runs (J11 S10). It also
             // opens at the bottom-LEFT corner instead of centre screen: the user works on
             // this Mac while the tests run, and a window popping up mid-display is an
-            // invitation to click it (which WOULD activate Cloppy, by the user).
+            // invitation to click it (which WOULD activate LitDoc, by the user).
             if let visible = NSScreen.main?.visibleFrame {
                 window.setFrame(
                     NSRect(x: visible.minX + 24,
@@ -93,7 +93,7 @@ final class SettingsUI {
             }
             window.orderFrontRegardless()
         } else {
-            NSApp.activate(ignoringOtherApps: true)   // §5.6: Cloppy comes to the front
+            NSApp.activate(ignoringOtherApps: true)   // §5.6: LitDoc comes to the front
             window.makeKeyAndOrderFront(nil)
         }
         Log.write("settings window opened")
@@ -114,7 +114,7 @@ final class SettingsUI {
             styleMask: [.titled, .closable],   // a normal titled, closable window (§5.6)
             backing: .buffered, defer: false
         )
-        window.title = "Cloppy Settings"
+        window.title = "LitDoc Settings"
         window.contentView = hosting
         window.isReleasedWhenClosed = false    // reused: close hides, never destroys
         window.center()
@@ -289,6 +289,8 @@ final class SettingsUI {
                   + " paused=\(menuBar.pause.isPaused ? 1 : 0)"
                   + " lastError=\(settings.lastError ?? "none")"
                   + " window=\(windowVisible ? 1 : 0)"
+                  // J17: the window's title — a visible-string check ("LitDoc Settings")
+                  + " title=\(window.map { "\"\($0.title)\"" } ?? "none")"
                   + " \(manager.failuresLine())")
     }
 
@@ -323,7 +325,7 @@ private struct SettingsContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             // J16 (§5.6): Pause at the top — the same pause as the menu item (the icon
-            // follows both ways; §5.6 "Reaching Cloppy without the menu-bar icon"). NOT
+            // follows both ways; §5.6 "Reaching LitDoc without the menu-bar icon"). NOT
             // disabled in command-line mode: pausing works everywhere.
             Toggle("Pause automatic optimisation", isOn: pauseBinding)
 

@@ -1,14 +1,14 @@
 // Single instance per cache folder (PLAN.md §4, job J07): an exclusive flock on
-// <cache>/cloppy.lock, taken once at startup (main.swift) and held for the whole process
+// <cache>/litdoc.lock, taken once at startup (main.swift) and held for the whole process
 // lifetime — the fd is parked in a global and never closed, so the lock dies with the
-// process. A second Cloppy on the same cache prints an error to stderr, logs one line and
+// process. A second LitDoc on the same cache prints an error to stderr, logs one line and
 // exits 75. --help/--print-config never reach this point (Config.parse exits first) and
 // --optimise-copy is a one-shot that takes no lock either; tests use their own cache dirs,
 // so they never collide with each other or a live install.
 //
-// J16 (PLAN §5.6, "Reaching Cloppy without the menu-bar icon"): a second copy started BY
+// J16 (PLAN §5.6, "Reaching LitDoc without the menu-bar icon"): a second copy started BY
 // HAND (Spotlight, a double-click in Finder — maybe a different build of the bundle) is
-// someone looking for Cloppy while its menu-bar icon is hidden. It asks the running
+// someone looking for LitDoc while its menu-bar icon is hidden. It asks the running
 // instance to open its Settings window before exiting: a distributed notification whose
 // object is the canonical cache dir, which only the instance on THAT cache answers. Hand
 // launches only — the LaunchAgent (launchd sets XPC_SERVICE_NAME) and every launch with
@@ -17,19 +17,19 @@
 import Foundation
 
 enum SingleInstance {
-    static let openSettingsNotification = Notification.Name("com.lez.cloppy.open-settings")
+    static let openSettingsNotification = Notification.Name("com.lez.litdoc.open-settings")
 
     private static var lockFD: Int32 = -1   // parked; closing it would release the lock
 
     static func take(config: Config) {
         let cacheDir = config.cacheDir
-        let path = (cacheDir as NSString).appendingPathComponent("cloppy.lock")
+        let path = (cacheDir as NSString).appendingPathComponent("litdoc.lock")
         // O_CLOEXEC: pngquant/oxipng must not inherit the lock fd (same as the log's fd).
         let fd = path.withCString { Darwin.open($0, O_WRONLY | O_CREAT | O_CLOEXEC, 0o644) }
         guard fd >= 0 else {
             let reason = String(cString: strerror(errno))
             FileHandle.standardError.write(
-                "Cloppy: cannot open lock file \(path): \(reason)\n".data(using: .utf8)!)
+                "LitDoc: cannot open lock file \(path): \(reason)\n".data(using: .utf8)!)
             exit(73)
         }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
@@ -42,11 +42,11 @@ enum SingleInstance {
                     object: Config.resolving(cacheDir),   // canonical (realpath) spelling,
                     userInfo: nil,                        // so /tmp and /private/tmp match
                     deliverImmediately: true)
-                Log.write("asking the running Cloppy on \(cacheDir) to open settings")
+                Log.write("asking the running LitDoc on \(cacheDir) to open settings")
             }
             FileHandle.standardError.write(
-                "Cloppy: another Cloppy is running on \(cacheDir); exiting\n".data(using: .utf8)!)
-            Log.write("another Cloppy is running on \(cacheDir); exiting")
+                "LitDoc: another LitDoc is running on \(cacheDir); exiting\n".data(using: .utf8)!)
+            Log.write("another LitDoc is running on \(cacheDir); exiting")
             exit(75)
         }
         lockFD = fd

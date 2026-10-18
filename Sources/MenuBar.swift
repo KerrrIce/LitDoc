@@ -1,6 +1,6 @@
 // Menu-bar icon + menu (PLAN.md §4 "MenuBar", job J07): an NSStatusItem with a small
 // template SF Symbol and a menu with "Pause automatic optimisation" (toggles to "Resume
-// automatic optimisation"; the icon changes while paused), "Open log" and "Quit Cloppy".
+// automatic optimisation"; the icon changes while paused), "Open log" and "Quit LitDoc".
 // Pausing gates the FolderWatcher only — files already running when Pause is pressed
 // finish normally. Files that ARRIVE while paused stay untouched after Resume too: their
 // "date added" falls inside a pause window remembered by PauseState, and BOTH the safety
@@ -13,10 +13,10 @@ import AppKit
 
 // Thread-safe pause bookkeeping, shared by the menu bar (main thread) and the FolderWatcher
 // (its serial event queue). J12 (audit A07): the state survives a restart — stored in
-// <cache>/pause.json, written atomically on every Pause/Resume: whether Cloppy is paused
+// <cache>/pause.json, written atomically on every Pause/Resume: whether LitDoc is paused
 // plus the pause windows that ended within the last 10 minutes (the rescan's look-back;
 // older ones are pruned — they can never match a file the rescan still considers). On
-// start the file is loaded: a paused Cloppy comes back paused (the menu item and the icon
+// start the file is loaded: a paused LitDoc comes back paused (the menu item and the icon
 // show it, nothing new is touched) and the open window continues; the loaded windows keep
 // the startup rescan off files that arrived during them. A missing file means "not
 // paused"; an unreadable one means the same, with the reason inside the one restored line.
@@ -68,7 +68,7 @@ final class PauseState {
         return (start, finish)
     }
 
-    // True when a file with this "date added" arrived while Cloppy was paused (inside any
+    // True when a file with this "date added" arrived while LitDoc was paused (inside any
     // pause window, including the one still open): it must never be picked up by a rescan,
     // even long after the Resume.
     func covers(_ date: Date) -> Bool {
@@ -139,7 +139,8 @@ final class PauseState {
 
 // Owns the status item, the pause state and the Open-log/Quit actions.
 final class MenuBar {
-    static let activeIcon = "photo"          // template SF Symbols: legible small, light and dark
+    static let activeIcon = "leaf.fill"      // template SF Symbol (J17, PLAN §0): the icon's
+                                              // leaf, legible small, light and dark
     static let pausedIcon = "pause.circle"
 
     private let config: Config
@@ -170,7 +171,7 @@ final class MenuBar {
         pauseItem = NSMenuItem(title: "Pause automatic optimisation",
                                 action: #selector(togglePause), keyEquivalent: "")
         openLogItem = NSMenuItem(title: "Open log", action: #selector(openLogAction), keyEquivalent: "")
-        quitItem = NSMenuItem(title: "Quit Cloppy", action: #selector(quitAction), keyEquivalent: "")
+        quitItem = NSMenuItem(title: "Quit LitDoc", action: #selector(quitAction), keyEquivalent: "")
         for item in [settingsItem, pauseItem, openLogItem, quitItem] { item.target = self }
 
         let menu = NSMenu()
@@ -180,9 +181,9 @@ final class MenuBar {
         menu.addItem(.separator())
         menu.addItem(quitItem)
         statusItem.menu = menu
-        statusItem.button?.toolTip = "Cloppy"
+        statusItem.button?.toolTip = "LitDoc"
         // J12 (audit A07): restore the persisted pause state BEFORE the watchers start (the
-        // AppDelegate wires them after this init) — a paused Cloppy comes back paused, with
+        // AppDelegate wires them after this init) — a paused LitDoc comes back paused, with
         // the open window and the kept closed windows of the last 10 minutes. The item's
         // title follows (refreshPausedAppearance logs nothing — only transitions do).
         pause.restore()
@@ -270,11 +271,11 @@ final class MenuBar {
     private var iconName: String { pause.isPaused ? MenuBar.pausedIcon : MenuBar.activeIcon }
 
     private func applyIcon() {
-        if let image = NSImage(systemSymbolName: iconName, accessibilityDescription: "Cloppy") {
+        if let image = NSImage(systemSymbolName: iconName, accessibilityDescription: "LitDoc") {
             image.isTemplate = true   // adapts to light/dark menu bars
             statusItem.button?.image = image
         } else {
-            statusItem.button?.title = "Cloppy"   // unreachable on this macOS; never icon-less
+            statusItem.button?.title = "LitDoc"   // unreachable on this macOS; never icon-less
         }
     }
 }

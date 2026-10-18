@@ -30,8 +30,8 @@ for (index, item) in items.enumerated() {
     let textTypes: [(label: String, type: NSPasteboard.PasteboardType)] = [
         ("string", .string),
         ("fileurl", .fileURL),
-        ("marker", NSPasteboard.PasteboardType("com.lez.cloppy.optimised")),
-        ("restored", NSPasteboard.PasteboardType("com.lez.cloppy.restored")),   // J06 r2 §5.7
+        ("marker", NSPasteboard.PasteboardType("com.lez.litdoc.optimised")),
+        ("restored", NSPasteboard.PasteboardType("com.lez.litdoc.restored")),   // J06 r2 §5.7 (litdoc since J17)
     ]
     for textType in textTypes {
         if let value = item.string(forType: textType.type) {

@@ -15,7 +15,7 @@
 import AppKit
 import Foundation
 
-// The marker xattr (PLAN.md §6): present on every file Cloppy has already optimised, so neither
+// The marker xattr (PLAN.md §6): present on every file LitDoc has already optimised, so neither
 // the FolderWatcher nor a later job ever re-processes its own output.
 enum Xattr {
     static func has(_ name: String, path: String) -> Bool {
@@ -90,14 +90,25 @@ final class PNGOptimizer {
         case retry   // folder mode: the source changed while the tools ran — watcher re-queues it
     }
 
-    static let tag = "com.lez.cloppy.optimised"   // xattr on files, type on the pasteboard
+    static let tag = "com.lez.litdoc.optimised"   // xattr on files, type on the pasteboard
+    // J17 (PLAN §0): the marker LitDoc writes. The OLD Cloppy marker is still RECOGNISED on
+    // existing files (the migration renames the output folder but never re-marks its files)
+    // — see carriesMarker(_:); only the new name is ever written.
+    static let legacyTag = "com.lez.cloppy.optimised"
     // J06 r2 (§5.7): "Restore original" items carry THIS type instead — they are not
     // optimised files (the original has no marker); a future clipboard watcher must
-    // recognise both as Cloppy's own writes.
-    static let restoredTag = "com.lez.cloppy.restored"
+    // recognise both as LitDoc's own writes.
+    static let restoredTag = "com.lez.litdoc.restored"
+
+    // True when the file carries LitDoc's marker OR the old Cloppy one: a file either app
+    // produced must never be re-processed (the watcher's candidate filter, the drop zone's
+    // re-drop skip) or re-shown (J17, PLAN §0 "the old one is still recognised").
+    static func carriesMarker(_ path: String) -> Bool {
+        Xattr.has(tag, path: path) || Xattr.has(legacyTag, path: path)
+    }
 
     private let config: Config
-    private let queue = DispatchQueue(label: "com.lez.cloppy.optimiser")  // serial: one file at a time
+    private let queue = DispatchQueue(label: "com.lez.litdoc.optimiser")  // serial: one file at a time
     private var retries: [String: Int] = [:]   // on queue: changed-during-optimisation rounds per path
     private var debugReplaced = Set<String>()  // on queue (tests, audit B03): paths already
                                                // swapped once by the replace-before-tag hooks
@@ -191,7 +202,7 @@ final class PNGOptimizer {
         // J13 (audit B05): O_NONBLOCK so the open itself can never hang — a FIFO named
         // .png (no writer yet) used to block here, before any deadline started; the fstat
         // below rejects it right away. Cleared again before reading. The source is NEVER
-        // opened for writing, in any mode — a file Cloppy must never modify.
+        // opened for writing, in any mode — a file LitDoc must never modify.
         let fd = open(sourcePath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard fd >= 0 else {
             let reason = errno == ELOOP
@@ -513,7 +524,9 @@ final class PNGOptimizer {
     // folder forever. ONLY temps whose modification time is more than ten minutes old: a
     // fresh one belongs to a run in progress — this instance's or another process's — and
     // must never be swept out from under it (J10 round 2). Only regular files matching
-    // exactly ".cloppy-*.tmp" go, one line each; everything else stays as it is.
+    // exactly ".cloppy-*.tmp" go, one line each; everything else stays as it is (the temp
+    // prefix keeps its old Cloppy-era spelling — an in-flight temp written by the previous
+    // app under that name must still be swept, J17).
     static let staleTempAge: TimeInterval = 10 * 60
 
     static func removeStaleTempCopies(in dir: String) {
@@ -547,10 +560,10 @@ final class PNGOptimizer {
     }
 
     // Card actions (Restore — job J03/J02b) write the very same item; main thread only.
-    // J06 r2 (§5.7): the marker type is a parameter — results carry com.lez.cloppy.optimised,
-    // "Restore original" carries com.lez.cloppy.restored.
+    // J06 r2 (§5.7): the marker type is a parameter — results carry com.lez.litdoc.optimised,
+    // "Restore original" carries com.lez.litdoc.restored.
     // J15 (§5.7): the item BUILDERS (pngItem/fileItem) are shared with a multi-file drop's
-    // batch write — every item Cloppy puts on the clipboard, single or batched, is built
+    // batch write — every item LitDoc puts on the clipboard, single or batched, is built
     // exactly here, so the types always match.
     enum Pasteboard {
         // J06 r2 (§5.7 order proof): with --debug-commands the result writers log the
@@ -679,7 +692,7 @@ final class PNGOptimizer {
         final class Capture { var data = Data() }   // written by the reader, read after `drained`
         let capture = Capture()
         let drained = DispatchSemaphore(value: 0)
-        DispatchQueue(label: "com.lez.cloppy.optimiser.stderr").async {
+        DispatchQueue(label: "com.lez.litdoc.optimiser.stderr").async {
             let handle = stderrPipe.fileHandleForReading
             while true {
                 let chunk = handle.availableData

@@ -1,12 +1,12 @@
 #!/bin/zsh
 # J13 — the second audit's confirmed findings (brief /tmp/cloppy-qc/briefs/J13.md;
 # notes/audit-2026-10-15-gpt-6-astra.md, B01–B08 + the tag-original injection order).
-# Scratch folder /tmp/cloppy-J13 only; the named pasteboards com.lez.cloppy.test-J13 (results)
-# and com.lez.cloppy.test-J13-drag (drags) keep everything off the real clipboard and the REAL
+# Scratch folder /tmp/cloppy-J13 only; the named pasteboards com.lez.litdoc.test-J13 (results)
+# and com.lez.litdoc.test-J13-drag (drags) keep everything off the real clipboard and the REAL
 # drag pasteboard. Every instance runs --debug-no-drag-monitor with its own cache dir under the
 # scratch folder and either command-line mode (--watch/--optimized-dir) or its own
 # --settings-file under /tmp, so the REAL settings.json and the REAL cache are never touched.
-# The REAL Cloppy (LaunchAgent com.lez.cloppy) stays untouched: its pid is recorded read-only
+# The REAL LitDoc (LaunchAgent com.lez.cloppy) stays untouched: its pid is recorded read-only
 # at the start (launchctl print) and verified at the end, its settings.json sha-compared
 # before/after. Installer checks run under a fake HOME with a launchctl shim that only logs;
 # the REAL-path installer cases are PRINT-ONLY (a --print touches nothing). Tests stop only
@@ -46,15 +46,17 @@ set -u
 zmodload zsh/datetime   # EPOCHREALTIME for the latency/elapsed measurements (R4/R5/R8)
 
 ROOT=${0:A:h:h}   # …/tests/J13.sh → repository root (build.sh, Sources/, build/, install.sh)
-APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
+APP_BIN="$ROOT/build/LitDoc.app/Contents/MacOS/LitDoc"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J13
-PBNAME=com.lez.cloppy.test-J13
-DRAGPB=com.lez.cloppy.test-J13-drag
-LOG=$S/cloppy.log
+PBNAME=com.lez.litdoc.test-J13
+DRAGPB=com.lez.litdoc.test-J13-drag
+LOG=$S/litdoc.log
 REAL_LABEL=com.lez.cloppy
-REAL_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"
-REAL_APP_SUPPORT="$HOME/Library/Application Support/Cloppy"
+REAL_SETTINGS="$HOME/Library/Application Support/LitDoc/settings.json"
+REAL_APP_SUPPORT="$HOME/Library/Application Support/LitDoc"
+REAL_OLD_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"   # J17: still live
+REAL_OLD_APP_SUPPORT="$HOME/Library/Application Support/Cloppy"
 REAL_LAUNCHAGENTS="$HOME/Library/LaunchAgents"
 
 PASS=0
@@ -87,7 +89,7 @@ count_log() { grep -cF -- "$1" "$LOG" }   # 0 when absent (grep prints 0, exit 1
 
 sha() { shasum -a 256 -- "$1" 2>/dev/null | awk '{print $1}' }
 
-tagged() { [[ $(xattr -p com.lez.cloppy.optimised "$1" 2>/dev/null) == true ]] }
+tagged() { [[ $(xattr -p com.lez.litdoc.optimised "$1" 2>/dev/null) == true ]] }
 
 agent_pid_of() {  # read-only: the pid launchd reports for a label ("" when not loaded)
   launchctl print "gui/$(id -u)/$1" 2>/dev/null \
@@ -157,7 +159,7 @@ DEBUG_AT_COUNT=0
 start_app() {  # start_app [extra args…] — command-line watch mode; $WATCH/$OPT/$TAG preset.
   # Both before-counts are taken BEFORE the launch (the J07 lesson: a pid exists before its
   # debug observer is registered, and a command posted in between is silently lost).
-  STARTED_AT_COUNT=$(grep -c 'started Cloppy' "$LOG")
+  STARTED_AT_COUNT=$(grep -c 'started LitDoc' "$LOG")
   DEBUG_AT_COUNT=$(grep -c 'debug commands enabled' "$LOG")
   "$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache-$TAG" --log "$LOG" \
     --optimized-dir "$OPT" --pasteboard "$PBNAME" --rescan-interval 5 \
@@ -171,7 +173,7 @@ start_app() {  # start_app [extra args…] — command-line watch mode; $WATCH/$
 # File-mode instance (R2): everything from a scratch settings.json under $S.
 SETTINGS_FILE=
 start_settings_app() {  # start_settings_app [extra args…] — needs $SETTINGS_FILE + $TAG
-  STARTED_AT_COUNT=$(grep -c 'started Cloppy' "$LOG")
+  STARTED_AT_COUNT=$(grep -c 'started LitDoc' "$LOG")
   DEBUG_AT_COUNT=$(grep -c 'debug commands enabled' "$LOG")
   "$APP_BIN" --settings-file "$SETTINGS_FILE" --cache-dir "$S/cache-$TAG" --log "$LOG" \
     --pasteboard "$PBNAME" --rescan-interval 5 \
@@ -186,7 +188,7 @@ wait_started() {  # the NEXT started line AND its own "debug commands enabled" l
   local timeout=${1:-15}
   local deadline=$(( $(date +%s) + timeout ))
   while (( $(date +%s) < deadline )); do
-    (( $(grep -c 'started Cloppy' "$LOG") > STARTED_AT_COUNT )) \
+    (( $(grep -c 'started LitDoc' "$LOG") > STARTED_AT_COUNT )) \
       && (( $(grep -c 'debug commands enabled' "$LOG") > DEBUG_AT_COUNT )) && return 0
     sleep 0.25
   done
@@ -241,7 +243,7 @@ run_bounded() {
 
 # ---------------------------------------------------------------- setup
 
-# The REAL Cloppy runs for the user right now (com.lez.cloppy). Record its pid read-only and
+# The REAL LitDoc runs for the user right now (com.lez.cloppy). Record its pid read-only and
 # the sha of its settings.json; the last section proves both are unchanged.
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
@@ -291,7 +293,7 @@ FAKEHOME=$S/fakehome
 SHIMLOG=$S/launchctl-calls.log
 mkdir -p "$SHIMDIR" "$FAKEHOME/Library/LaunchAgents" "$FAKEHOME/Library/Application Support" \
          "$FAKEHOME/Library/Caches" "$FAKEHOME/Library/Logs" "$FAKEHOME/Documents/ScreenShots" \
-         "$FAKEHOME/Documents/CloppyBk" "$S/r1/watch"
+         "$FAKEHOME/Documents/LitDocBk" "$S/r1/watch"
 cat > "$SHIMDIR/launchctl" <<'SHIM'
 #!/bin/zsh
 # J13 launchctl shim — records the call; does nothing
@@ -300,7 +302,7 @@ exit 0
 SHIM
 chmod +x "$SHIMDIR/launchctl"
 : > "$SHIMLOG"
-FAKE_REAL="$FAKEHOME/Library/Application Support/Cloppy"   # the "production" prefix for the fake HOME
+FAKE_REAL="$FAKEHOME/Library/Application Support/LitDoc"   # the "production" prefix for the fake HOME
 
 run_install() {  # run_install <install.sh args…> — under the fake HOME + shim
   ( cd "$ROOT" && PATH="$SHIMDIR:$PATH" HOME="$FAKEHOME" \
@@ -313,20 +315,20 @@ shim_is_empty() { [[ ! -s $SHIMLOG ]] && echo 1 || echo 0 }
 
 # The production prefix itself (install): refused before anything is touched.
 mkdir -p "$FAKE_REAL"; printf 'live app marker' > "$FAKE_REAL/marker.txt"
-R1A_OUT=$(run_install --label com.lez.cloppy.j13a --prefix "$FAKE_REAL" --watch "$S/r1/watch" 2>&1)
+R1A_OUT=$(run_install --label com.lez.litdoc.j13a --prefix "$FAKE_REAL" --watch "$S/r1/watch" 2>&1)
 R1A_RC=$?
 R1A_MARKER=0; [[ -f "$FAKE_REAL/marker.txt" ]] && R1A_MARKER=1
 check R1-refuses-production-prefix $(( R1A_RC == 64 && R1A_MARKER && $(shim_is_empty) == 1 )) \
   "install --prefix <production>: exit $R1A_RC ($(head -1 <<< "$R1A_OUT" | cut -c1-90)), marker intact=$R1A_MARKER, shim empty"
 
 # Anything INSIDE the production prefix.
-R1B_OUT=$(run_install --label com.lez.cloppy.j13b --prefix "$FAKE_REAL/sub" --watch "$S/r1/watch" 2>&1)
+R1B_OUT=$(run_install --label com.lez.litdoc.j13b --prefix "$FAKE_REAL/sub" --watch "$S/r1/watch" 2>&1)
 R1B_RC=$?
 check R1-refuses-inside-prefix $(( R1B_RC == 64 && $(shim_is_empty) == 1 )) \
   "install --prefix <production>/sub: exit $R1B_RC ($(head -1 <<< "$R1B_OUT" | cut -c1-80))"
 
 # ~/Library/LaunchAgents.
-R1C_OUT=$(run_install --label com.lez.cloppy.j13c --prefix "$FAKEHOME/Library/LaunchAgents" \
+R1C_OUT=$(run_install --label com.lez.litdoc.j13c --prefix "$FAKEHOME/Library/LaunchAgents" \
           --watch "$S/r1/watch" 2>&1)
 R1C_RC=$?
 check R1-refuses-launchagents $(( R1C_RC == 64 && $(shim_is_empty) == 1 )) \
@@ -334,21 +336,21 @@ check R1-refuses-launchagents $(( R1C_RC == 64 && $(shim_is_empty) == 1 )) \
 
 # A symlink alias of the production prefix — the resolution must follow it.
 ln -s "$FAKE_REAL" "$S/r1/alias"
-R1D_OUT=$(run_install --label com.lez.cloppy.j13d --prefix "$S/r1/alias" --watch "$S/r1/watch" 2>&1)
+R1D_OUT=$(run_install --label com.lez.litdoc.j13d --prefix "$S/r1/alias" --watch "$S/r1/watch" 2>&1)
 R1D_RC=$?
 R1D_MARKER=0; [[ -f "$FAKE_REAL/marker.txt" ]] && R1D_MARKER=1
 check R1-refuses-symlink-alias $(( R1D_RC == 64 && R1D_MARKER && $(shim_is_empty) == 1 )) \
   "install --prefix <symlink alias of production>: exit $R1D_RC ($(head -1 <<< "$R1D_OUT" | cut -c1-80)), marker intact=$R1D_MARKER"
 
 # The same guard must protect UNINSTALL (rm -rf) — refused before any bootout/deletion.
-R1E_OUT=$(run_install --uninstall --label com.lez.cloppy.j13e --prefix "$FAKE_REAL" 2>&1)
+R1E_OUT=$(run_install --uninstall --label com.lez.litdoc.j13e --prefix "$FAKE_REAL" 2>&1)
 R1E_RC=$?
 R1E_MARKER=0; [[ -f "$FAKE_REAL/marker.txt" ]] && R1E_MARKER=1
 check R1-refuses-uninstall $(( R1E_RC == 64 && R1E_MARKER && $(shim_is_empty) == 1 )) \
   "uninstall --prefix <production>: exit $R1E_RC ($(head -1 <<< "$R1E_OUT" | cut -c1-80)), marker intact=$R1E_MARKER"
 
 # --print shows the same plan an install would run — the refusal must fire there too.
-R1F_OUT=$(run_install --print --label com.lez.cloppy.j13f --prefix "$FAKE_REAL" --watch "$S/r1/watch" 2>&1)
+R1F_OUT=$(run_install --print --label com.lez.litdoc.j13f --prefix "$FAKE_REAL" --watch "$S/r1/watch" 2>&1)
 R1F_RC=$?
 check R1-refuses-print $(( R1F_RC == 64 && $(shim_is_empty) == 1 )) \
   "--print --prefix <production>: exit $R1F_RC ($(head -1 <<< "$R1F_OUT" | cut -c1-80))"
@@ -366,7 +368,7 @@ for spec in \
   R1G_PARTS=("${(s:|:)spec}")
   DESC=${R1G_PARTS[1]}
   ARGS_EXTRA=${R1G_PARTS[2]}
-  OUT_G=$(run_install --print --label com.lez.cloppy.j13g --prefix "$S/r1/inst-$DESC" \
+  OUT_G=$(run_install --print --label com.lez.litdoc.j13g --prefix "$S/r1/inst-$DESC" \
           --watch "$S/r1/watch" -- ${=ARGS_EXTRA} 2>&1)
   RC_G=$?
   [[ $RC_G == 64 ]] || { R1G_OK=0; R1G_DETAIL="$R1G_DETAIL [$DESC: exit $RC_G]"; }
@@ -375,14 +377,14 @@ check R1-refuses-duplicate-extras $(( R1G_OK && $(shim_is_empty) == 1 )) \
   "--watch via extras + one duplicate of each isolation-critical option: all exit 64:${R1G_DETAIL:- all refused}"
 
 # --settings-file pointing at the REAL store (fake home's production path).
-R1H_OUT=$(run_install --print --label com.lez.cloppy.j13h --prefix "$S/r1/inst-h" \
+R1H_OUT=$(run_install --print --label com.lez.litdoc.j13h --prefix "$S/r1/inst-h" \
           --watch "$S/r1/watch" -- --settings-file "$FAKE_REAL/settings.json" 2>&1)
 R1H_RC=$?
 check R1-refuses-real-settings $(( R1H_RC == 64 && $(shim_is_empty) == 1 )) \
   "--settings-file <production>/settings.json: exit $R1H_RC ($(head -1 <<< "$R1H_OUT" | cut -c1-80))"
 
 # A single, scratch-valued occurrence of each option stays legal (only duplicates refuse).
-R1I_OUT=$(run_install --print --label com.lez.cloppy.j13i --prefix "$S/r1/inst-i" \
+R1I_OUT=$(run_install --print --label com.lez.litdoc.j13i --prefix "$S/r1/inst-i" \
           --watch "$S/r1/watch" -- --cache-dir "$S/r1/i-cache" --log "$S/r1/i.log" \
           --pdf-dir "$S/r1/i-pdf" --settings-file "$S/r1/i-settings.json" 2>&1)
 R1I_RC=$?
@@ -395,22 +397,28 @@ check R1-single-extras-ok $(( R1I_RC == 0 && R1I_ARGS )) \
 # PRINT-ONLY, REAL home: the actual production prefix, its interior, LaunchAgents, a real
 # symlink alias, and the real settings.json as --settings-file. Nothing is installed.
 R1J_OK=1; R1J_DETAIL=""
-ln -sfn "$REAL_APP_SUPPORT" "$S/r1/realalias"
+# The OLD set still exists (a symlink alias only resolves when its target does); the NEW
+# set's paths may not exist yet — they are named DIRECTLY (resolve_existing compares the
+# lexical spelling through the deepest existing ancestor, so a not-yet-existing live path
+# is still refused).
+ln -sfn "$REAL_OLD_APP_SUPPORT" "$S/r1/realalias"
 for spec in \
   "real-prefix|$REAL_APP_SUPPORT|" \
   "real-inside|$REAL_APP_SUPPORT/sub|" \
   "real-launchagents|$REAL_LAUNCHAGENTS|" \
   "real-alias|$S/r1/realalias|" \
-  "real-settings|$S/r1/inst-realsettings|$REAL_SETTINGS"; do
+  "real-settings|$S/r1/inst-realsettings|$REAL_SETTINGS" \
+  "real-old-prefix|$REAL_OLD_APP_SUPPORT|" \
+  "real-old-settings|$S/r1/inst-realoldsettings|$REAL_OLD_SETTINGS"; do
   R1G_PARTS=("${(s:|:)spec}")
   DESC=${R1G_PARTS[1]}
   FLAGVAL=${R1G_PARTS[2]}
   SETTING=${R1G_PARTS[3]}
   if [[ -n $SETTING ]]; then
-    ARGS_J=(--print --label com.lez.cloppy.j13j --prefix "$FLAGVAL" --watch "$S/r1/watch" \
+    ARGS_J=(--print --label com.lez.litdoc.j13j --prefix "$FLAGVAL" --watch "$S/r1/watch" \
             -- --settings-file "$SETTING")
   else
-    ARGS_J=(--print --label com.lez.cloppy.j13j --prefix "$FLAGVAL" --watch "$S/r1/watch")
+    ARGS_J=(--print --label com.lez.litdoc.j13j --prefix "$FLAGVAL" --watch "$S/r1/watch")
   fi
   OUT_J=$(run_install_realhome "${ARGS_J[@]}" 2>&1)
   RC_J=$?
@@ -422,12 +430,12 @@ check R1-refuses-real-paths-print $(( R1J_OK && $(shim_is_empty) == 1 )) \
 # Control: a clean test install still works end to end (app installed, plist lints).
 : > "$SHIMLOG"
 mkdir -p "$S/r1/watch-ok"
-P1K=$S/r1/inst-ok; L1K=com.lez.cloppy.j13ok
+P1K=$S/r1/inst-ok; L1K=com.lez.litdoc.j13ok
 R1K_OUT=$(run_install --label "$L1K" --prefix "$P1K" --watch "$S/r1/watch-ok" 2>&1)
 R1K_RC=$?
 R1K_LINT=$(plutil -lint "$P1K/$L1K.plist" 2>&1)
 R1K_LINT_OK=0; [[ $R1K_LINT == *"OK"* ]] && R1K_LINT_OK=1
-R1K_APP=0; [[ -d "$P1K/Cloppy.app" ]] && R1K_APP=1
+R1K_APP=0; [[ -d "$P1K/LitDoc.app" ]] && R1K_APP=1
 check R1-clean-install-ok $(( R1K_RC == 0 && R1K_LINT_OK && R1K_APP )) \
   "clean test install: exit $R1K_RC, plist lints ($R1K_LINT), app present=$R1K_APP"
 check R1-real-layout-print $(( $(cd "$ROOT" && ./install.sh --print >/dev/null 2>&1; echo $?) == 0 )) \
@@ -553,7 +561,7 @@ check R3b-symlink-refused $(( R3B_BAIT_TAG2 == 0 && R3B_LEFT2 == 0 && R3B_OPT_LI
 stop_app_checked R3b-stop
 
 # 3c (J13 round 2): the source is opened READ-ONLY in every mode — never O_RDWR/O_WRONLY
-# (a file Cloppy must never modify; fsetxattr on an O_RDONLY descriptor works whenever the
+# (a file LitDoc must never modify; fsetxattr on an O_RDONLY descriptor works whenever the
 # user may write the file's xattrs). A read-only original keeps the exact old error text;
 # a writable one is still tagged through the descriptor.
 R3=$S/r3c
@@ -563,7 +571,7 @@ cp "$REF" "$WATCH/writable.png"; chmod u+w "$WATCH/writable.png"
 cp "$OTHER" "$WATCH/locked.png"; chmod 444 "$WATCH/locked.png"
 start_app
 if wait_started 15; then check R3c-start 1 "app started for the read-only/writable tag checks"; else check R3c-start 0 "app did not start"; fi
-if wait_for "error $WATCH/locked.png: cannot set xattr com.lez.cloppy.optimised: Permission denied" 30; then
+if wait_for "error $WATCH/locked.png: cannot set xattr com.lez.litdoc.optimised: Permission denied" 30; then
   R3C_TAG=0; tagged "$WATCH/locked.png" && R3C_TAG=1
   check R3c-readonly-error-text 1 "read-only original: $(grep -F "error $WATCH/locked.png" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 else
@@ -574,7 +582,7 @@ check R3c-readonly-untagged $(( R3C_TAG == 0 )) "the read-only original carries 
 check R3c-readonly-nothing-left $(( $(ls "$OPT" | grep -c '^locked') == 0 )) "no locked* copy in out (holds: $(ls "$OPT" | tr '\n' ' '))"
 if wait_for "optimised $OPT/writable.png " 30; then
   R3C_WTAG=0; tagged "$WATCH/writable.png" && R3C_WTAG=1
-  R3C_COPYTAG=0; [[ $(xattr -p com.lez.cloppy.optimised "$OPT/writable.png" 2>/dev/null) == true ]] && R3C_COPYTAG=1
+  R3C_COPYTAG=0; [[ $(xattr -p com.lez.litdoc.optimised "$OPT/writable.png" 2>/dev/null) == true ]] && R3C_COPYTAG=1
   check R3c-writable-tagged $(( R3C_WTAG == 1 && R3C_COPYTAG == 1 )) \
     "the writable original is still tagged through the read-only descriptor (original marker=$R3C_WTAG, copy tagged=$R3C_COPYTAG): $(grep -F "optimised $OPT/writable.png" "$LOG" | tail -1 | sed 's/^[^ ]* //' | cut -c1-90)"
 else
@@ -793,7 +801,7 @@ stop_app_checked R7-stop
 R8=$S/r8
 rm -rf "$R8"; mkdir -p "$R8/opt"
 OPT=$R8/opt; TAG=r8
-STARTED_AT_COUNT=$(grep -c 'started Cloppy' "$LOG")
+STARTED_AT_COUNT=$(grep -c 'started LitDoc' "$LOG")
 DEBUG_AT_COUNT=$(grep -c 'debug commands enabled' "$LOG")
 "$APP_BIN" --cache-dir "$S/cache-r8" --log "$LOG" --optimized-dir "$OPT" \
   --pasteboard "$PBNAME" --drag-pasteboard "$DRAGPB" --debug-commands --debug-dry-open \
@@ -842,7 +850,7 @@ stop_app_checked R8-stop
 # ================================================================ R9: static source check (J13 round 2)
 # The user's source must NEVER be opened for writing, in any mode. Checked at STATEMENT
 # level (opens span lines): any statement mentioning O_RDWR/O_WRONLY must also carry
-# O_CREAT — i.e. it creates one of Cloppy's OWN work/temp files (writeNewFile's
+# O_CREAT — i.e. it creates one of LitDoc's OWN work/temp files (writeNewFile's
 # O_WRONLY|O_CREAT|O_EXCL), never opens the user's source. A read-write source open in
 # any spelling fails here. The twin asserts the guarded read-only flags survive.
 R9_WRITABLE=$(cat "$ROOT/Sources/PNGOptimizer.swift" "$ROOT/Sources/PDFCompressor.swift" \
@@ -872,10 +880,10 @@ fi
 check Z-real-settings $Z_SETTINGS \
   "the REAL settings.json untouched by this suite (sha ${REAL_SETTINGS_SHA0:0:12}…)"
 
-BAD_CACHES=$(grep 'started Cloppy' "$LOG" | grep -vc 'cache=/tmp/cloppy-J13' || true)
+BAD_CACHES=$(grep 'started LitDoc' "$LOG" | grep -vc 'cache=/tmp/cloppy-J13' || true)
 check Z-scratch-caches $(( BAD_CACHES == 0 )) \
   "$BAD_CACHES instance(s) ran outside the scratch cache ($S) — the real cache was never used"
-BAD_MONITOR=$(grep 'started Cloppy' "$LOG" | grep -vc 'noDragMonitor=true' || true)
+BAD_MONITOR=$(grep 'started LitDoc' "$LOG" | grep -vc 'noDragMonitor=true' || true)
 check Z-no-drag-monitor $(( BAD_MONITOR == 0 && $(count_log "drag monitor started (pasteboard=drag)") == 0 )) \
   "$BAD_MONITOR started line(s) without the flag; $(count_log 'drag monitor started (pasteboard=drag)') real drag-monitor line(s)"
 

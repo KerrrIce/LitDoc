@@ -8,7 +8,7 @@
 //   - the PDF output folder (stored and shown; J06 uses it).
 // Two modes:
 //   - file (the installed app): one pretty-printed JSON file (default
-//     ~/Library/Application Support/Cloppy/settings.json), written atomically (a hidden
+//     ~/Library/Application Support/LitDoc/settings.json), written atomically (a hidden
 //     temp file in the SAME folder, then rename). First start writes the defaults; an
 //     unreadable/corrupt file is renamed to settings.json.corrupt-<UTC stamp>, the
 //     defaults are used and written, and exactly one line is logged. The defaults are
@@ -123,15 +123,15 @@ final class Settings {
         storedError = nil
     }
 
-    // The defaults (PLAN §5.6): one monitored folder, both outputs in CloppyBk. <root> is
+    // The defaults (PLAN §5.6): one monitored folder, both outputs in LitDocBk. <root> is
     // the home folder, or --debug-default-root in tests.
     static func defaults(root: String) -> SettingsValues {
         let base = URL(fileURLWithPath: (root as NSString).expandingTildeInPath).standardizedFileURL
         return SettingsValues(
             version: Settings.currentVersion,
             monitoredFolders: [base.appendingPathComponent("Documents/ScreenShots").path],
-            pngOutputFolder: base.appendingPathComponent("Documents/CloppyBk").path,
-            pdfOutputFolder: base.appendingPathComponent("Documents/CloppyBk").path,
+            pngOutputFolder: base.appendingPathComponent("Documents/LitDocBk").path,
+            pdfOutputFolder: base.appendingPathComponent("Documents/LitDocBk").path,
             copyToClipboard: true   // §5.6: on by default (user, 2026-10-14)
         )
     }

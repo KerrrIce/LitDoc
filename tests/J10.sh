@@ -1,8 +1,10 @@
 #!/bin/zsh
 # J10 — the audit fixes (job J10, brief /tmp/cloppy-qc/briefs/J10.md; findings A01–A06, A09,
 # A10 of notes/audit-2026-10-13-gpt-6-sol.md + two small items). Scratch folder /tmp/cloppy-J10
-# only; the named pasteboard com.lez.cloppy.test-J10 keeps everything off the real clipboard.
-# The REAL Cloppy (LaunchAgent com.lez.cloppy) stays untouched: its pid is recorded read-only
+# only; the named pasteboard com.lez.litdoc.test-J10 keeps everything off the real clipboard.
+# The REAL install stays untouched: its pid is recorded read-only (the live agent is the
+# OLD Cloppy one, com.lez.cloppy, until the user runs the new install.sh; com.lez.litdoc
+# afterwards — J10 checks the old label, J17 checks both)
 # at the start (launchctl print) and verified at the end; the installer checks run under a fake
 # HOME with a launchctl shim that only logs, so no real launchctl/launchd is ever invoked.
 # Tests stop only the instances they started. Checks:
@@ -23,11 +25,11 @@
 set -u
 
 ROOT=${0:A:h:h}   # …/tests/J10.sh → repository root (build.sh, Sources/, install.sh, build/)
-APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
+APP_BIN="$ROOT/build/LitDoc.app/Contents/MacOS/LitDoc"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J10
-PBNAME=com.lez.cloppy.test-J10
-LOG=$S/cloppy.log
+PBNAME=com.lez.litdoc.test-J10
+LOG=$S/litdoc.log
 REAL_LABEL=com.lez.cloppy
 
 PASS=0
@@ -61,16 +63,16 @@ count_log() { grep -cF -- "$1" "$LOG" }   # 0 when absent (grep prints 0, exit 1
 
 sha() { shasum -a 256 -- "$1" 2>/dev/null | awk '{print $1}' }
 
-wait_started() {  # the NEXT "started Cloppy" line; the before-count comes from start_app
+wait_started() {  # the NEXT "started LitDoc" line; the before-count comes from start_app
   local before=$STARTED_AT_COUNT after
   local timeout=${1:-15}
   local deadline=$(( $(date +%s) + timeout ))
   while (( $(date +%s) < deadline )); do
-    after=$(grep -c 'started Cloppy' "$LOG")
+    after=$(grep -c 'started LitDoc' "$LOG")
     (( after > before )) && return 0
     sleep 0.25
   done
-  after=$(grep -c 'started Cloppy' "$LOG")
+  after=$(grep -c 'started LitDoc' "$LOG")
   (( after > before ))
 }
 
@@ -78,7 +80,7 @@ STARTED_AT_COUNT=0
 start_app() {  # start_app [extra args…] — manual instance; $WATCH/$OPT/$TAG set the folders.
   # The before-count is taken BEFORE the launch: a warm app can log its started line faster
   # than any count taken after it, which would make wait_started wait for a line already there.
-  STARTED_AT_COUNT=$(grep -c 'started Cloppy' "$LOG")
+  STARTED_AT_COUNT=$(grep -c 'started LitDoc' "$LOG")
   "$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache-$TAG" --log "$LOG" \
     --optimized-dir "$OPT" --pasteboard "$PBNAME" --rescan-interval 5 \
     --debug-no-drag-monitor "$@" \
@@ -121,7 +123,7 @@ agent_pid_of() {  # read-only: the pid launchd reports for a label ("" when not 
 
 # ---------------------------------------------------------------- setup
 
-# The REAL Cloppy runs for the user right now (com.lez.cloppy). Record its pid read-only;
+# The REAL agent runs for the user right now (com.lez.cloppy, the old install). Record its pid read-only;
 # the last section proves it never changed. Everything below uses only scratch paths.
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
@@ -322,7 +324,7 @@ else
   check N6-tag-original-error 0 "no error line for tagorig.png within 20 s"
 fi
 sleep 1
-N6O_TAGGED=0; [[ $(xattr -p com.lez.cloppy.optimised "$N6O/watch/tagorig.png" 2>/dev/null) == true ]] && N6O_TAGGED=1
+N6O_TAGGED=0; [[ $(xattr -p com.lez.litdoc.optimised "$N6O/watch/tagorig.png" 2>/dev/null) == true ]] && N6O_TAGGED=1
 N6O_SRC_OK=0; [[ $(sha "$N6O/watch/tagorig.png") == $N6O_SHA ]] && N6O_SRC_OK=1
 check N6-tag-original-nothing-left $(( $(ls -A "$N6O/out" | wc -l | tr -d ' ') == 0 )) \
   "tag-original (watch mode): out dir left with $(ls -A "$N6O/out" | wc -l | tr -d ' ') entries: '$(ls -A "$N6O/out" | tr '\n' ' ')'"
@@ -335,7 +337,7 @@ stop_app_checked N6-stop
 # Only temps left over by an interrupted run (mtime > 10 min ago) are swept: a FRESH
 # .cloppy-*.tmp belongs to a run in progress (maybe another process) and must survive; and
 # the sweep runs only after the single-instance lock is taken, so an instance about to exit
-# 75 (another Cloppy owns the cache) removes nothing at all.
+# 75 (another LitDoc owns the cache) removes nothing at all.
 
 OLD_TS=$(date -v-1H +%Y%m%d%H%M.%S)   # one hour ago, for `touch -t`
 N7=$S/n7
@@ -382,7 +384,7 @@ N7C_PID=$!
 APP_PIDS+=($N7C_PID)
 wait $N7C_PID
 N7C_RC=$?
-N7C_MSG=0; grep -q "another Cloppy is running on $S/cache-n7c" "$N7C/second-err.txt" && N7C_MSG=1
+N7C_MSG=0; grep -q "another LitDoc is running on $S/cache-n7c" "$N7C/second-err.txt" && N7C_MSG=1
 check N7c-second-exits75 $(( N7C_RC == 75 && N7C_MSG )) \
   "second instance on the same cache: exit $N7C_RC, stderr: $(head -1 "$N7C/second-err.txt" | cut -c1-80)"
 N7C_KEPT=0; [[ $(cat "$N7C/opt/.cloppy-old.tmp" 2>/dev/null) == "old temp" ]] && N7C_KEPT=1
@@ -534,7 +536,7 @@ FAKEHOME=$S/fakehome
 SHIMLOG=$S/launchctl-calls.log
 mkdir -p "$SHIMDIR" "$FAKEHOME/Library/LaunchAgents" "$FAKEHOME/Library/Application Support" \
          "$FAKEHOME/Library/Caches" "$FAKEHOME/Library/Logs" "$FAKEHOME/Documents/ScreenShots" \
-         "$FAKEHOME/Documents/CloppyBk"
+         "$FAKEHOME/Documents/LitDocBk" "$FAKEHOME/Documents/CloppyBk"
 cat > "$SHIMDIR/launchctl" <<'SHIM'
 #!/bin/zsh
 # J10 launchctl shim — records the call plus whether the final plist exists yet; does nothing
@@ -554,10 +556,10 @@ shim_is_empty() {  # echoes 1 when the shim was never called, else 0
 }
 
 # N11: --label alone (uninstall) -> exit 64 before any launchctl call, nothing deleted
-N11_PLANT="$FAKEHOME/Library/Application Support/Cloppy"
+N11_PLANT="$FAKEHOME/Library/Application Support/LitDoc"
 mkdir -p "$N11_PLANT"; printf 'live app marker' > "$N11_PLANT/marker.txt"
-N11_OUT=$(run_install "$FAKEHOME/Library/LaunchAgents/com.lez.cloppy.t.plist" \
-          --uninstall --label com.lez.cloppy.t 2>&1)
+N11_OUT=$(run_install "$FAKEHOME/Library/LaunchAgents/com.lez.litdoc.t.plist" \
+          --uninstall --label com.lez.litdoc.t 2>&1)
 N11_RC=$?
 N11_MSG=0; grep -q "together" <<< "$N11_OUT" && N11_MSG=1
 N11_PLANT_OK=0; [[ -f "$N11_PLANT/marker.txt" ]] && N11_PLANT_OK=1
@@ -566,29 +568,34 @@ check N11-pairing-label $(( N11_RC == 64 && N11_MSG && $(shim_is_empty) == 1 )) 
 check N11-nothing-deleted $N11_PLANT_OK "the (fake) live app folder is intact"
 
 # N12: --prefix alone (uninstall) -> exit 64, nothing deleted
-mkdir -p "$S/n12prefix/Cloppy.app"; printf 'test app marker' > "$S/n12prefix/Cloppy.app/keepme"
-N12_OUT=$(run_install "$S/n12prefix/com.lez.cloppy.t.plist" --uninstall --prefix "$S/n12prefix" 2>&1)
+mkdir -p "$S/n12prefix/LitDoc.app"; printf 'test app marker' > "$S/n12prefix/LitDoc.app/keepme"
+N12_OUT=$(run_install "$S/n12prefix/com.lez.litdoc.t.plist" --uninstall --prefix "$S/n12prefix" 2>&1)
 N12_RC=$?
-N12_KEEP=0; [[ -f "$S/n12prefix/Cloppy.app/keepme" ]] && N12_KEEP=1
+N12_KEEP=0; [[ -f "$S/n12prefix/LitDoc.app/keepme" ]] && N12_KEEP=1
 check N12-pairing-prefix $(( N12_RC == 64 && $(shim_is_empty) == 1 )) \
   "--uninstall --prefix alone: exit $N12_RC ($(head -1 <<< "$N12_OUT" | cut -c1-90)), shim log empty"
 check N12-nothing-deleted $N12_KEEP "the test app folder is intact"
 
-# N13: --label com.lez.cloppy WITH --prefix -> the live label must never be a test layout
+# N13: --label com.lez.litdoc WITH --prefix -> the live label must never be a test layout
+# (J17: the live label moved from com.lez.cloppy to com.lez.litdoc; the old spelling is now
+# refused outright by the must-start-with-com.lez.litdoc guard)
 mkdir -p "$S/n13prefix" "$S/watch13"; printf 'marker' > "$S/n13prefix/marker.txt"
-N13_OUT=$(run_install "$S/n13prefix/com.lez.cloppy.plist" \
-          --label com.lez.cloppy --prefix "$S/n13prefix" --watch "$S/watch13" 2>&1)
+N13_OUT=$(run_install "$S/n13prefix/com.lez.litdoc.plist" \
+          --label com.lez.litdoc --prefix "$S/n13prefix" --watch "$S/watch13" 2>&1)
 N13_RC=$?
-N13_MSG=0; grep -q "must not be exactly com.lez.cloppy" <<< "$N13_OUT" && N13_MSG=1
-N13_OK=0; [[ -f "$S/n13prefix/marker.txt" && ! -e "$S/n13prefix/Cloppy.app" ]] && N13_OK=1
+N13B_OUT=$(run_install "$S/n13prefix/com.lez.litdoc.plist" \
+          --label com.lez.cloppy --prefix "$S/n13prefix" --watch "$S/watch13" 2>&1)
+N13B_RC=$?
+N13_MSG=0; grep -q "must not be exactly com.lez.litdoc" <<< "$N13_OUT" && N13_MSG=1
+N13_OK=0; [[ -f "$S/n13prefix/marker.txt" && ! -e "$S/n13prefix/LitDoc.app" ]] && N13_OK=1
 check N13-never-live-label $(( N13_RC == 64 && N13_MSG && $(shim_is_empty) == 1 )) \
-  "--label com.lez.cloppy + --prefix: exit $N13_RC ($(head -1 <<< "$N13_OUT" | cut -c1-90)), shim log empty"
+  "--label com.lez.litdoc + --prefix: exit $N13_RC ($(head -1 <<< "$N13_OUT" | cut -c1-90)), shim log empty"
 check N13-nothing-installed $N13_OK "the prefix is untouched (marker intact, no app installed)"
 
 # N14: a full test install with nasty characters, auto-appended scratch paths, escaping
 W14="$S/watch R&D <1> \"q\""
 mkdir -p "$W14"
-P14=$S/inst14; L14=com.lez.cloppy.J10
+P14=$S/inst14; L14=com.lez.litdoc.J10
 N14_OUT=$(run_install "$P14/$L14.plist" --label "$L14" --prefix "$P14" --watch "$W14" 2>&1)
 N14_RC=$?
 N14_LINT=$(plutil -lint "$P14/$L14.plist" 2>&1)
@@ -602,36 +609,38 @@ A7=$(plutil -extract ProgramArguments.7 raw "$P14/$L14.plist" 2>/dev/null)
 A8=$(plutil -extract ProgramArguments.8 raw "$P14/$L14.plist" 2>/dev/null)
 N14_ARGS_OK=0
 [[ $A2 == "$W14" && $A3 == "--cache-dir" && $A4 == "$P14/cache" \
-   && $A5 == "--log" && $A6 == "$P14/cloppy.log" \
+   && $A5 == "--log" && $A6 == "$P14/litdoc.log" \
    && $A7 == "--optimized-dir" && $A8 == "$P14/opt" ]] && N14_ARGS_OK=1
 check N14-install-ok $(( N14_RC == 0 && $(grep -c 'Installed and started' <<< "$N14_OUT") == 1 )) \
   "test install rc=$N14_RC into '$P14' ($(grep -c 'Installed and started' <<< "$N14_OUT") success line)"
 check N14-plist-lints $N14_LINT_OK "plutil -lint: $N14_LINT"
 check N14-escaped-watch $N14_ARGS_OK \
   "ProgramArguments: [2]='$A2' == the raw watch path; auto-appended --cache-dir/--log/--optimized-dir under the prefix"
-N14_APP=0; [[ -d "$P14/Cloppy.app" ]] && N14_APP=1
+N14_APP=0; [[ -d "$P14/LitDoc.app" ]] && N14_APP=1
 check N14-app-installed $N14_APP "the app bundle was installed under the prefix"
 
 # N14 refusals: a test layout must never share the real watch/cache/log/optimized paths
 N14R_OK=1; N14R_DETAIL=""
 : > "$SHIMLOG"   # the refusals must not reach launchctl at all
-for i in 1 2 3 4 5; do
+for i in 1 2 3 4 5 6 7; do
   case $i in
-    1) DESC="no --watch";       ARGS=(--label com.lez.cloppy.J10r --prefix "$S/inst14r$i") ;;
-    2) DESC="--watch real";     ARGS=(--label com.lez.cloppy.J10r --prefix "$S/inst14r$i" --watch "$FAKEHOME/Documents/ScreenShots") ;;
-    3) DESC="--cache-dir real"; ARGS=(--label com.lez.cloppy.J10r --prefix "$S/inst14r$i" --watch "$W14" -- --cache-dir "$FAKEHOME/Library/Caches/Cloppy") ;;
-    4) DESC="--log real";       ARGS=(--label com.lez.cloppy.J10r --prefix "$S/inst14r$i" --watch "$W14" -- --log "$FAKEHOME/Library/Logs/cloppy.log") ;;
-    5) DESC="--optimized real"; ARGS=(--label com.lez.cloppy.J10r --prefix "$S/inst14r$i" --watch "$W14" -- --optimized-dir "$FAKEHOME/Documents/CloppyBk") ;;
+    1) DESC="no --watch";        ARGS=(--label com.lez.litdoc.J10r --prefix "$S/inst14r$i") ;;
+    2) DESC="--watch real";      ARGS=(--label com.lez.litdoc.J10r --prefix "$S/inst14r$i" --watch "$FAKEHOME/Documents/ScreenShots") ;;
+    3) DESC="--cache-dir new";   ARGS=(--label com.lez.litdoc.J10r --prefix "$S/inst14r$i" --watch "$W14" -- --cache-dir "$FAKEHOME/Library/Caches/LitDoc") ;;
+    4) DESC="--log old";         ARGS=(--label com.lez.litdoc.J10r --prefix "$S/inst14r$i" --watch "$W14" -- --log "$FAKEHOME/Library/Logs/cloppy.log") ;;
+    5) DESC="--optimized new";   ARGS=(--label com.lez.litdoc.J10r --prefix "$S/inst14r$i" --watch "$W14" -- --optimized-dir "$FAKEHOME/Documents/LitDocBk") ;;
+    6) DESC="--cache-dir old";   ARGS=(--label com.lez.litdoc.J10r --prefix "$S/inst14r$i" --watch "$W14" -- --cache-dir "$FAKEHOME/Library/Caches/Cloppy") ;;
+    7) DESC="--optimized old";   ARGS=(--label com.lez.litdoc.J10r --prefix "$S/inst14r$i" --watch "$W14" -- --optimized-dir "$FAKEHOME/Documents/CloppyBk") ;;
   esac
-  OUT_R=$(run_install "$S/inst14r$i/com.lez.cloppy.J10r.plist" "${ARGS[@]}" 2>&1)
+  OUT_R=$(run_install "$S/inst14r$i/com.lez.litdoc.J10r.plist" "${ARGS[@]}" 2>&1)
   RC_R=$?
   [[ $RC_R == 64 ]] || { N14R_OK=0; N14R_DETAIL="$N14R_DETAIL [$DESC: exit $RC_R, not 64]"; }
 done
 check N14-refuses-shared-paths $(( N14R_OK && $(shim_is_empty) == 1 )) \
-  "all 5 shared/missing-path test installs refused (exit 64, shim empty):${N14R_DETAIL:- all refused}"
+  "all 7 shared/missing-path test installs refused (old and new live paths; exit 64, shim empty):${N14R_DETAIL:- all refused}"
 
 # N15: order of operations + the unlintable plist guard
-P15=$S/inst15; L15=com.lez.cloppy.J10b
+P15=$S/inst15; L15=com.lez.litdoc.J10b
 mkdir -p "$S/watch15"
 : > "$SHIMLOG"
 N15_OUT=$(run_install "$P15/$L15.plist" --label "$L15" --prefix "$P15" --watch "$S/watch15" 2>&1)
@@ -644,12 +653,12 @@ N15_ORDER=0
 check N15-order $(( N15_RC == 0 && N15_ORDER )) \
   "rc=$N15_RC; launchctl calls: 1) '${N15_BOOT:-none}' 2) '${N15_BOOTSTRAP:-none}' — bootout while only the temp plist existed, bootstrap after the final one"
 
-P15B=$S/inst15b; L15B=com.lez.cloppy.J10c
+P15B=$S/inst15b; L15B=com.lez.litdoc.J10c
 : > "$SHIMLOG"
 N15B_OUT=$(run_install "$P15B/$L15B.plist" --label "$L15B" --prefix "$P15B" --watch "$S/watch15" \
            -- --pasteboard $'a\xffb' 2>&1)   # invalid UTF-8: the plist cannot lint
 N15B_RC=$?
-N15B_OK=0; [[ ! -e "$P15B/$L15B.plist" && ! -e "$P15B/Cloppy.app" ]] && N15B_OK=1
+N15B_OK=0; [[ ! -e "$P15B/$L15B.plist" && ! -e "$P15B/LitDoc.app" ]] && N15B_OK=1
 check N15-unlintable-refused $(( N15B_RC != 0 && N15B_RC != 64 && $(shim_is_empty) == 1 )) \
   "unlintable plist (invalid UTF-8 arg): exit $N15B_RC, $(head -1 <<< "$N15B_OUT" | cut -c1-90); the old job was never booted out (shim log empty)"
 check N15-unlintable-nothing-left $N15B_OK \
@@ -657,19 +666,19 @@ check N15-unlintable-nothing-left $N15B_OK \
 
 # N17: --print in a test layout shows exactly the plan an install would run (the appended
 # --cache-dir/--log/--optimized-dir), and refuses real paths in print mode too
-P17=$S/inst17; L17=com.lez.cloppy.J17
+P17=$S/inst17; L17=com.lez.litdoc.J17
 mkdir -p "$S/watch17"
 N17_OUT=$(run_install "$P17/$L17.plist" --label "$L17" --prefix "$P17" --watch "$S/watch17" --print 2>&1)
 N17_RC=$?
 N17_ARGS=0
 grep -qF -- "--cache-dir" <<< "$N17_OUT" && grep -qF "$P17/cache" <<< "$N17_OUT" \
-  && grep -qF -- "--log" <<< "$N17_OUT" && grep -qF "$P17/cloppy.log" <<< "$N17_OUT" \
+  && grep -qF -- "--log" <<< "$N17_OUT" && grep -qF "$P17/litdoc.log" <<< "$N17_OUT" \
   && grep -qF -- "--optimized-dir" <<< "$N17_OUT" && grep -qF "$P17/opt" <<< "$N17_OUT" \
   && N17_ARGS=1
 check N17-print-shows-plan $(( N17_RC == 0 && N17_ARGS && $(shim_is_empty) == 1 )) \
   "--print (rc=$N17_RC) lists the args install would run: $(grep -E '^    --' <<< "$N17_OUT" | tr '\n' ' ')"
 N17B_OUT=$(run_install "$S/inst17b/$L17.plist" --label "$L17" --prefix "$S/inst17b" --watch "$S/watch17" \
-           --print -- --cache-dir "$FAKEHOME/Library/Caches/Cloppy" 2>&1)
+           --print -- --cache-dir "$FAKEHOME/Library/Caches/LitDoc" 2>&1)
 N17B_RC=$?
 check N17-print-refuses $(( N17B_RC == 64 && $(shim_is_empty) == 1 )) \
   "--print with a real --cache-dir: exit $N17B_RC ($(head -1 <<< "$N17B_OUT" | cut -c1-80)); no launchctl call either"
@@ -728,7 +737,7 @@ for pid in "${APP_PIDS[@]}"; do
 done
 check Z-nothing-running $(( LEFT == 0 )) "every instance this test started has exited (still running:${LEFT_DETAIL:- none})"
 STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
-# sandbox_extension_*: the sandboxed test parent's exec bookkeeping, not Cloppy's output
+# sandbox_extension_*: the sandboxed test parent's exec bookkeeping, not LitDoc's output
 # (see J02's T12; the J16 build symlink trips issue_file_to_process too).
 STDERR_LEFT=$(grep -v '^sandbox_extension_' "$S/app-stderr.log" | wc -c | tr -d ' ')
 check Z-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \

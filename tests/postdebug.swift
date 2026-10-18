@@ -1,6 +1,6 @@
-// Posts one debug command to a running Cloppy (tests/J03.sh): the distributed notification's
+// Posts one debug command to a running LitDoc (tests/J03.sh): the distributed notification's
 // object is the whole command string ("dump", "action 0 restore", …), deliverImmediately so it
-// is delivered even while the app is busy. Only works when Cloppy runs with --debug-commands.
+// is delivered even while the app is busy. Only works when LitDoc runs with --debug-commands.
 
 import Foundation
 
@@ -11,5 +11,5 @@ guard args.count >= 2 else {
 }
 let command = args.dropFirst().joined(separator: " ")
 DistributedNotificationCenter().postNotificationName(
-    Notification.Name("com.lez.cloppy.debug"), object: command, userInfo: nil, deliverImmediately: true
+    Notification.Name("com.lez.litdoc.debug"), object: command, userInfo: nil, deliverImmediately: true
 )

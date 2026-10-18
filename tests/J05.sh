@@ -1,12 +1,12 @@
 #!/bin/zsh
 # J05 — the drop zone, PNGs only (PLAN.md §5.5, §9 "Drop zone"; brief /tmp/cloppy-qc/briefs/J05.md).
-# Scratch folder /tmp/cloppy-J05 only; the named pasteboards com.lez.cloppy.test-J05 (results)
-# and com.lez.cloppy.test-J05-drag (the drag source) keep everything off the real clipboard
+# Scratch folder /tmp/cloppy-J05 only; the named pasteboards com.lez.litdoc.test-J05 (results)
+# and com.lez.litdoc.test-J05-drag (the drag source) keep everything off the real clipboard
 # and the REAL drag pasteboard — nothing ever writes NSPasteboard(name: .drag) or reads the
 # general one. Every instance runs --debug-no-drag-monitor, so the user's own drags during
 # the test can never show a test instance's zone, and --debug-mouse-buttons-up /
 # --debug-slow-drag-read drive the safety net and the slow read without touching the real
-# mouse. The REAL Cloppy (LaunchAgent com.lez.cloppy) stays untouched: its pid is recorded
+# mouse. The REAL LitDoc (LaunchAgent com.lez.cloppy) stays untouched: its pid is recorded
 # read-only at the start (launchctl print) and verified at the end. Tests stop only the
 # instances they started. Cards and the zone really appear on the user's screen while this
 # runs (like J03); nothing is ever opened or shared (--debug-dry-open throughout).
@@ -34,7 +34,7 @@
 #       unchanged, no copy of that name
 #   D10 while paused (menu pause) a drop still works
 #   D11 drop-hover png → highlighted=1; drop-exit → 0; drop-hover txt → 0
-#   D12 drag-item <i> on a done card lists the file URL type AND com.lez.cloppy.optimised
+#   D12 drag-item <i> on a done card lists the file URL type AND com.lez.litdoc.optimised
 #   D13 sharingType none without --show-in-screenshots, readOnly with it
 #   D14 the safety timer runs only while the zone is visible: off before any drag, on while
 #       shown, off after drag-up and after the safety-net hide (J05 round 2)
@@ -48,12 +48,12 @@ set -u
 zmodload zsh/datetime   # EPOCHREALTIME for the latency checks (D4/D5/D6)
 
 ROOT=${0:A:h:h}   # …/tests/J05.sh → repository root (build.sh, Sources/, build/)
-APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
+APP_BIN="$ROOT/build/LitDoc.app/Contents/MacOS/LitDoc"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J05
-PBNAME=com.lez.cloppy.test-J05
-DRAGPB=com.lez.cloppy.test-J05-drag
-LOG=$S/cloppy.log
+PBNAME=com.lez.litdoc.test-J05
+DRAGPB=com.lez.litdoc.test-J05-drag
+LOG=$S/litdoc.log
 SNAP=$S/snap
 REAL_LABEL=com.lez.cloppy
 
@@ -140,7 +140,7 @@ trap cleanup_instances EXIT
 
 STARTED_AT_COUNT=0
 start_app() {  # start_app [extra args…] — always the J05 debug layout (see the header)
-  STARTED_AT_COUNT=$(grep -c 'started Cloppy' "$LOG")
+  STARTED_AT_COUNT=$(grep -c 'started LitDoc' "$LOG")
   "$APP_BIN" --watch "$S/watch" --cache-dir "$S/cache" --log "$LOG" \
     --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 --debug-commands \
     --debug-dry-open --debug-no-drag-monitor --drag-pasteboard "$DRAGPB" "$@" \
@@ -170,19 +170,19 @@ stop_app_checked() {  # stop_app_checked <id> — SIGTERM: exit 0 + a new "stopp
   check "$id-sigterm-stopped-line" $(( after > before )) "stopped line logged (before=$before after=$after)"
 }
 
-wait_started() {  # the NEXT "started Cloppy" line AND its debug observer: every instance
+wait_started() {  # the NEXT "started LitDoc" line AND its debug observer: every instance
   # here runs --debug-commands, and a pid exists before its observer is registered — a
   # command posted in between is silently lost (AGENTS.md lesson, J11 round 2).
   local before=$STARTED_AT_COUNT after
   local timeout=${1:-15}
   local waited=0
   while (( waited < timeout )); do
-    after=$(grep -c 'started Cloppy' "$LOG")
+    after=$(grep -c 'started LitDoc' "$LOG")
     (( after > before )) && break
     sleep 0.25
     waited=$(( waited + 0.25 ))
   done
-  after=$(grep -c 'started Cloppy' "$LOG")
+  after=$(grep -c 'started LitDoc' "$LOG")
   (( after > before )) || return 1
   wait_for "debug commands enabled" 5
 }
@@ -246,7 +246,7 @@ zone_nums()  { print -r -- "$ZONE" | sed -nE 's/.* frame=([-0-9]+),([-0-9]+),([-
 
 # ---------------------------------------------------------------- setup
 
-# The REAL Cloppy runs for the user right now (com.lez.cloppy). Record its pid read-only;
+# The REAL LitDoc runs for the user right now (com.lez.cloppy). Record its pid read-only;
 # the last section proves it never changed. Everything below uses only scratch paths.
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
@@ -409,8 +409,8 @@ d2_case text "text=just some selected text"
 d2_case missing "file=$S/drop/missing.png"
 d2_case marker "file=$S/drop/ref.png,marker"
 check D2-ignore-lines $(( $(count_log "drag ignored (no PNG or PDF in drag)") >= 5 \
-                        && $(count_log "drag ignored (Cloppy marker)") >= 1 )) \
-  "$(count_log 'drag ignored (no PNG or PDF in drag)') 'no PNG or PDF' + $(count_log 'drag ignored (Cloppy marker)') 'marker' line(s)"
+                        && $(count_log "drag ignored (own marker)") >= 1 )) \
+  "$(count_log 'drag ignored (no PNG or PDF in drag)') 'no PNG or PDF' + $(count_log 'drag ignored (own marker)') 'marker' line(s)"
 
 # … a PDF drag shows the zone since J06 (§5.5: PNG and PDF)
 "$PBWRITE" "$DRAGPB" "file=$S/drop/paper.pdf"
@@ -544,8 +544,8 @@ PW=$(sips_val pixelWidth "$OPT/ref.png"); PH=$(sips_val pixelHeight "$OPT/ref.pn
 PD=$(sips_val dpiWidth "$OPT/ref.png")
 check D6-copy-shape $(( PW == 3138 && PH == 662 && ${PD%%.*} == 144 )) \
   "copy ${PW}x${PH} at ${PD} dpi (need 3138x662, 144 — pHYs kept)"
-D6_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised "$OPT/ref.png" 2>/dev/null) == true ]] && D6_TAG=1
-check D6-copy-tagged $D6_TAG "the copy carries com.lez.cloppy.optimised"
+D6_TAG=0; [[ $(xattr -p com.lez.litdoc.optimised "$OPT/ref.png" 2>/dev/null) == true ]] && D6_TAG=1
+check D6-copy-tagged $D6_TAG "the copy carries com.lez.litdoc.optimised"
 
 # the original: completely untouched — bytes, dates, xattr names, and NO marker
 O_SHA2=$(sha "$S/drop/ref.png"); O_SIZE2=$(stat -f %z "$S/drop/ref.png")
@@ -556,7 +556,7 @@ ORIG_OK=0
    && "$(print -r -- "$O_XATTRS2")" == "$(print -r -- "$O_XATTRS")" ]] && ORIG_OK=1
 check D6-original-untouched $ORIG_OK \
   "original: sha ${O_SHA2:0:12}… == ${O_SHA:0:12}…, size $O_SIZE -> $O_SIZE2, birth/mtime unchanged, xattr names unchanged"
-D6_NOMARK=1; xattr -p com.lez.cloppy.optimised "$S/drop/ref.png" >/dev/null 2>&1 && D6_NOMARK=0
+D6_NOMARK=1; xattr -p com.lez.litdoc.optimised "$S/drop/ref.png" >/dev/null 2>&1 && D6_NOMARK=0
 check D6-original-no-marker $D6_NOMARK "the dropped original carries NO marker xattr (unlike screenshots)"
 
 # the card: done, Clop-like status, dropped buttons (no Restore)
@@ -589,7 +589,7 @@ check D6-zone-hidden $(( $(zone_field visible) == 0 )) "zone hidden after the dr
 "$S/postdebug" "drag-item 0"
 wait_for "drag-item 0 types=" 5
 D12_LINE=$(grep -E 'Z drag-item 0 types=' "$LOG" | tail -1)
-[[ $D12_LINE == *"public.file-url"* && $D12_LINE == *"com.lez.cloppy.optimised"* ]]; D12_OK=$?
+[[ $D12_LINE == *"public.file-url"* && $D12_LINE == *"com.lez.litdoc.optimised"* ]]; D12_OK=$?
 check D12-drag-item $(( D12_OK == 0 )) \
   "drag-item lists the file URL type AND the marker: ${D12_LINE#*Z }"
 
@@ -645,8 +645,8 @@ D8_SAME=0; [[ $(sha "$OPT/d8.png") == "$D8_FIRST" ]] && D8_SAME=1
 check D8-first-unchanged $D8_SAME \
   "the first copy is unchanged (${D8_FIRST:0:12}…)"
 D8_BOTH=0
-[[ $(xattr -p com.lez.cloppy.optimised "$OPT/d8.png" 2>/dev/null) == true \
-   && $(xattr -p com.lez.cloppy.optimised "$OPT/d8 2.png" 2>/dev/null) == true ]] && D8_BOTH=1
+[[ $(xattr -p com.lez.litdoc.optimised "$OPT/d8.png" 2>/dev/null) == true \
+   && $(xattr -p com.lez.litdoc.optimised "$OPT/d8 2.png" 2>/dev/null) == true ]] && D8_BOTH=1
 check D8-both-tagged $D8_BOTH "both copies tagged"
 
 # ---------------------------------------------------------------- D9 a symlink
@@ -856,7 +856,7 @@ check Z-nothing-running $(( LEFT == 0 )) "every instance this test started has e
 STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
 # The pasteboard server logs one "sandbox_extension_consume failed" line on stderr for every
 # in-process file-URL write a drop-sim does (TestDraggingInfo) — an ad-hoc-signed test app
-# registering file URLs; system noise, not Cloppy output, so those exact lines are excluded.
+# registering file URLs; system noise, not LitDoc output, so those exact lines are excluded.
 STDERR_LEFT=$(grep -v '^sandbox_extension_' \
                "$S/app-stderr.log" | wc -c | tr -d ' ')
 check Z-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \
