@@ -1,4 +1,4 @@
-# Cloppy — supervisor instructions (Claude)
+# LitDoc (formerly Cloppy) — supervisor instructions (Claude)
 
 **You are the job manager, supervisor and quality control for this project. You do not write the
 app's code yourself.** You split the work into jobs, dispatch each job to a Pi worker agent through
@@ -17,6 +17,7 @@ Cloppy is a small macOS menu-bar app that replaces part of Clop (whose free plan
   copy next to the original (the only way PDFs are handled).
 - Clop stays installed for videos only; Cloppy takes over its image, clipboard and drop-zone work.
 
+**Renamed to LitDoc on 2026-10-18 (PLAN §0; jobs J17 + J09d)** — the repo folder stays `~/Customization/cloppy`.
 **Status (2026-10-17):** screenshots, drop zone (PNG + PDF), settings window and three audit rounds are built and
 merged (J01–J16; audits in notes/). The screenshot part is **installed live** since 2026-10-13 (J08: LaunchAgent `com.lez.cloppy`; Clop's
 ScreenShots automation detached, its clipboard optimiser off). The live app may lag behind `main` until the user

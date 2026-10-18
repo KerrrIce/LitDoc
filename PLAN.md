@@ -1,4 +1,31 @@
-# Cloppy — build plan
+# LitDoc (formerly Cloppy) — build plan
+
+## 0. Renamed to LitDoc (2026-10-18)
+
+User: "I like the 4th, Light doc. Actually I'd like to change the app's name to LitDoc, with your Light doc icon.
+Also, the leaf on the icon is suitable for a menubar icon." Asked: rename **everything**, markers switch to
+`com.lez.litdoc.*`, output folder renamed to **LitDocBk**. Job J17 (app) and J09d (screenshot-cleanup). Older text
+in this plan, the job log and the audits says Cloppy / CloppyBk / com.lez.cloppy — read them through this table:
+
+| Thing | Before | Now |
+|---|---|---|
+| App name / bundle | Cloppy, `Cloppy.app` | **LitDoc**, `LitDoc.app` |
+| Bundle id, LaunchAgent label | `com.lez.cloppy` | `com.lez.litdoc` |
+| App + settings | `~/Library/Application Support/Cloppy/` | `~/Library/Application Support/LitDoc/` |
+| Cache (pause.json, work) | `~/Library/Caches/Cloppy/` | `~/Library/Caches/LitDoc/` |
+| Log | `~/Library/Logs/cloppy.log` (kept, not deleted) | `~/Library/Logs/litdoc.log` |
+| Output folder | `~/Documents/CloppyBk` | `~/Documents/LitDocBk` |
+| File marker (xattr) | `com.lez.cloppy.optimised` | `com.lez.litdoc.optimised` — the old one is still **recognised** on existing files (never re-processed, re-drops skipped) |
+| Clipboard types | `com.lez.cloppy.optimised` / `.restored` | `com.lez.litdoc.optimised` / `.restored` (the user updates the Alfred panel) |
+| Debug / IPC notifications | `com.lez.cloppy.debug`, `….open-settings` | `com.lez.litdoc.debug`, `….open-settings` |
+| App icon | none | "Light doc" (green squircle, white page with a photo, white leaf): `Resources/AppIcon.icns`, made by the supervisor (`~/Customization/cloppy-qc/icons/litdoc-icon.swift`) |
+| Menu-bar icon | SF Symbol `photo` / `pause.circle` | `leaf.fill` / `pause.circle` (template) |
+| Repo folder, Paseo project | `~/Customization/cloppy` | unchanged for now (renaming would break the supervisor's Paseo workspace) |
+
+Migration happens in `./install.sh` (the user runs it): the old agent and app are removed, settings.json and
+pause.json move over (paths inside settings that point at CloppyBk are rewritten to LitDocBk), CloppyBk is renamed
+to LitDocBk (only if LitDocBk does not exist yet), the old cache is removed, the old log stays.
+
 
 Written 2026-10-10, updated 2026-10-11 with the user's answers and 2026-10-12 with the supervisor/worker
 setup (§10). Nothing is built yet. All questions are settled; start only after the user says **"go"**.
@@ -32,7 +59,7 @@ optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboa
 
 | Topic | Decision |
 |---|---|
-| Name | **Cloppy** (`com.lez.cloppy`) |
+| Name | **Cloppy** (`com.lez.cloppy`) → **LitDoc** (`com.lez.litdoc`) since 2026-10-18 (§0) |
 | Image formats | **PNG only.** No JPEG/HEIC/TIFF/WebP support. |
 | PNG quality | **Clop's setting**: `pngquant --speed 4 --quality 0-100` (256 colours), then `oxipng -o 2 --strip safe`. ≈ −73 % on a real screenshot with no visible loss (`notes/png-research.md`). Lower ceilings were rejected: they drop rare colours. |
 | PNG metadata | Strip EXIF/text, **keep `pHYs`** (144 dpi Retina marker) — never `pngquant --strip`. |
@@ -410,6 +437,8 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J14 | 5 | Third audit pass (AUDIT-3) findings C01–C05 + quiet ignored-drag log | failing-first tests; all suites pass | **merged 2026-10-16** (`53a5921`); live install: user |
 | J15 | 5 | Multi-file drop → all results on the clipboard together (§5.5, §5.7; user 2026-10-17) | failing-first tests; all suites pass | **merged 2026-10-17**; live install: user |
 | J16 | 5 | Reopen → Settings window with a Pause switch; build copies out of Spotlight (§5.6; user 2026-10-17) | failing-first tests; all suites pass | **merged 2026-10-17**; live install: user |
+| J17 | 5 | Rename to LitDoc (§0): identity, paths, markers, debug names, icon, menu-bar leaf, install.sh migration | failing-first tests; all suites pass | live install + migration: **the user runs install.sh** |
+| J09d | 5 | screenshot-cleanup: LitDocBk + Caches/LitDoc (§0, §8) | cleanup tests | reinstall: user |
 
 Jobs may be split further if a worker struggles; record that in `JOBS.md`. Pushing / creating the GitHub
 repo only when the user asks.

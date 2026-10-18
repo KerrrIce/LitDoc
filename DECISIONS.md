@@ -134,6 +134,18 @@ Format: **Question** → **Decision** (job, date). *Why.* — how to change it i
     Workers now restore from that folder instead. — Change: tell me where you'd rather keep them, or to delete them
     when the project is done.
 
+32. **Menu-bar icon while paused (LitDoc)** → the leaf (`leaf.fill`) when running, the ⏸ circle (`pause.circle`) when
+    paused, as now. *A hollow leaf would be too subtle to tell apart at menu-bar size.* — Change: say which paused
+    look you prefer.
+33. **The project folder `~/Customization/cloppy`** (and a future GitHub repo name) → unchanged for now; only the
+    app is LitDoc. *Renaming the folder would break my Paseo workspace mid-project; we can rename it at the end.*
+34. **Your old log `~/Library/Logs/cloppy.log`** → kept as it is; LitDoc writes `~/Library/Logs/litdoc.log`.
+35. **How the switch-over happens** → `./install.sh` does it once, when you run it: removes the old Cloppy app and
+    LaunchAgent, moves settings.json and the pause state into LitDoc's folders (rewriting CloppyBk paths to
+    LitDocBk), renames `~/Documents/CloppyBk` to `~/Documents/LitDocBk` — **only if LitDocBk doesn't exist yet**
+    (otherwise both stay and it tells you) — and removes the old cache. Files in the folder keep their old marker,
+    which LitDoc still recognises. Running it twice is harmless.
+
 ## Hand checks waiting for the user
 
 From J06 (not yet installed — needs `./install.sh`):
@@ -159,3 +171,9 @@ From J16 (after the next Cloppy install):
       (hidden folder: ⌘⇧. in the picker). Then type "Cloppy" in Alfred → one entry → Enter → the Settings window
       opens, with "Pause automatic optimisation" at the top.
 - [ ] Toggle Pause there → the menu-bar icon (if you can see it) turns into ⏸ and back.
+From J17 + J09d (LitDoc — run both install scripts):
+- [ ] After `./install.sh`: LitDoc's leaf in the menu bar, the old Cloppy gone, `~/Documents/LitDocBk` holds your
+      files, Settings shows the same folders; macOS asks for Documents access once more → Allow.
+- [ ] Your Alfred clipboard panel: switch it to `com.lez.litdoc.optimised` / `com.lez.litdoc.restored`.
+- [ ] Alfred finds "LitDoc" (add `~/Library/Application Support/LitDoc` to Alfred's search scope, replacing the
+      Cloppy entry), with the green icon.
