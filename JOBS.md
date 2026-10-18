@@ -627,3 +627,15 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   but R4-front-not-cloppy passed → the user switched apps) → re-run J16 45/0. Side effects: only ~/Downloads/Blip.
 - Merged (see "Merge job/16-reopen-settings"). The user's Cloppy is quit (their own Quit at 12:00); one
   `./install.sh` brings J06–J16.
+
+## App icon options + Alfred still showing the build copy (2026-10-18)
+- User: "design icon options for the app. I will choose one from. Also, the build copy in …/cloppy/build/Cloppy.app
+  is still searchable by alfred." The user reinstalled at 12:02 (pid 70312): `build` is now a symlink to
+  `build.noindex`, and `mdfind 'kMDItemFSName == "Cloppy.app"'` lists only the installed app. LaunchServices still
+  registered the build copy and 28 deleted worktree/test paths → `lsregister -u` on the build copy (no files
+  touched); `-gc` left the dead entries (harmless). Remaining source = Alfred's application cache → user: Alfred
+  Preferences → Advanced → Clear Application Cache. If it persists, move the build output out of Alfred's reach.
+- Icon mock-ups (supervisor, visual work; not app code): `~/Customization/cloppy-qc/icons/` — render.swift (AppKit +
+  SF Symbols), option-1…6.png (1024 px), sheet.png (256/64/32/16 on light and dark). 1 Squeeze, 2 Shrink,
+  3 C monogram (recommended: most legible at 16 px), 4 Light doc, 5 Compress, 6 Drop. Waiting for the user's choice;
+  then refine it and have a worker add AppIcon.icns (iconutil) to build.sh/Info.plist.
