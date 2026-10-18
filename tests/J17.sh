@@ -26,6 +26,10 @@
 #   L6  running it again changes nothing (idempotent)
 #   L7  both CloppyBk and LitDocBk exist → both kept, a note printed, settings still moved
 #   L8  --print lists the migration and changes nothing
+#   L10 a forced build failure (a swiftc shim first on PATH — build.sh takes swiftc from
+#       PATH) → exit non-zero, the fake old layout byte-for-byte untouched, NO bootout of
+#       com.lez.cloppy (round 2: nothing old is touched before the build is known good)
+#   L11 a plist that fails lint (invalid UTF-8 extra argument) → the same
 #   L9  the real paths (old and new) are unchanged after the whole suite
 # + hygiene: no real drag-monitor line, every started instance stopped, fixtures unchanged.
 
@@ -504,6 +508,64 @@ L8_UNTOUCHED=1
 [[ $(head -c 512 "$FH3/Library/Logs/cloppy.log" | shasum -a 256 | awk '{print $1}') == $OLD_LOG_SHA3 ]] || L8_UNTOUCHED=0
 check L8-print $(( L8_RC == 0 && L8_LISTS && L8_SHIM_EMPTY && L8_UNTOUCHED )) \
   "--print rc=$L8_RC: mentions the migration ($L8_LISTS line groups), launchctl untouched ($L8_SHIM_EMPTY), the old layout is unchanged ($L8_UNTOUCHED)"
+
+# ---- L10/L11: a failing build or a plist that does not lint leaves the OLD Cloppy fully
+# untouched (round 2). The build is forced to fail with a swiftc shim first on PATH
+# (install.sh runs build.sh, whose swiftc comes from PATH — the same shim pattern as the
+# launchctl one); the lint failure comes from an invalid-UTF-8 extra argument (J10 N15B's
+# mechanism). In both cases the migration must not have run at all: the old layout hashes
+# identically and the shim log has NO bootout of com.lez.cloppy.
+
+snapshot_old_layout() {  # snapshot_old_layout <fake home> — one hash over every old-layout file (+ the marker)
+  local home=$1 f
+  {
+    find "$home/Library/LaunchAgents" "$home/Library/Application Support/Cloppy" \
+         "$home/Library/Caches/Cloppy" "$home/Documents/CloppyBk" "$home/Library/Logs" \
+         -type f 2>/dev/null | sort | while IFS= read -r f; do
+      print -r -- "$f $(shasum -a 256 -- "$f" | awk '{print $1}')"
+    done
+    xattr -p com.lez.cloppy.optimised "$home/Documents/CloppyBk/b.pdf" 2>/dev/null
+  } | shasum -a 256 | awk '{print $1}'
+}
+
+FAILBUILD=$S/shim-failbuild
+mkdir -p "$FAILBUILD"
+cat > "$FAILBUILD/swiftc" <<'EOF'
+#!/bin/zsh
+# J17 L10: force the build step to fail (build.sh takes swiftc from PATH)
+print -r -- "swiftc: simulated toolchain failure (J17 L10)" >&2
+exit 1
+EOF
+chmod +x "$FAILBUILD/swiftc"
+
+# L10: the build fails → nothing old may have been touched, no old-label bootout
+FH4=$S/fake4
+make_old_layout "$FH4"
+L10_BEFORE=$(snapshot_old_layout "$FH4")
+: > "$SHIMLOG"
+L10_OUT=$( cd "$ROOT" && PATH="$FAILBUILD:$SHIMDIR:$PATH" HOME="$FH4" \
+           J17_SHIM_LOG="$SHIMLOG" J17_TEST_PLIST="$FH4/Library/LaunchAgents/com.lez.litdoc.plist" \
+           ./install.sh 2>&1 )
+L10_RC=$?
+print -r -- "$L10_OUT" > "$S/l10-install.out"
+L10_UNTOUCHED=0; [[ $(snapshot_old_layout "$FH4") == "$L10_BEFORE" ]] && L10_UNTOUCHED=1
+L10_NO_BOOTOUT=$(( $(grep -c 'bootout gui/'"$(id -u)"'/com.lez.cloppy' "$SHIMLOG") == 0 ))
+check L10-build-fail-untouched $(( L10_RC != 0 && L10_UNTOUCHED && L10_NO_BOOTOUT )) \
+  "build failure: exit $L10_RC, old layout untouched=$L10_UNTOUCHED, old-label bootouts=$(grep -c 'bootout gui/'"$(id -u)"'/com.lez.cloppy' "$SHIMLOG") (need 0)"
+
+# L11: the plist does not lint (invalid UTF-8) → the same (the real build runs first, which
+# also restores the app bundle L10's failed build left unbuilt)
+FH5=$S/fake5
+make_old_layout "$FH5"
+L11_BEFORE=$(snapshot_old_layout "$FH5")
+: > "$SHIMLOG"
+L11_OUT=$(run_install "$FH5" "$FH5/Library/LaunchAgents/com.lez.litdoc.plist" -- $'--pasteboard a\xffb' 2>&1)
+L11_RC=$?
+print -r -- "$L11_OUT" > "$S/l11-install.out"
+L11_UNTOUCHED=0; [[ $(snapshot_old_layout "$FH5") == "$L11_BEFORE" ]] && L11_UNTOUCHED=1
+L11_NO_BOOTOUT=$(( $(grep -c 'bootout gui/'"$(id -u)"'/com.lez.cloppy' "$SHIMLOG") == 0 ))
+check L11-lint-fail-untouched $(( L11_RC != 0 && L11_UNTOUCHED && L11_NO_BOOTOUT )) \
+  "unlintable plist: exit $L11_RC, old layout untouched=$L11_UNTOUCHED, old-label bootouts=$(grep -c 'bootout gui/'"$(id -u)"'/com.lez.cloppy' "$SHIMLOG") (need 0)"
 
 # ---------------------------------------------------------------- L9: the real paths + hygiene
 
