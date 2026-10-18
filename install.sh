@@ -1,58 +1,71 @@
 #!/bin/zsh
-# Builds Cloppy (build.sh), installs the app plus a LaunchAgent, and starts it (PLAN.md §6).
+# Builds LitDoc (build.sh), installs the app plus a LaunchAgent, and starts it (PLAN.md §6,
+# §0). On a REAL install it first performs the one-time Cloppy → LitDoc migration (see
+# migrate_from_cloppy below): the old agent and app are removed, settings.json and
+# pause.json move over (CloppyBk paths rewritten to LitDocBk), ~/Documents/CloppyBk is
+# renamed to ~/Documents/LitDocBk (only if LitDocBk does not exist yet), the old cache is
+# removed; the old log ~/Library/Logs/cloppy.log stays. Idempotent: running it again finds
+# nothing left to migrate. --print shows the migration without doing anything.
 #
-#   ./install.sh              real install: app in ~/Library/Application Support/Cloppy/,
-#                             agent com.lez.cloppy in ~/Library/LaunchAgents, no --watch:
+#   ./install.sh              real install: app in ~/Library/Application Support/LitDoc/,
+#                             agent com.lez.litdoc in ~/Library/LaunchAgents, no --watch:
 #                             the app reads its monitored/output folders from settings.json
-#                             (the Settings window, Cmd-,); log ~/Library/Logs/cloppy.log
+#                             (the Settings window, Cmd-,); log ~/Library/Logs/litdoc.log
 #   ./install.sh --uninstall  boot the agent out and remove ONLY what install.sh created
 #                             (the app bundle, the plist, the test layout's launchd.out; the
 #                             prefix only if empty then) plus the fixed cache path
-#                             ~/Library/Caches/Cloppy; keeps the log, CloppyBk and
+#                             ~/Library/Caches/LitDoc; keeps the log, LitDocBk and
 #                             settings.json ("kept settings: …")
-#   ./install.sh --print      show the resolved paths, label and ProgramArguments; install
-#                             nothing, build nothing, touch nothing
+#   ./install.sh --print      show the resolved paths, label, ProgramArguments AND the
+#                             migration steps it would run; install nothing, build nothing,
+#                             touch nothing
 #
 # Test overrides (used by tests/J07.sh and tests/J10.sh; audit A03/A10):
 #   --label <label>   LaunchAgent label — ONLY together with --prefix (both or neither;
 #                     exit 64 otherwise, before anything is touched). With --prefix the
-#                     label must be com.lez.cloppy.<something>, never exactly com.lez.cloppy.
-#   --prefix <dir>    test layout: app at <dir>/Cloppy.app AND plist at <dir>/<label>.plist
+#                     label must be com.lez.litdoc.<something>, never exactly com.lez.litdoc.
+#   --prefix <dir>    test layout: app at <dir>/LitDoc.app AND plist at <dir>/<label>.plist
 #                     (i.e. NOT in ~/Library/LaunchAgents); the agent's stdout/stderr go to
 #                     <dir>/launchd.out. --watch must be given and must NOT resolve (through
 #                     existing symlinks) to ~/Documents/ScreenShots; any --cache-dir/--log/
-#                     --optimized-dir NOT given is appended under <dir>, and every effective
-#                     destination — --watch, the explicit AND appended --cache-dir/--log/
-#                     --optimized-dir/--pdf-dir/--settings-file — is refused when it equals
-#                     or lies inside a live location (audit C01, see the block below).
-#                     --print shows (and checks) exactly the same plan.
+#                     --optimized-dir/--pdf-dir/--settings-file NOT given is appended under
+#                     <dir>, and every effective destination — --watch, the explicit AND
+#                     appended --cache-dir/--log/--optimized-dir/--pdf-dir/--settings-file —
+#                     is refused when it equals or lies inside a live location (audit C01,
+#                     see the block below). --print shows (and checks) exactly the same plan.
+#                     A test layout NEVER runs the Cloppy migration (there is nothing to
+#                     migrate under a scratch prefix).
 #   --watch <dir>     watched folder — TEST LAYOUTS ONLY (with --label/--prefix; must
-#                     exist); without them it is refused: folders are set in Cloppy's
+#                     exist); without them it is refused: folders are set in LitDoc's
 #                     Settings window now (settings.json, job J11). Any --cache-dir/
 #                     --log/--optimized-dir not given lands under the prefix; one pointing
-#                     at (or inside) the real cache, log, CloppyBk or ScreenShots is refused
+#                     at (or inside) a real cache, log, LitDocBk or ScreenShots is refused
 #   -- <args…>        extra app arguments appended after the fixed ones (a test layout's
 #                     --debug-commands follows --watch <dir>). Each isolation-critical
 #                     option (--cache-dir, --log, --optimized-dir, --pdf-dir,
 #                     --settings-file) at most ONCE, and --watch never here (audit B01).
 #
 # A test layout's --prefix is resolved through existing symlinks (deepest existing
-# ancestor) and refused when it names ~/Library/Application Support/Cloppy, anything
-# inside it, or ~/Library/LaunchAgents — in install, uninstall and --print mode alike,
-# before any launchctl call or deletion; a --settings-file pointing at the real store is
-# refused the same way (audit B01).
+# ancestor) and refused when it names ~/Library/Application Support/Cloppy or
+# ~/Library/Application Support/LitDoc, anything inside them, or ~/Library/LaunchAgents —
+# in install, uninstall and --print mode alike, before any launchctl call or deletion; a
+# --settings-file pointing at a real store is refused the same way (audit B01).
 #
 # (audit C01) The same physical resolution covers EVERY effective resource destination of
 # a test layout — the --watch folder and the effective --cache-dir/--log/--optimized-dir/
 # --pdf-dir/--settings-file, the explicit extras AND the ones install.sh appends — and
 # refuses (exit 64, install/uninstall/print alike, before any launchctl call or deletion)
-# any that equals or lies inside a LIVE location: ~/Documents/ScreenShots,
-# ~/Documents/CloppyBk, ~/Library/Caches/Cloppy, ~/Library/Logs/cloppy.log,
-# ~/Library/Application Support/Cloppy (settings.json included) and ~/Library/LaunchAgents,
-# plus the folders the REAL settings.json lists today (monitored folders, both outputs —
-# read read-only): the app resolves path aliases and performs real IO at these
-# destinations, so a test plan naming one of them (however spelled) could process real
-# screenshots or write its results/logs/cache into the live install.
+# any that equals or lies inside a LIVE location. Since the LitDoc rename (J17, PLAN §0)
+# BOTH sets are live: the old Cloppy paths (~/Library/Application Support/Cloppy,
+# ~/Library/Caches/Cloppy, ~/Library/Logs/cloppy.log, ~/Documents/CloppyBk) — the old
+# install still exists until the migration has run — AND the new LitDoc ones
+# (~/Library/Application Support/LitDoc, ~/Library/Caches/LitDoc, ~/Library/Logs/litdoc.log,
+# ~/Documents/LitDocBk), plus ~/Documents/ScreenShots and ~/Library/LaunchAgents, plus the
+# folders the REAL settings.json files list today (LitDoc's, and Cloppy's while it still
+# exists — monitored folders, both outputs; read read-only): the app resolves path aliases
+# and performs real IO at these destinations, so a test plan naming one of them (however
+# spelled) could process real screenshots or write its results/logs/cache into the live
+# install.
 #
 # Every value that lands in the plist is XML-escaped (audit A10), and the new plist is
 # written to <plist>.tmp and `plutil -lint`ed BEFORE the old job is booted out — a plist
@@ -60,12 +73,12 @@
 set -euo pipefail
 
 SRC_DIR=${0:A:h}
-BUILD_APP="$SRC_DIR/build/Cloppy.app"
-LABEL=com.lez.cloppy
-PREFIX="$HOME/Library/Application Support/Cloppy"
+BUILD_APP="$SRC_DIR/build/LitDoc.app"
+LABEL=com.lez.litdoc
+PREFIX="$HOME/Library/Application Support/LitDoc"
 LAUNCHAGENTS="$HOME/Library/LaunchAgents"
 WATCH="$HOME/Documents/ScreenShots"
-LOG="$HOME/Library/Logs/cloppy.log"
+LOG="$HOME/Library/Logs/litdoc.log"
 MODE=install          # install | uninstall | print
 TEST_LAYOUT=0         # 1 = --label+--prefix given: app, plist and agent output live under $PREFIX
 GAVE_LABEL=0
@@ -73,19 +86,32 @@ GAVE_PREFIX=0
 GAVE_WATCH=0
 typeset -a EXTRA_ARGS
 
+# The OLD Cloppy install (still real until the user runs this script; PLAN §0/J17).
+OLD_LABEL=com.lez.cloppy
+OLD_PREFIX="$HOME/Library/Application Support/Cloppy"
+OLD_APP="$OLD_PREFIX/Cloppy.app"
+OLD_PLIST="$LAUNCHAGENTS/$OLD_LABEL.plist"
+OLD_SETTINGS="$OLD_PREFIX/settings.json"
+OLD_CACHE="$HOME/Library/Caches/Cloppy"
+OLD_OUT="$HOME/Documents/CloppyBk"
+NEW_SETTINGS="$PREFIX/settings.json"
+NEW_CACHE="$HOME/Library/Caches/LitDoc"
+NEW_OUT="$HOME/Documents/LitDocBk"
+
 usage() {
   cat <<'EOF'
 usage: ./install.sh [--print] [--uninstall] [--label <label> --prefix <dir>]
                      [--watch <dir>] [-- <extra app arguments…>]
 
-  --print            show the resolved paths/label/ProgramArguments; install nothing
+  --print            show the resolved paths/label/ProgramArguments and the Cloppy→LitDoc
+                     migration steps; install nothing
   --uninstall        boot out the agent; remove the plist, the app and the cache
   --label <label>    LaunchAgent label — only WITH --prefix, and then it must be
-                     com.lez.cloppy.<something> (never exactly com.lez.cloppy)
-  --prefix <dir>     test layout: app at <dir>/Cloppy.app, plist at <dir>/<label>.plist
+                     com.lez.litdoc.<something> (never exactly com.lez.litdoc)
+  --prefix <dir>     test layout: app at <dir>/LitDoc.app, plist at <dir>/<label>.plist
                      (never ~/Library/LaunchAgents); agent output at <dir>/launchd.out
   --watch <dir>      watched folder — test layouts only (with --label/--prefix);
-                     the real layout passes no --watch: Cloppy's folders live in
+                     the real layout passes no --watch: LitDoc's folders live in
                      settings.json (the Settings window, Cmd-,)
   -- <args…>         extra app arguments appended after the fixed ones
 EOF
@@ -125,11 +151,11 @@ fi
 (( GAVE_LABEL && GAVE_PREFIX )) && TEST_LAYOUT=1
 
 # J11: the real layout no longer passes --watch — the monitored and output folders are
-# configured in Cloppy's Settings window (settings.json). --watch stays a test-layout
+# configured in LitDoc's Settings window (settings.json). --watch stays a test-layout
 # requirement (the test agent must never watch the user's real folders or read/write the
 # real settings file).
 if (( GAVE_WATCH )) && (( ! TEST_LAYOUT )); then
-  echo "install.sh: --watch is only for test layouts (--label/--prefix); folders are set in Cloppy's Settings window now" >&2
+  echo "install.sh: --watch is only for test layouts (--label/--prefix); folders are set in LitDoc's Settings window now" >&2
   exit 64
 fi
 
@@ -151,7 +177,7 @@ resolved_path() {
   print -r -- "/${(j:/:)stack}"
 }
 
-# (audit B01) Physical resolution like Cloppy's Config.resolving: realpath of the DEEPEST
+# (audit B01) Physical resolution like LitDoc's Config.resolving: realpath of the DEEPEST
 # EXISTING ANCESTOR, with the not-yet-existing tail re-attached — so a --prefix that does
 # not exist yet still compares equal to its future real spelling, and a symlink alias
 # anywhere on the way (existing) is followed to what it actually names.
@@ -170,7 +196,7 @@ resolve_existing() {
 }
 
 # Refuse dangerous targets outright: a typo in --prefix/--watch must never delete, install
-# into or watch /, the home directory, ~/Library or ~/Documents — and only Cloppy's own
+# into or watch /, the home directory, ~/Library or ~/Documents — and only LitDoc's own
 # labels may be booted in or out.
 check_target() {  # check_target <flag name> <value>
   local what=$1 value=$2 resolved danger
@@ -188,27 +214,30 @@ check_target() {  # check_target <flag name> <value>
 }
 check_target --prefix "$PREFIX"
 (( GAVE_WATCH )) && check_target --watch "$WATCH"
-if [[ $LABEL != com.lez.cloppy* ]]; then
-  echo "install.sh: refusing: --label must start with com.lez.cloppy (got: $LABEL)" >&2
+if [[ $LABEL != com.lez.litdoc* ]]; then
+  echo "install.sh: refusing: --label must start with com.lez.litdoc (got: $LABEL)" >&2
   exit 64
 fi
 # (audit A03) the live label must never select a test layout — a test agent on
-# com.lez.cloppy would fight the real one over the same cache (and its plist would sit
+# com.lez.litdoc would fight the real one over the same cache (and its plist would sit
 # outside ~/Library/LaunchAgents, where nobody would find it again).
-if (( TEST_LAYOUT )) && [[ $LABEL == com.lez.cloppy ]]; then
-  echo "install.sh: refusing: with --prefix, --label must not be exactly com.lez.cloppy (the live label)" >&2
-  echo "  use a test label like com.lez.cloppy.test" >&2
+if (( TEST_LAYOUT )) && [[ $LABEL == com.lez.litdoc ]]; then
+  echo "install.sh: refusing: with --prefix, --label must not be exactly com.lez.litdoc (the live label)" >&2
+  echo "  use a test label like com.lez.litdoc.test" >&2
   exit 64
 fi
 
 # (audit B01) A TEST layout never touches the production destinations, however the prefix
 # is spelled: resolve it through existing symlinks (resolve_existing — an alias of
-# ~/Library/Application Support/Cloppy counts) and refuse it when it names the production
-# app folder, anything inside it, or ~/Library/LaunchAgents. This guards install, uninstall
-# (rm -rf "$APP") AND --print alike, before any launchctl call or deletion.
+# ~/Library/Application Support/LitDoc counts) and refuse it when it names a production
+# app folder, anything inside it, or ~/Library/LaunchAgents. Both the OLD (Cloppy) and the
+# NEW (LitDoc) app folders are production while the migration has not run (J17). This
+# guards install, uninstall (rm -rf "$APP") AND --print alike, before any launchctl call
+# or deletion.
 if (( TEST_LAYOUT )); then
   RESOLVED_PREFIX=$(resolve_existing "$PREFIX")
-  for PROD_DANGER in "$HOME/Library/Application Support/Cloppy" "$HOME/Library/LaunchAgents"; do
+  REAL_LITDOC_PREFIX="$HOME/Library/Application Support/LitDoc"
+  for PROD_DANGER in "$OLD_PREFIX" "$REAL_LITDOC_PREFIX" "$LAUNCHAGENTS"; do
     RESOLVED_DANGER=$(resolve_existing "$PROD_DANGER")
     if [[ $RESOLVED_PREFIX == "$RESOLVED_DANGER" || $RESOLVED_PREFIX == "$RESOLVED_DANGER"/* ]]; then
       echo "install.sh: refusing: test --prefix must not be $PROD_DANGER or inside it" >&2
@@ -218,8 +247,8 @@ if (( TEST_LAYOUT )); then
   done
 fi
 
-APP="$PREFIX/Cloppy.app"
-BIN="$APP/Contents/MacOS/Cloppy"
+APP="$PREFIX/LitDoc.app"
+BIN="$APP/Contents/MacOS/LitDoc"
 if (( TEST_LAYOUT )); then
   PLIST="$PREFIX/$LABEL.plist"       # never ~/Library/LaunchAgents in a test install
   STDOUT_LOG="$PREFIX/launchd.out"   # and the agent's output stays inside the prefix too
@@ -232,14 +261,14 @@ GUI="gui/$(id -u)"
 # (audit A03 + C01) A test layout never shares ANYTHING with the real install: its own
 # watch folder (never ~/Documents/ScreenShots), and cache/log/optimized dirs under the
 # prefix unless the caller isolates them elsewhere — never the real ones. C01 adds the
-# folders the REAL settings.json lists (monitored + both outputs) to the live locations
-# below; they are read READ-ONLY when the file exists.
+# folders the REAL settings.json files list (monitored + both outputs) to the live
+# locations below; they are read READ-ONLY when the files exist. J17: BOTH stores count —
+# LitDoc's own, and Cloppy's while the old install still exists.
 REAL_WATCH="$HOME/Documents/ScreenShots"
-REAL_CACHE="$HOME/Library/Caches/Cloppy"
-REAL_LOG="$HOME/Library/Logs/cloppy.log"
-REAL_OPT="$HOME/Documents/CloppyBk"   # the user renamed OptimizedPics (PLAN §1/§6)
-REAL_APP_SUPPORT="$HOME/Library/Application Support/Cloppy"
-REAL_SETTINGS="$REAL_APP_SUPPORT/settings.json"
+REAL_LITDOC_PREFIX="$HOME/Library/Application Support/LitDoc"   # the REAL app folder — NOT
+                                                                     # $PREFIX, which a test
+                                                                     # --prefix overwrites
+REAL_SETTINGS_FILES=("$NEW_SETTINGS" "$OLD_SETTINGS")
 
 # The value given to <flag> in EXTRA_ARGS ("--flag value"), empty when absent.
 extra_arg_value() {
@@ -295,9 +324,9 @@ if (( TEST_LAYOUT )) && [[ $MODE == install || $MODE == print ]]; then
   ARG_LOG=$(extra_arg_value --log)
   ARG_OPT=$(extra_arg_value --optimized-dir)
   # Anything not given moves under the prefix, so a test agent never writes into the real
-  # cache/log/CloppyBk either (append-only: given values are kept as they are).
+  # cache/log/LitDocBk either (append-only: given values are kept as they are).
   [[ -z $ARG_CACHE ]] && EXTRA_ARGS+=(--cache-dir "$PREFIX/cache")
-  [[ -z $ARG_LOG ]] && EXTRA_ARGS+=(--log "$PREFIX/cloppy.log")
+  [[ -z $ARG_LOG ]] && EXTRA_ARGS+=(--log "$PREFIX/litdoc.log")
   [[ -z $ARG_OPT ]] && EXTRA_ARGS+=(--optimized-dir "$PREFIX/opt")
 fi
 
@@ -311,13 +340,18 @@ fi
 typeset -a LIVE_LOCATIONS LIVE_RESOLVED
 LIVE_LOCATIONS=(
   "$REAL_WATCH"
-  "$REAL_OPT"
-  "$REAL_CACHE"
-  "$REAL_LOG"
-  "$REAL_APP_SUPPORT"
+  "$OLD_OUT"        # ~/Documents/CloppyBk   (the old install, still real until the migration)
+  "$NEW_OUT"        # ~/Documents/LitDocBk   (the new one, live from the first new install)
+  "$OLD_CACHE"      # ~/Library/Caches/Cloppy
+  "$NEW_CACHE"      # ~/Library/Caches/LitDoc
+  "$HOME/Library/Logs/cloppy.log"
+  "$LOG"            # ~/Library/Logs/litdoc.log
+  "$OLD_PREFIX"     # ~/Library/Application Support/Cloppy (settings.json included)
+  "$REAL_LITDOC_PREFIX"   # ~/Library/Application Support/LitDoc (settings.json included)
   "$LAUNCHAGENTS"
 )
-if [[ -r $REAL_SETTINGS ]]; then
+for REAL_SETTINGS in "${REAL_SETTINGS_FILES[@]}"; do
+  [[ -r $REAL_SETTINGS ]] || continue
   # The live store's folders, read READ-ONLY (a parse failure adds nothing); a missing
   # file simply leaves the fixed production paths above.
   while IFS= read -r LIVE_FROM_SETTINGS; do
@@ -337,7 +371,7 @@ for key in ("monitoredFolders", "pngOutputFolder", "pdfOutputFolder"):
     elif isinstance(value, str):
         print(value)
 ' "$REAL_SETTINGS" 2>/dev/null)
-fi
+done
 for LIVE in "${LIVE_LOCATIONS[@]}"; do
   LIVE_RESOLVED+=("$(resolve_existing "$LIVE")")
 done
@@ -362,17 +396,130 @@ if (( TEST_LAYOUT )); then
   done
 fi
 
+# ------------------------------------------------------------------ the Cloppy → LitDoc migration
+# One-time, REAL layout only, idempotent, every step printed (PLAN.md §0, DECISIONS #35).
+# Runs in install mode and does the work; --print mode shows the same steps WITHOUT doing
+# anything (and without a single launchctl call). A failing step stops the script (exit 66)
+# with a clear message — nothing further is changed.
+MIG_RUN=1            # 1 = do it (install); 0 = only print what would happen
+[[ $MODE == print ]] && MIG_RUN=0
+
+mig_say() {  # mig_say <step text> — one line per step, always
+  if (( MIG_RUN )); then
+    print -r -- "migrate: $1"
+  else
+    print -r -- "migrate (print only — nothing is done): would $1"
+  fi
+}
+mig_die() {  # a failed step: stop before anything else changes
+  echo "install.sh: migration failed: $1 — nothing further was changed; fix it and re-run ./install.sh" >&2
+  exit 66
+}
+
+migrate_from_cloppy() {
+  # ---- a. the old agent and app
+  if (( MIG_RUN )); then
+    if launchctl print "$GUI/$OLD_LABEL" >/dev/null 2>&1; then
+      mig_say "boot out the old LaunchAgent $OLD_LABEL"
+      launchctl bootout "$GUI/$OLD_LABEL" || mig_die "cannot boot out $OLD_LABEL"
+    else
+      print -r -- "migrate: old agent $OLD_LABEL not loaded"
+    fi
+  else
+    print -r -- "migrate (print only — nothing is done): would boot out the old agent $OLD_LABEL if loaded"
+  fi
+  if [[ -e $OLD_PLIST ]]; then
+    mig_say "remove the old plist $OLD_PLIST"
+    (( MIG_RUN )) && { rm -f "$OLD_PLIST" || mig_die "cannot remove $OLD_PLIST"; }
+  fi
+  if [[ -d $OLD_APP ]]; then
+    mig_say "remove the old app $OLD_APP"
+    (( MIG_RUN )) && { rm -rf "$OLD_APP" || mig_die "cannot remove $OLD_APP"; }
+  fi
+
+  # ---- b. settings.json (JSON-aware: CloppyBk paths become LitDocBk paths)
+  if [[ -f $OLD_SETTINGS && ! -f $NEW_SETTINGS ]]; then
+    mig_say "move settings.json to $NEW_SETTINGS, rewriting $OLD_OUT paths to $NEW_OUT"
+    if (( MIG_RUN )); then
+      python3 -I -c '
+import json, os, sys
+src, dst, old_out, new_out = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+with open(src) as f:
+    store = json.load(f)          # unreadable JSON stops the migration (mig_die below)
+def rewrite(path):
+    if path == old_out or path.startswith(old_out + "/"):
+        return new_out + path[len(old_out):]
+    return path
+if isinstance(store.get("monitoredFolders"), list):
+    store["monitoredFolders"] = [rewrite(x) if isinstance(x, str) else x
+                                 for x in store["monitoredFolders"]]
+for key in ("pngOutputFolder", "pdfOutputFolder"):
+    if isinstance(store.get(key), str):
+        store[key] = rewrite(store[key])
+os.makedirs(os.path.dirname(dst), exist_ok=True)
+with open(dst, "w") as f:
+    json.dump(store, f, indent=2, sort_keys=True)
+    f.write("\n")
+' "$OLD_SETTINGS" "$NEW_SETTINGS" "$OLD_OUT" "$NEW_OUT" \
+        || mig_die "cannot rewrite $OLD_SETTINGS (unreadable or unwritable)"
+      rm -f "$OLD_SETTINGS" || mig_die "cannot remove the old $OLD_SETTINGS"
+    fi
+  elif [[ -f $OLD_SETTINGS && -f $NEW_SETTINGS ]]; then
+    print -r -- "migrate: both settings files exist — keeping both ($OLD_SETTINGS left as it is)"
+  else
+    [[ -f $NEW_SETTINGS ]] && print -r -- "migrate: no old settings to move ($NEW_SETTINGS already in place)" \
+                                    || print -r -- "migrate: no old settings to move (none existed)"
+  fi
+  if [[ -d $OLD_PREFIX ]] && (( MIG_RUN )); then
+    # the folder itself goes only when nothing else is left in it
+    if rmdir "$OLD_PREFIX" 2>/dev/null; then
+      print -r -- "migrate: removed the empty $OLD_PREFIX"
+    else
+      print -r -- "migrate: kept $OLD_PREFIX (not empty — other files left as they are)"
+    fi
+  fi
+
+  # ---- c. pause.json (the pause state survives the rename), then the old cache
+  if [[ -f $OLD_CACHE/pause.json && ! -e $NEW_CACHE/pause.json ]]; then
+    mig_say "move pause.json to $NEW_CACHE/pause.json"
+    if (( MIG_RUN )); then
+      mkdir -p "$NEW_CACHE" || mig_die "cannot create $NEW_CACHE"
+      mv "$OLD_CACHE/pause.json" "$NEW_CACHE/pause.json" \
+        || mig_die "cannot move pause.json to $NEW_CACHE"
+    fi
+  elif [[ -e $NEW_CACHE/pause.json ]]; then
+    print -r -- "migrate: $NEW_CACHE/pause.json already exists — the old one goes with the old cache"
+  fi
+  if [[ -d $OLD_CACHE ]]; then
+    mig_say "remove the old cache $OLD_CACHE"
+    (( MIG_RUN )) && { rm -rf "$OLD_CACHE" || mig_die "cannot remove $OLD_CACHE"; }
+  fi
+
+  # ---- d. the output folder (files keep their old marker — still recognised, PLAN §0)
+  if [[ -d $OLD_OUT && ! -e $NEW_OUT ]]; then
+    mig_say "rename $OLD_OUT to $NEW_OUT (the files keep their old marker)"
+    (( MIG_RUN )) && { mv "$OLD_OUT" "$NEW_OUT" || mig_die "cannot rename $OLD_OUT to $NEW_OUT"; }
+  elif [[ -d $OLD_OUT && -e $NEW_OUT ]]; then
+    print -r -- "migrate: $OLD_OUT and $NEW_OUT both exist — left both as they are (settings keep what step b wrote)"
+  fi
+
+  # ---- e. the old log stays (DECISIONS #34)
+  if [[ -f $HOME/Library/Logs/cloppy.log ]]; then
+    print -r -- "migrate: kept the old log $HOME/Library/Logs/cloppy.log (LitDoc writes $LOG)"
+  fi
+}
+
 if [[ $MODE == print ]]; then
-  print "Cloppy install plan (--print installs nothing):"
+  print "LitDoc install plan (--print installs nothing):"
   print "  label:          $LABEL"
   print "  app:            $APP"
   print "  plist:          $PLIST"
   if (( TEST_LAYOUT )); then
     print "  watch folder:   $WATCH (test layout: --watch stays)"
   else
-    print "  settings file:  $PREFIX/settings.json (Cloppy's Settings window, Cmd-,)"
+    print "  settings file:  $PREFIX/settings.json (LitDoc's Settings window, Cmd-,)"
   fi
-  print "  agent stdout:   $STDOUT_LOG (the app's own log defaults to ~/Library/Logs/cloppy.log)"
+  print "  agent stdout:   $STDOUT_LOG (the app's own log defaults to ~/Library/Logs/litdoc.log)"
   print "  program arguments:"
   print "    $BIN"
   if (( TEST_LAYOUT )); then
@@ -380,6 +527,10 @@ if [[ $MODE == print ]]; then
     print "    $WATCH"
   fi
   for arg in "${EXTRA_ARGS[@]}"; do print "    $arg"; done
+  if (( ! TEST_LAYOUT )); then
+    print "  Cloppy → LitDoc migration (real layout only; nothing is done by --print):"
+    migrate_from_cloppy
+  fi
   exit 0
 fi
 
@@ -394,13 +545,13 @@ if [[ $MODE == uninstall ]]; then
   launchctl bootout "$GUI/$LABEL" 2>/dev/null || true   # out with the old job, if any
   # Remove ONLY what install.sh created (J07 QC #1): the app bundle, the plist, the test
   # layout's launchd.out — then the prefix only if it is empty now. A wrong --prefix can
-  # cost at most a Cloppy.app-shaped bundle, never the folder's other contents.
+  # cost at most a LitDoc.app-shaped bundle, never the folder's other contents.
   rm -rf "$APP"
   rm -f "$PLIST"
   (( TEST_LAYOUT )) && rm -f "$PREFIX/launchd.out"
   rmdir "$PREFIX" 2>/dev/null || true
   if (( ! TEST_LAYOUT )); then
-    rm -rf "$HOME/Library/Caches/Cloppy"   # work/clipboard caches; a fixed path, never $PREFIX
+    rm -rf "$HOME/Library/Caches/LitDoc"   # work/clipboard caches; a fixed path, never $PREFIX
   fi
   print "Uninstalled:"
   print "  booted out LaunchAgent $LABEL"
@@ -412,8 +563,8 @@ if [[ $MODE == uninstall ]]; then
   else
     print "  removed $PREFIX (was empty)"
   fi
-  (( TEST_LAYOUT )) || print "  removed ~/Library/Caches/Cloppy"
-  print "  kept: the log ($HOME/Library/Logs/cloppy.log) and ~/Documents/CloppyBk"
+  (( TEST_LAYOUT )) || print "  removed ~/Library/Caches/LitDoc"
+  print "  kept: the log ($HOME/Library/Logs/litdoc.log) and ~/Documents/LitDocBk"
   # J11: the settings (monitored/output folders) survive an uninstall — reinstalling
   # picks them up again. The file sits in $PREFIX, which the rmdir above spares whenever
   # it is not empty.
@@ -421,9 +572,23 @@ if [[ $MODE == uninstall ]]; then
   exit 0
 fi
 
-# MODE == install. Order (audit A10): build → write the NEW plist to a temp file → lint it
-# → only then boot out the old job → install the app → move the plist into place →
-# bootstrap. A plist that does not lint exits before anything is touched.
+# MODE == install. Order (audit A10): migrate (real layout) → build → write the NEW plist
+# to a temp file → lint it → only then boot out the old job → install the app → move the
+# plist into place → bootstrap. A plist that does not lint exits before anything is
+# touched. The migration runs FIRST: the old agent must be gone before the new one starts
+# (they would share the watched folder), and its files are gone by then regardless of what
+# the later steps do.
+
+if (( ! TEST_LAYOUT )); then
+  MIG_FOUND=0   # anything old left? (for the "nothing to migrate" note)
+  [[ -e $OLD_PLIST || -d $OLD_APP || -f $OLD_SETTINGS || -d $OLD_CACHE || -d $OLD_OUT ]] && MIG_FOUND=1
+  if (( MIG_FOUND )); then
+    print "One-time Cloppy → LitDoc migration (every step printed; a failure stops the script):"
+    migrate_from_cloppy
+  else
+    print "migrate: nothing to migrate from Cloppy (no old install found)"
+  fi
+fi
 
 print "Building $BUILD_APP …"
 "$SRC_DIR/build.sh" >/dev/null
@@ -500,7 +665,7 @@ print "  plist:          $PLIST"
 if (( TEST_LAYOUT )); then
   print "  watch folder:   $WATCH"
 else
-  print "  settings file:  $PREFIX/settings.json (Cloppy's Settings window, Cmd-,)"
+  print "  settings file:  $PREFIX/settings.json (LitDoc's Settings window, Cmd-,)"
 fi
 print "  agent stdout:   $STDOUT_LOG"
 plutil -p "$PLIST" >/dev/null   # the plist we just moved must parse
