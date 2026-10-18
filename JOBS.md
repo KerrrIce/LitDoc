@@ -655,3 +655,12 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   against main's script under a fake HOME (main would otherwise fall back to real paths). Supervisor: diff = paths
   only; own run 36/0. Merged in screenshot-cleanup. Install AFTER LitDoc's install (which moves the folder).
 - Side-effect baseline re-taken (the user's reinstall 2026-10-18 12:02, pid 70312).
+- J17 round 1 report (`30023ad` … `bc9cb4c`): rename done; worker's final run 966/0 over 13 suites; real old install
+  unchanged. Supervisor: built LitDoc.app checked (Info.plist identity com.lez.litdoc / LitDoc / 0.2.0 /
+  CFBundleIconFile AppIcon, icon rendered via NSWorkspace = the green "Light doc"). Review: the migration ran BEFORE
+  the build and plist lint → a failed build would leave the user with no app → round 2 (build + lint first, then
+  migrate; L10/L11 tests).
+- 2026-10-18: user "pause the job" → `cancel_agent` on the J17 worker during round 2 (it had reported J17 49/0 with
+  the reorder; the installer suites not yet run). State: install.sh + tests/J17.sh changed, UNCOMMITTED in the J17
+  worktree; no leftover test processes or test agents (only the live Cloppy, pid 70312). Resume = send_agent_prompt to
+  agent aaca5313 to commit round 2 and run J07/J10/J16 + J17, then supervisor QC + merge.
