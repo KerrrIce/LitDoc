@@ -1,12 +1,12 @@
 #!/bin/zsh
-# J16 — reach Cloppy without its menu-bar icon (PLAN.md §5.6 "Reaching Cloppy without the
+# J16 — reach LitDoc without its menu-bar icon (PLAN.md §5.6 "Reaching LitDoc without the
 # menu-bar icon" + §4 Single-instance row, DECISIONS #30; brief
 # ~/Customization/cloppy-qc/briefs/J16.md; user 2026-10-17: "Yes, add both"). Scratch
-# folder /tmp/cloppy-J16 only; the named pasteboard com.lez.cloppy.test-J16 keeps
+# folder /tmp/cloppy-J16 only; the named pasteboard com.lez.litdoc.test-J16 keeps
 # everything off the real clipboard. Every instance runs in COMMAND-LINE mode
 # (--watch/--optimized-dir — which proves the new Pause switch works there too) with its
 # own scratch cache/log, --debug-no-drag-monitor and --debug-no-activate (a window may
-# open at any moment here). The REAL Cloppy (LaunchAgent com.lez.cloppy) was QUIT by the
+# open at any moment here). The REAL LitDoc (LaunchAgent com.lez.cloppy) was QUIT by the
 # user — it must stay exactly that way; its settings.json sha is recorded and verified at
 # the end. No test ever opens an app through LaunchServices (that could reach the user's
 # copy); the reopen path is driven by the `reopen` debug command instead. Tests stop only
@@ -28,8 +28,8 @@
 #       the toggle shows off); a PNG arriving after the resume IS optimised
 #   S   snapshots of the Settings window with the Pause switch on and off (snap/) — the
 #       two must differ (the switch renders differently)
-#   B   build.sh writes build.noindex/Cloppy.app; build is a symlink resolving to it (so
-#       every existing build/Cloppy.app path keeps working); the binary runs; mdfind
+#   B   build.sh writes build.noindex/LitDoc.app; build is a symlink resolving to it (so
+#       every existing build/LitDoc.app path keeps working); the binary runs; mdfind
 #       lists no build copy under the worktree (Spotlight ignores *.noindex)
 # + hygiene: the real agent still quit / unchanged, the real settings.json sha unchanged,
 #   every started instance stopped, no real drag-monitor line, scratch caches only, log
@@ -39,14 +39,14 @@
 set -u
 
 ROOT=${0:A:h:h}   # …/tests/J16.sh → repository root (build.sh, Sources/, install.sh, build/)
-APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"   # via the build symlink (B checks it)
+APP_BIN="$ROOT/build/LitDoc.app/Contents/MacOS/LitDoc"   # via the build symlink (B checks it)
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J16
-PBNAME=com.lez.cloppy.test-J16
-LOG=$S/cloppy.log
+PBNAME=com.lez.litdoc.test-J16
+LOG=$S/litdoc.log
 SNAP=$S/snap
 REAL_LABEL=com.lez.cloppy
-REAL_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"
+REAL_SETTINGS="$HOME/Library/Application Support/LitDoc/settings.json"
 
 PASS=0
 FAIL=0
@@ -99,7 +99,7 @@ pause_json_field() {  # pause_json_field <file> <expr over d> — with d = the d
   python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$1" "$2"
 }
 
-tagged() { [[ $(xattr -p com.lez.cloppy.optimised "$1" 2>/dev/null) == true ]] }
+tagged() { [[ $(xattr -p com.lez.litdoc.optimised "$1" 2>/dev/null) == true ]] }
 
 # Any exit path stops every instance THIS test started (an orphan would keep answering the
 # same debug channel after the script is gone).
@@ -112,7 +112,7 @@ trap cleanup_instances EXIT
 
 STARTED_AT_COUNT=0
 start_app() {  # start_app [extra args…] — command-line mode, every path under $S
-  STARTED_AT_COUNT=$(grep -c 'started Cloppy' "$LOG")
+  STARTED_AT_COUNT=$(grep -c 'started LitDoc' "$LOG")
   "$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache" --log "$LOG" \
     --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 \
     --debug-commands --debug-dry-open --debug-no-drag-monitor --debug-no-activate "$@" \
@@ -142,18 +142,18 @@ stop_app_checked() {  # stop_app_checked <id> — SIGTERM: exit 0 + a new "stopp
   check "$id-sigterm-stopped-line" $(( after > before )) "stopped line logged (before=$before after=$after)"
 }
 
-wait_started() {  # the NEXT "started Cloppy" line AND its debug observer (AGENTS lesson:
+wait_started() {  # the NEXT "started LitDoc" line AND its debug observer (AGENTS lesson:
   # a pid exists before the observer is registered; a command posted in between is lost)
   local before=$STARTED_AT_COUNT after
   local timeout=${1:-15}
   local waited=0
   while (( waited < timeout )); do
-    after=$(grep -c 'started Cloppy' "$LOG")
+    after=$(grep -c 'started LitDoc' "$LOG")
     (( after > before )) && break
     sleep 0.25
     waited=$(( waited + 0.25 ))
   done
-  after=$(grep -c 'started Cloppy' "$LOG")
+  after=$(grep -c 'started LitDoc' "$LOG")
   (( after > before )) || return 1
   wait_for "debug commands enabled" 5
 }
@@ -209,7 +209,7 @@ second_launch() {  # second_launch <id> [extra app args…] — starts a second 
 
 # ---------------------------------------------------------------- setup
 
-# The REAL Cloppy was QUIT by the user (2026-10-17): record that state read-only — the
+# The REAL LitDoc was QUIT by the user (2026-10-17): record that state read-only — the
 # last section proves this suite never started it and nothing changed its settings.
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
@@ -217,8 +217,13 @@ if [[ -n $REAL_AGENT_PID ]]; then
 else
   print "info: real agent com.lez.cloppy not running (the user quit it) — it must still be quit at the end"
 fi
+# J17: BOTH stores are guarded — the old Cloppy one is the live file until the user runs
+# the new install.sh; the LitDoc one appears with the migration.
+REAL_OLD_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"
 REAL_SETTINGS_SHA0=none
 [[ -f $REAL_SETTINGS ]] && REAL_SETTINGS_SHA0=$(sha "$REAL_SETTINGS")
+REAL_OLD_SETTINGS_SHA0=none
+[[ -f $REAL_OLD_SETTINGS ]] && REAL_OLD_SETTINGS_SHA0=$(sha "$REAL_OLD_SETTINGS")
 
 # A previous run aborted mid-flight can leave an instance answering the same debug channel
 # with the same scratch paths; its unique --pasteboard name identifies it. Stop it.
@@ -269,7 +274,7 @@ FRONT1=$(lsappinfo front 2>/dev/null)   # sampled BEFORE the second launch: the 
                                          # not change the front app (--debug-no-activate)
 R1_OUT=$(second_launch r1-second --debug-as-user-launch)
 R1_RC=${R1_OUT##*rc }
-R1_MSG=0; grep -q "another Cloppy is running on $S/cache" "$S/r1-second-stderr.log" && R1_MSG=1
+R1_MSG=0; grep -q "another LitDoc is running on $S/cache" "$S/r1-second-stderr.log" && R1_MSG=1
 check R1-second-exits75 $(( R1_RC == 75 && R1_MSG )) \
   "by-hand second instance on the same cache: exit $R1_RC, stderr: $(head -1 "$S/r1-second-stderr.log")"
 if wait_for "settings opened (second launch)" 10; then
@@ -282,9 +287,9 @@ DUMP=$(settings_dump)
 check R1-window-visible $(( $(settings_field "$DUMP" window) == 1 )) \
   "the running instance's Settings window is up (dump window=$(settings_field "$DUMP" window), need 1)"
 # The front app must be untouched by the open (--debug-no-activate). Two views of it: the
-# front app's bundle is NOT Cloppy (race-free — this is what activation would change) and
+# front app's bundle is NOT LitDoc (race-free — this is what activation would change) and
 # it is the same app as before the launch (one retry: the user may switch apps on this Mac
-# at any moment; a retry pair that is stable and still not Cloppy was their switch, not ours).
+# at any moment; a retry pair that is stable and still not LitDoc was their switch, not ours).
 sleep 1.2
 FRONT1B=$(lsappinfo front 2>/dev/null)
 R1_SAME=0; [[ -n $FRONT1 && $FRONT1 == $FRONT1B ]] && R1_SAME=1
@@ -297,7 +302,7 @@ fi
 R1_BUNDLE=$(front_bundle)
 R1_NOTCLOPPY=0; [[ -n $R1_BUNDLE && $R1_BUNDLE != *com.lez.cloppy* ]] && R1_NOTCLOPPY=1
 check R1-front-not-cloppy $R1_NOTCLOPPY \
-  "the front app after the open is not Cloppy: ${R1_BUNDLE:-none} (--debug-no-activate never activates Cloppy)"
+  "the front app after the open is not LitDoc: ${R1_BUNDLE:-none} (--debug-no-activate never activates LitDoc)"
 check R1-front-unchanged $R1_SAME \
   "front app stable across the second launch and the window opening (${FRONT1:-none} -> ${FRONT1B:-none})"
 
@@ -322,7 +327,7 @@ check R2-no-window $(( $(settings_field "$DUMP" window) == 0 \
 # ================================================================ R3 launchd (XPC_SERVICE_NAME) opens nothing
 
 SECOND_LINES2=$(count_log "settings opened (second launch)")
-SECOND_ENV=(XPC_SERVICE_NAME=com.lez.cloppy.test-J16)   # look exactly like a launchd child
+SECOND_ENV=(XPC_SERVICE_NAME=com.lez.litdoc.test-J16)   # look exactly like a launchd child
 R3_OUT=$(second_launch r3-second --debug-as-user-launch)
 SECOND_ENV=( )
 R3_RC=${R3_OUT##*rc }
@@ -361,7 +366,7 @@ fi
 R4_BUNDLE=$(front_bundle)
 R4_NOTCLOPPY=0; [[ -n $R4_BUNDLE && $R4_BUNDLE != *com.lez.cloppy* ]] && R4_NOTCLOPPY=1
 check R4-front-not-cloppy $R4_NOTCLOPPY \
-  "the front app after reopen is not Cloppy: ${R4_BUNDLE:-none}"
+  "the front app after reopen is not LitDoc: ${R4_BUNDLE:-none}"
 check R4-front-unchanged $R4_SAME \
   "front app stable across the reopen (${FRONT4:-none} -> ${FRONT4B:-none})"
 settings_cmd close
@@ -454,15 +459,15 @@ stop_app_checked R5-stop
 
 B_BUILD=$(cd "$ROOT" && ./build.sh 2>&1)
 check B-build-ok $(( $? == 0 )) "./build.sh: $(print -r -- "$B_BUILD" | tail -1)"
-B_DIR=0; [[ -d $ROOT/build.noindex/Cloppy.app && -x $ROOT/build.noindex/Cloppy.app/Contents/MacOS/Cloppy ]] && B_DIR=1
-check B-noindex-dir $B_DIR "build.noindex/Cloppy.app exists with its executable ($(ls $ROOT/build.noindex/Cloppy.app/Contents/MacOS/ 2>/dev/null))"
+B_DIR=0; [[ -d $ROOT/build.noindex/LitDoc.app && -x $ROOT/build.noindex/LitDoc.app/Contents/MacOS/LitDoc ]] && B_DIR=1
+check B-noindex-dir $B_DIR "build.noindex/LitDoc.app exists with its executable ($(ls $ROOT/build.noindex/LitDoc.app/Contents/MacOS/ 2>/dev/null))"
 B_LINK=0; [[ -L $ROOT/build ]] && B_LINK=1
 check B-build-symlink $B_LINK "build is a symlink: $(ls -ld $ROOT/build | sed 's/.*build -> //' 2>/dev/null)"
 B_RESOLVE=0
-[[ $(realpath "$ROOT/build/Cloppy.app" 2>/dev/null) == "$ROOT/build.noindex/Cloppy.app" ]] && B_RESOLVE=1
+[[ $(realpath "$ROOT/build/LitDoc.app" 2>/dev/null) == "$ROOT/build.noindex/LitDoc.app" ]] && B_RESOLVE=1
 check B-build-resolves $B_RESOLVE \
-  "build/Cloppy.app resolves to build.noindex/Cloppy.app ($(realpath "$ROOT/build/Cloppy.app" 2>/dev/null))"
-B_HELP=$("$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy" --help 2>&1 | head -1)
+  "build/LitDoc.app resolves to build.noindex/LitDoc.app ($(realpath "$ROOT/build/LitDoc.app" 2>/dev/null))"
+B_HELP=$("$ROOT/build/LitDoc.app/Contents/MacOS/LitDoc" --help 2>&1 | head -1)
 check B-binary-runs $(( $? == 0 )) "the binary runs: --help -> '$B_HELP'"
 # Spotlight must not list any build copy under the worktree: *.noindex folders are not
 # indexed. Give the index a short settle time (fs events land quickly, but not instantly);
@@ -471,8 +476,8 @@ MD_HITS=""
 MD_TRIES=0
 while (( MD_TRIES < 5 )); do
   MD_HITS=""
-  for p in ${(f)$(mdfind -onlyin "$ROOT" 'kMDItemFSName == "Cloppy.app"' 2>/dev/null)}; do
-    [[ $(realpath "$p" 2>/dev/null) == "$ROOT/build.noindex/Cloppy.app" ]] && MD_HITS="$MD_HITS $p"
+  for p in ${(f)$(mdfind -onlyin "$ROOT" 'kMDItemFSName == "LitDoc.app"' 2>/dev/null)}; do
+    [[ $(realpath "$p" 2>/dev/null) == "$ROOT/build.noindex/LitDoc.app" ]] && MD_HITS="$MD_HITS $p"
   done
   [[ -z $MD_HITS ]] && break
   sleep 3
@@ -497,13 +502,19 @@ if [[ $REAL_SETTINGS_SHA0 == none ]]; then
 elif [[ $(sha "$REAL_SETTINGS") == $REAL_SETTINGS_SHA0 ]]; then
   Z_SETTINGS=1
 fi
-check Z-real-settings $Z_SETTINGS \
-  "the REAL settings.json untouched by this suite (sha ${REAL_SETTINGS_SHA0:0:12}…)"
+Z_OLD_SETTINGS=0
+if [[ $REAL_OLD_SETTINGS_SHA0 == none ]]; then
+  [[ ! -e $REAL_OLD_SETTINGS ]] && Z_OLD_SETTINGS=1
+elif [[ $(sha "$REAL_OLD_SETTINGS") == $REAL_OLD_SETTINGS_SHA0 ]]; then
+  Z_OLD_SETTINGS=1
+fi
+check Z-real-settings $(( Z_SETTINGS && Z_OLD_SETTINGS )) \
+  "the REAL settings stores untouched by this suite (new: ${REAL_SETTINGS_SHA0:0:12}…, old: ${REAL_OLD_SETTINGS_SHA0:0:12}…)"
 
-BAD_CACHES=$(grep 'started Cloppy' "$LOG" | grep -vc 'cache=/tmp/cloppy-J16' || true)
+BAD_CACHES=$(grep 'started LitDoc' "$LOG" | grep -vc 'cache=/tmp/cloppy-J16' || true)
 check Z-scratch-caches $(( BAD_CACHES == 0 )) \
   "$BAD_CACHES instance(s) ran outside the scratch cache ($S) — the real cache was never used"
-BAD_MONITOR=$(grep 'started Cloppy' "$LOG" | grep -vc 'noDragMonitor=true' || true)
+BAD_MONITOR=$(grep 'started LitDoc' "$LOG" | grep -vc 'noDragMonitor=true' || true)
 check Z-no-drag-monitor $(( BAD_MONITOR == 0 && $(count_log "drag monitor started (pasteboard=drag)") == 0 )) \
   "$BAD_MONITOR started line(s) without the flag; $(count_log 'drag monitor started (pasteboard=drag)') real drag-monitor line(s)"
 
@@ -517,7 +528,7 @@ done
 check Z-nothing-running $(( LEFT == 0 )) "every instance this test started has exited (still running:${LEFT_DETAIL:- none})"
 STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
 # The sandbox_extension_* lines are the test harness's own exec bookkeeping (the seatbelt
-# parent handing file extensions to the child), not Cloppy's output — the same noise family
+# parent handing file extensions to the child), not LitDoc's output — the same noise family
 # J15 filters; it appears only when the suite runs from inside a sandboxed shell.
 STDERR_LEFT=$(grep -v '^sandbox_extension_' "$S/app-stderr.log" | wc -c | tr -d ' ')
 check Z-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \

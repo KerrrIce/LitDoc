@@ -1,11 +1,11 @@
 #!/bin/zsh
 # J06 — PDFs on the drop zone + the re-drop skip rule (PLAN.md §5.3, §5.5; brief
 # /tmp/cloppy-qc/briefs/J06.md). Scratch folder /tmp/cloppy-J06 only; the named pasteboards
-# com.lez.cloppy.test-J06 (results) and com.lez.cloppy.test-J06-drag (the drag source) keep
+# com.lez.litdoc.test-J06 (results) and com.lez.litdoc.test-J06-drag (the drag source) keep
 # everything off the real clipboard and the REAL drag pasteboard. Every instance runs
 # --debug-no-drag-monitor and either its own --settings-file under /tmp or command-line mode
 # (--watch/--optimized-dir/--pdf-dir), so the REAL settings.json is never touched. The REAL
-# Cloppy (LaunchAgent com.lez.cloppy) stays untouched: its pid is recorded read-only at the
+# LitDoc (LaunchAgent com.lez.cloppy) stays untouched: its pid is recorded read-only at the
 # start and verified at the end. The four test PDFs are copied READ-ONLY out of ~/Academía
 # into the scratch folder first — the originals' sha256/size/dates are verified unchanged at
 # the end. Tests stop only the instances they started (and, in P7, the fake gs it planted).
@@ -37,18 +37,18 @@
 #   P8  zone: drag-moved with a PDF URL → visible; a mixed PNG + PDF drop → both handled,
 #       ONE clipboard write with BOTH results in drop order (§5.7, J15 "All results
 #       together": PNG item + PDF file item)
-#   P9  re-drop: a marked PNG and a marked PDF dropped → two "Already optimised by Cloppy"
+#   P9  re-drop: a marked PNG and a marked PDF dropped → two "Already optimised by LitDoc"
 #       cards (buttons Close|Show in Finder), nothing new written, two log lines
 #   P10 a symlink to a PDF → ignored at the door (lstat regular required, J13), target unchanged
 #   P11 PDF and PNG outputs set to different folders (settings pdf-out) → each lands in
 #       its own folder
 #   C1–C4  the clipboard contract (§5.7, round 2): C1 a screenshot's item has EXACTLY
-#       public.png + public.file-url + public.utf8-plain-text + com.lez.cloppy.optimised,
+#       public.png + public.file-url + public.utf8-plain-text + com.lez.litdoc.optimised,
 #       naming the published copy, and "marked before copied" is proven by the
 #       --debug-commands hook that logs the marker state AT the moment of the write
 #       ("clipboard write: marker present …"); C2 the same for a dropped PNG; C3 a PDF
 #       drop → file item (file-url + path + marker, NO data types); C4 Restore original →
-#       com.lez.cloppy.restored present, the optimised type ABSENT, the ORIGINAL's bytes
+#       com.lez.litdoc.restored present, the optimised type ABSENT, the ORIGINAL's bytes
 #   L1–L4  card legibility without eyes (round 2): over an all-white picture (white PNG
 #       fixture, blank white PDF page) the caption band's mean luminance ≤ 0.35, the text
 #       lines lie inside the text area (marginok=1, widest ≤ 352 px at 2×) and the PDF
@@ -65,12 +65,12 @@ set -u
 zmodload zsh/datetime   # EPOCHREALTIME for the latency checks (P1/P6/P8)
 
 ROOT=${0:A:h:h}   # …/tests/J06.sh → repository root (build.sh, Sources/, build/)
-APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
+APP_BIN="$ROOT/build/LitDoc.app/Contents/MacOS/LitDoc"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J06
-PBNAME=com.lez.cloppy.test-J06
-DRAGPB=com.lez.cloppy.test-J06-drag
-LOG=$S/cloppy.log
+PBNAME=com.lez.litdoc.test-J06
+DRAGPB=com.lez.litdoc.test-J06-drag
+LOG=$S/litdoc.log
 SNAP=$S/snap
 REAL_LABEL=com.lez.cloppy
 QPDF=/opt/homebrew/bin/qpdf
@@ -142,7 +142,7 @@ trap cleanup_instances EXIT
 
 STARTED_AT_COUNT=0
 start_app() {  # start_app [extra args…] — every path under $S, own settings/pasteboards
-  STARTED_AT_COUNT=$(grep -c 'started Cloppy' "$LOG")
+  STARTED_AT_COUNT=$(grep -c 'started LitDoc' "$LOG")
   "$APP_BIN" --cache-dir "$S/cache" --log "$LOG" \
     --pasteboard "$PBNAME" --rescan-interval 5 --debug-commands \
     --debug-dry-open --debug-no-drag-monitor --drag-pasteboard "$DRAGPB" "$@" \
@@ -172,18 +172,18 @@ stop_app_checked() {  # stop_app_checked <id> — SIGTERM: exit 0 + a new "stopp
   check "$id-sigterm-stopped-line" $(( after > before )) "stopped line logged (before=$before after=$after)"
 }
 
-wait_started() {  # the NEXT "started Cloppy" line AND its debug observer (AGENTS lesson:
+wait_started() {  # the NEXT "started LitDoc" line AND its debug observer (AGENTS lesson:
   # a pid exists before the observer is registered; a command posted in between is lost)
   local before=$STARTED_AT_COUNT after
   local timeout=${1:-15}
   local waited=0
   while (( waited < timeout )); do
-    after=$(grep -c 'started Cloppy' "$LOG")
+    after=$(grep -c 'started LitDoc' "$LOG")
     (( after > before )) && break
     sleep 0.25
     waited=$(( waited + 0.25 ))
   done
-  after=$(grep -c 'started Cloppy' "$LOG")
+  after=$(grep -c 'started LitDoc' "$LOG")
   (( after > before )) || return 1
   wait_for "debug commands enabled" 5
 }
@@ -239,7 +239,7 @@ parse_compressed() {  # parse_compressed <path>
 
 # ---------------------------------------------------------------- setup
 
-# The REAL Cloppy runs for the user right now (com.lez.cloppy). Record its pid read-only;
+# The REAL LitDoc runs for the user right now (com.lez.cloppy). Record its pid read-only;
 # the last section proves it never changed. Everything below uses only scratch paths.
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
@@ -361,8 +361,8 @@ for i in 0 1 2 3; do
   fi
   check "P1-$n-saving" $PCT_OK "−$C_PCT % (research: paper −25, thesis −52, manual −65, tng: smaller — file changed since)"
   check "P1-$n-no-warning" $(( ${#C_WARN} == 0 )) "no warning on the line (warn='${C_WARN}')"
-  TAG=0; [[ $(xattr -p com.lez.cloppy.optimised "$PDFFOUT/$n.pdf" 2>/dev/null) == true ]] && TAG=1
-  check "P1-$n-copy-tagged" $TAG "the copy carries com.lez.cloppy.optimised"
+  TAG=0; [[ $(xattr -p com.lez.litdoc.optimised "$PDFFOUT/$n.pdf" 2>/dev/null) == true ]] && TAG=1
+  check "P1-$n-copy-tagged" $TAG "the copy carries com.lez.litdoc.optimised"
   sleep 0.4; dump_now   # let the result event land, then check THIS card
   index_of_file "$n.pdf"
   CARD_OK=0
@@ -398,7 +398,7 @@ for i in 0 1 2 3; do
      && $(stat -f '%B' "$f") == ${ORIG_BIRTH[$(( i + 1 ))]} \
      && $(stat -f '%m' "$f") == ${ORIG_MTIME[$(( i + 1 ))]} \
      && "$(xattr_names "$f")" == "$(print -r -- "${ORIG_XATTRS[$(( i + 1 ))]}")" ]] && OK=1
-  NOMARK=1; xattr -p com.lez.cloppy.optimised "$f" >/dev/null 2>&1 && NOMARK=0
+  NOMARK=1; xattr -p com.lez.litdoc.optimised "$f" >/dev/null 2>&1 && NOMARK=0
   check "P1-${ACAD_KEYS[$(( i + 1 ))]}-original-untouched" $(( OK && NOMARK )) \
     "original: sha/size/birth/mtime/xattrs unchanged ($OK) and no marker ($NOMARK)"
 done
@@ -451,7 +451,7 @@ P1_CLIP=0
       && $(pbfield "$PB1" item3-string) == "$PDFFOUT/手册2023.pdf" \
       && $(pbfield "$PB1" item3-marker) == true ]] && P1_CLIP=1
 P1_TYPES=$(print -r -- "$PB1" | sed -n 's/^item0-types=//p')
-P1_NOTYPES=0; [[ $P1_TYPES == "com.lez.cloppy.optimised,public.file-url,public.utf8-plain-text" ]] && P1_NOTYPES=1
+P1_NOTYPES=0; [[ $P1_TYPES == "com.lez.litdoc.optimised,public.file-url,public.utf8-plain-text" ]] && P1_NOTYPES=1
 check P1-clipboard-batch $(( P1_CLIP && P1_NOTYPES )) \
   "ONE write with all four PDF copies as file items, in drop order (types: $P1_TYPES; no data types)"
 check P1-batch-line $(( $(count_log "clipboard: 4 results of a 4-file drop") == 1 )) \
@@ -481,10 +481,10 @@ P8_PB=0
 [[ $(pbfield "$PB8" items) == 2 \
    && $(pbfield "$PB8" item0-png-sha256) == $(sha "$PNGOUT/ref.png") \
    && $(pbfield "$PB8" item0-fileurl) == "file://$PNGOUT/ref.png" \
-   && $P8_PNG_TYPES == "com.lez.cloppy.optimised,public.file-url,public.png,public.utf8-plain-text" \
+   && $P8_PNG_TYPES == "com.lez.litdoc.optimised,public.file-url,public.png,public.utf8-plain-text" \
    && $(pbfield "$PB8" item1-string) == "$PDFFOUT/手册2023 2.pdf" \
    && $(pbfield "$PB8" item1-marker) == true \
-   && $P8_PDF_TYPES == "com.lez.cloppy.optimised,public.file-url,public.utf8-plain-text" ]] && P8_PB=1
+   && $P8_PDF_TYPES == "com.lez.litdoc.optimised,public.file-url,public.utf8-plain-text" ]] && P8_PB=1
 check P8-pasteboard-batch $P8_PB \
   "ONE write with both results in drop order: the PNG item, then the PDF file item (types: $P8_PNG_TYPES / $P8_PDF_TYPES)"
 check P8-batch-line $(( $(count_log "clipboard: 2 results of a 2-file drop") == 1 )) \
@@ -494,14 +494,14 @@ check P8-batch-line $(( $(count_log "clipboard: 2 results of a 2-file drop") == 
 
 cp -- "$PDFFOUT/tng.pdf" "$S/drop/marked.pdf"
 cp -- "$S/drop/white.png" "$S/drop/marked.png"   # a marked WHITE picture: the skip card's
-xattr -w com.lez.cloppy.optimised true "$S/drop/marked.png"   # scrim gets measured (L3)
+xattr -w com.lez.litdoc.optimised true "$S/drop/marked.png"   # scrim gets measured (L3)
 PNG_BEFORE=$(ls "$PNGOUT" | wc -l | tr -d ' ')
 PDF_BEFORE=$(ls "$PDFFOUT" | wc -l | tr -d ' ')
 "$S/postdebug" "drop-sim $S/drop/marked.png $S/drop/marked.pdf"
-wait_for_count "skipped $S/drop/marked.png: already optimised by Cloppy" 1 10
-wait_for_count "skipped $S/drop/marked.pdf: already optimised by Cloppy" 1 10
-check P9-log-lines $(( $(count_log ": already optimised by Cloppy") == 2 )) \
-  "two 'skipped <path>: already optimised by Cloppy' lines"
+wait_for_count "skipped $S/drop/marked.png: already optimised by LitDoc" 1 10
+wait_for_count "skipped $S/drop/marked.pdf: already optimised by LitDoc" 1 10
+check P9-log-lines $(( $(count_log ": already optimised by LitDoc") == 2 )) \
+  "two 'skipped <path>: already optimised by LitDoc' lines"
 sleep 0.5; dump_now
 P9_CARDS=0
 if (( $(dump_count) >= 2 )); then
@@ -510,11 +510,11 @@ if (( $(dump_count) >= 2 )); then
     index_of_file "$n"
     [[ -n $INDEX ]] || { P9_CARDS=0; continue; }
     [[ $(card_field $INDEX kind) == skipped ]] || P9_CARDS=0
-    [[ $(card_status $INDEX) == "Already optimised by Cloppy" ]] || P9_CARDS=0
+    [[ $(card_status $INDEX) == "Already optimised by LitDoc" ]] || P9_CARDS=0
     [[ $(card_buttons $INDEX) == "Close|Show in Finder" ]] || P9_CARDS=0
   done
 fi
-check P9-cards $P9_CARDS "two 'Already optimised by Cloppy' cards, buttons Close|Show in Finder"
+check P9-cards $P9_CARDS "two 'Already optimised by LitDoc' cards, buttons Close|Show in Finder"
 P9_NOTHING=0
 [[ $(ls "$PNGOUT" | wc -l | tr -d ' ') == $PNG_BEFORE && $(ls "$PDFFOUT" | wc -l | tr -d ' ') == $PDF_BEFORE ]] && P9_NOTHING=1
 check P9-nothing-written $P9_NOTHING "nothing new written (pngout $PNG_BEFORE files, pdfout $PDF_BEFORE files — unchanged)"
@@ -550,7 +550,7 @@ PBC1=$($PB "$PBNAME")
 C1_TYPES=$(print -r -- "$PBC1" | sed -n 's/^item0-types=//p')
 C1_OK=0
 [[ $(pbfield "$PBC1" items) == 1 \
-      && $C1_TYPES == "com.lez.cloppy.optimised,public.file-url,public.png,public.utf8-plain-text" \
+      && $C1_TYPES == "com.lez.litdoc.optimised,public.file-url,public.png,public.utf8-plain-text" \
       && $(pbfield "$PBC1" item0-png-sha256) == $(sha "$PNGOUT/c1.png") \
       && $(pbfield "$PBC1" item0-fileurl) == "file://$PNGOUT/c1.png" \
       && $(pbfield "$PBC1" item0-string) == "$PNGOUT/c1.png" \
@@ -559,7 +559,7 @@ check C1-screenshot-item $C1_OK "a screenshot's item: exactly png+file-url+path+
 check C1-marked-before-copied $(( $(count_log "clipboard write: marker present on $PNGOUT/c1.png") == 1 )) \
   "the marker was on the copy at the moment of the write: $(grep -F 'clipboard write: marker present on $PNGOUT/c1.png' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 
-# C4 (before the card auto-hides): Restore original → com.lez.cloppy.restored, NOT the
+# C4 (before the card auto-hides): Restore original → com.lez.litdoc.restored, NOT the
 # optimised marker, and the ORIGINAL's bytes — an explicit action, not an optimised file.
 dump_now
 index_of_file "c1.png"
@@ -575,7 +575,7 @@ if [[ $C4_CARD == 1 ]]; then
      && $(pbfield "$PBC4" item0-restored) == true \
      && $(pbfield "$PBC4" item0-png-sha256) == $(sha "$S/watch/c1.png") \
      && $(pbfield "$PBC4" item0-string) == "$C4_ORIG" ]] && C4_OK=1
-  C4_NOMARK=0; [[ $C4_TYPES != *com.lez.cloppy.optimised* ]] && C4_NOMARK=1
+  C4_NOMARK=0; [[ $C4_TYPES != *com.lez.litdoc.optimised* ]] && C4_NOMARK=1
   check C4-restore-item $(( C4_OK && C4_NOMARK )) \
     "Restore original: restored type present, optimised type ABSENT, the original's bytes (types: $C4_TYPES)"
 else
@@ -591,7 +591,7 @@ PBC2=$($PB "$PBNAME")
 C2_TYPES=$(print -r -- "$PBC2" | sed -n 's/^item0-types=//p')
 C2_OK=0
 [[ $(pbfield "$PBC2" items) == 1 \
-      && $C2_TYPES == "com.lez.cloppy.optimised,public.file-url,public.png,public.utf8-plain-text" \
+      && $C2_TYPES == "com.lez.litdoc.optimised,public.file-url,public.png,public.utf8-plain-text" \
       && $(pbfield "$PBC2" item0-png-sha256) == $(sha "$PNGOUT/c2.png") \
       && $(pbfield "$PBC2" item0-fileurl) == "file://$PNGOUT/c2.png" ]] && C2_OK=1
 check C2-dropped-png-item $C2_OK "a dropped PNG's item: exactly png+file-url+path+marker (types: $C2_TYPES)"
@@ -606,11 +606,11 @@ PBC3=$($PB "$PBNAME")
 C3_TYPES=$(print -r -- "$PBC3" | sed -n 's/^item0-types=//p')
 C3_OK=0
 [[ $(pbfield "$PBC3" items) == 1 \
-      && $C3_TYPES == "com.lez.cloppy.optimised,public.file-url,public.utf8-plain-text" \
+      && $C3_TYPES == "com.lez.litdoc.optimised,public.file-url,public.utf8-plain-text" \
       && $(pbfield "$PBC3" item0-marker) == true \
       && $(pbfield "$PBC3" item0-string) == "$PDFFOUT/tng 2.pdf" ]] && C3_OK=1   # the STRING is
 # the exact raw path — file URLs percent-encode the space in "tng 2.pdf"
-C3_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised "$PDFFOUT/tng 2.pdf" 2>/dev/null) == true ]] && C3_TAG=1
+C3_TAG=0; [[ $(xattr -p com.lez.litdoc.optimised "$PDFFOUT/tng 2.pdf" 2>/dev/null) == true ]] && C3_TAG=1
 check C3-pdf-file-item $(( C3_OK && C3_TAG )) \
   "a PDF drop's item: file-url+path+marker only, NO data types (types: $C3_TYPES); the copy carries the xattr"
 check C3-marked-before-copied $(( $(count_log "clipboard write: marker present on $PDFFOUT/tng 2.pdf") == 1 )) \
@@ -724,8 +724,8 @@ check P4-clash-name $P4_NAME "second drop → $(ls "$PDFFOUT2" | grep '^thesis' 
 P4_SAME=0; [[ $(sha "$PDFFOUT2/thesis.pdf") == "$P4_FIRST" ]] && P4_SAME=1
 check P4-first-unchanged $P4_SAME "the first copy is unchanged"
 P4_BOTH=0
-[[ $(xattr -p com.lez.cloppy.optimised "$PDFFOUT2/thesis.pdf" 2>/dev/null) == true \
-   && $(xattr -p com.lez.cloppy.optimised "$PDFFOUT2/thesis 2.pdf" 2>/dev/null) == true ]] && P4_BOTH=1
+[[ $(xattr -p com.lez.litdoc.optimised "$PDFFOUT2/thesis.pdf" 2>/dev/null) == true \
+   && $(xattr -p com.lez.litdoc.optimised "$PDFFOUT2/thesis 2.pdf" 2>/dev/null) == true ]] && P4_BOTH=1
 check P4-both-tagged $P4_BOTH "both copies tagged"
 
 # P5: not smaller → "Already optimal", no copy
@@ -852,7 +852,7 @@ P11_OK=0
 [[ -f "$W11/bothout/p11.png" && -f "$W11/pdfnew/tng.pdf" && ! -e "$W11/pdfout/tng.pdf" ]] && P11_OK=1
 check P11-own-folders $P11_OK "PNG → $W11/bothout/p11.png, PDF → $W11/pdfnew/tng.pdf (pdfout untouched)"
 P11_TAG=0
-[[ $(xattr -p com.lez.cloppy.optimised "$W11/pdfnew/tng.pdf" 2>/dev/null) == true ]] && P11_TAG=1
+[[ $(xattr -p com.lez.litdoc.optimised "$W11/pdfnew/tng.pdf" 2>/dev/null) == true ]] && P11_TAG=1
 check P11-pdf-tagged $P11_TAG "the PDF copy in its own folder is tagged"
 
 # ---------------------------------------------------------------- C5 the switch off (§5.6)

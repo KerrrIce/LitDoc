@@ -1,7 +1,7 @@
 #!/bin/zsh
 # J02 — PNG optimiser + folder watcher, headless (PLAN.md §9 "PNG quality" + "PNG, folder").
 # Scratch folder /tmp/cloppy-J02 only; all pasteboard checks use the named pasteboard
-# com.lez.cloppy.test-J02 — the user's real clipboard is never written or read (T11 reads only
+# com.lez.litdoc.test-J02 — the user's real clipboard is never written or read (T11 reads only
 # NSPasteboard.general.changeCount). Re-runnable: wipes the scratch folder at the start.
 # J02b (2026-10-13): folder mode writes an optimised COPY into opt/ (--optimized-dir) and puts
 # that copy on the pasteboard; the original in watch/ is never modified (bytes, dates, xattrs)
@@ -17,11 +17,11 @@
 set -u
 
 ROOT=${0:A:h:h}   # …/tests/J02.sh → repository root (build.sh, Sources/, build/)
-APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
+APP_BIN="$ROOT/build/LitDoc.app/Contents/MacOS/LitDoc"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J02
-PBNAME=com.lez.cloppy.test-J02
-LOG=$S/cloppy.log
+PBNAME=com.lez.litdoc.test-J02
+LOG=$S/litdoc.log
 
 PASS=0
 FAIL=0
@@ -104,22 +104,22 @@ stop_app_checked() {  # stop_app_checked <id> — SIGTERM: exit 0 + a new "stopp
   check "$id-sigterm-stopped-line" $(( after > before )) "stopped line logged (before=$before after=$after)"
 }
 
-wait_started() {  # wait_started [timeout] — the NEXT "started Cloppy" line, not an earlier
+wait_started() {  # wait_started [timeout] — the NEXT "started LitDoc" line, not an earlier
   local timeout=${1:-15} before after waited=0   # run's (the log spans the whole suite)
-  before=$(grep -c 'started Cloppy' "$LOG")
+  before=$(grep -c 'started LitDoc' "$LOG")
   while (( waited < timeout )); do
-    after=$(grep -c 'started Cloppy' "$LOG")
+    after=$(grep -c 'started LitDoc' "$LOG")
     (( after > before )) && return 0
     sleep 0.25
     waited=$(( waited + 0.25 ))
   done
-  after=$(grep -c 'started Cloppy' "$LOG")
+  after=$(grep -c 'started LitDoc' "$LOG")
   (( after > before ))
 }
 
 # ---------------------------------------------------------------- setup
 
-# No pattern-based kill at setup (J03d r2): it could take down the user's own live Cloppy.
+# No pattern-based kill at setup (J03d r2): it could take down the user's own live LitDoc.
 # Tests stop only the instances they started (APP_PIDS); anything else running is left
 # alone and reported by T12.
 rm -rf "$S"
@@ -206,16 +206,16 @@ BIRTH1=$(stat -f '%B' "$WATCH/$REF_NAME"); MTIME1=$(stat -f '%m' "$WATCH/$REF_NA
 check T1-original-dates $(( BIRTH0 == BIRTH1 && MTIME0 == MTIME1 )) \
   "original birth $BIRTH0 -> $BIRTH1, mtime $MTIME0 -> $MTIME1 (both unchanged)"
 XATTRS1=$(xattr_names "$WATCH/$REF_NAME")
-XATTRS_EXPECTED=$( { print -r -- "$XATTRS0"; print com.lez.cloppy.optimised; } | sort )
+XATTRS_EXPECTED=$( { print -r -- "$XATTRS0"; print com.lez.litdoc.optimised; } | sort )
 XA_OK=0; [[ $XATTRS1 == $XATTRS_EXPECTED ]] && XA_OK=1
-check T1-original-xattrs $XA_OK "original xattrs = its $(print -r -- "$XATTRS0" | grep -c .) original name(s) + com.lez.cloppy.optimised"
+check T1-original-xattrs $XA_OK "original xattrs = its $(print -r -- "$XATTRS0" | grep -c .) original name(s) + com.lez.litdoc.optimised"
 
 # the copy: a valid optimised PNG in opt/, tagged
 PW=$(sips_val pixelWidth "$OPT/$REF_NAME"); PH=$(sips_val pixelHeight "$OPT/$REF_NAME"); PD=$(sips_val dpiWidth "$OPT/$REF_NAME")
 check T1-copy-pixels $(( PW == 3138 && PH == 662 )) "copy pixel size ${PW}x${PH} (fixture 3138x662)"
 check T1-copy-dpi $(( ${PD%%.*} == 144 )) "copy dpiWidth $PD (pHYs kept, 144 dpi)"
-T1_COPY_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised "$OPT/$REF_NAME" 2>/dev/null) == true ]] && T1_COPY_TAG=1
-check T1-copy-tagged $T1_COPY_TAG "copy carries com.lez.cloppy.optimised"
+T1_COPY_TAG=0; [[ $(xattr -p com.lez.litdoc.optimised "$OPT/$REF_NAME" 2>/dev/null) == true ]] && T1_COPY_TAG=1
+check T1-copy-tagged $T1_COPY_TAG "copy carries com.lez.litdoc.optimised"
 
 sleep 0.6   # pasteboard write is dispatched to the main thread just after the log line
 PBOUT=$($PB "$PBNAME")
@@ -225,7 +225,7 @@ PBSHA=$(pbfield "$PBOUT" item0-png-sha256)
 PBSTR=$(pbfield "$PBOUT" item0-string)
 PBURL=$(pbfield "$PBOUT" item0-fileurl)
 check T1-pb-items $(( PBITEMS == 1 )) "pasteboard holds $PBITEMS item"
-TY_OK=0; [[ $PBTYPES == "com.lez.cloppy.optimised,public.file-url,public.png,public.utf8-plain-text" ]] && TY_OK=1
+TY_OK=0; [[ $PBTYPES == "com.lez.litdoc.optimised,public.file-url,public.png,public.utf8-plain-text" ]] && TY_OK=1
 check T1-pb-types $TY_OK "types: $PBTYPES"
 PN_OK=0; [[ $PBSHA == $(sha "$OPT/$REF_NAME") ]] && PN_OK=1
 check T1-pb-png $PN_OK "public.png sha256 == the COPY's sha256 ($(sha "$OPT/$REF_NAME"))"
@@ -282,7 +282,7 @@ mkfile 51m "$WATCH/big.png"
 mkdir -p "$WATCH/sub"
 cp "${BURST[2]}" "$WATCH/sub/inner.png"; chmod u+w "$WATCH/sub/inner.png"
 cp "${BURST[3]}" "$WATCH/tagged.png";    chmod u+w "$WATCH/tagged.png"
-xattr -w com.lez.cloppy.optimised true "$WATCH/tagged.png"
+xattr -w com.lez.litdoc.optimised true "$WATCH/tagged.png"
 
 IGN_PATHS=("$WATCH/note.txt" "$WATCH/.hidden.png" "$WATCH/small.png" "$WATCH/big.png" "$WATCH/sub/inner.png" "$WATCH/tagged.png")
 IGN_SHA_BEFORE=()
@@ -353,7 +353,7 @@ check T6-optimised $(( $(count_log "optimised $OPT/missed.png ") == 1 )) \
 
 cp "$OPT/$REF_NAME" "$WATCH/notsmaller.png"   # the T1 output: already pngquant+oxipng-optimised
 chmod u+w "$WATCH/notsmaller.png"
-xattr -d com.lez.cloppy.optimised "$WATCH/notsmaller.png" 2>/dev/null
+xattr -d com.lez.litdoc.optimised "$WATCH/notsmaller.png" 2>/dev/null
 T7_INPUT_SHA=$(sha "$OPT/$REF_NAME")
 
 T7_MODE=none
@@ -373,9 +373,9 @@ else
   T7_COPY_OK=$(( AFTER < BEFORE ))
   print "info T7 — observed: tiny saving $BEFORE -> $AFTER bytes"
 fi
-T7_ORIG_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised "$WATCH/notsmaller.png" 2>/dev/null) == true ]] && T7_ORIG_TAG=1
-check T7-original-tagged $T7_ORIG_TAG "original in watch/ carries com.lez.cloppy.optimised (mode: $T7_MODE)"
-T7_COPY_TAG=0; [[ $(xattr -p com.lez.cloppy.optimised "$OPT/notsmaller.png" 2>/dev/null) == true ]] && T7_COPY_TAG=1
+T7_ORIG_TAG=0; [[ $(xattr -p com.lez.litdoc.optimised "$WATCH/notsmaller.png" 2>/dev/null) == true ]] && T7_ORIG_TAG=1
+check T7-original-tagged $T7_ORIG_TAG "original in watch/ carries com.lez.litdoc.optimised (mode: $T7_MODE)"
+T7_COPY_TAG=0; [[ $(xattr -p com.lez.litdoc.optimised "$OPT/notsmaller.png" 2>/dev/null) == true ]] && T7_COPY_TAG=1
 check T7-copy-tagged $T7_COPY_TAG "copy in opt/ tagged too (mode: $T7_MODE)"
 T7_SRC=0; [[ $(count_log "source $WATCH/notsmaller.png") == 1 ]] && T7_SRC=1
 check T7-source-line $T7_SRC "one 'source' line naming the original (mode: $T7_MODE)"
@@ -442,7 +442,7 @@ else
   check T7d-error-line 0 "no error line for nodir.png within 15 s"
 fi
 sleep 1
-T7D_UNTAGGED=0; [[ $(xattr -p com.lez.cloppy.optimised "$WATCH/nodir.png" 2>/dev/null) != true ]] && T7D_UNTAGGED=1
+T7D_UNTAGGED=0; [[ $(xattr -p com.lez.litdoc.optimised "$WATCH/nodir.png" 2>/dev/null) != true ]] && T7D_UNTAGGED=1
 check T7d-original-untagged $T7D_UNTAGGED "original carries NO marker after the failed write"
 T7D_NOCOPY=0; [[ ! -e "$S/opt2/nodir.png" ]] && T7D_NOCOPY=1
 check T7d-no-copy $T7D_NOCOPY "nothing written to opt2/"
@@ -457,9 +457,9 @@ else
   check T7d-retried 0 "nodir.png not retried within 20 s"
 fi
 sleep 0.5
-T7D_TAGGED=0; [[ $(xattr -p com.lez.cloppy.optimised "$WATCH/nodir.png" 2>/dev/null) == true ]] && T7D_TAGGED=1
+T7D_TAGGED=0; [[ $(xattr -p com.lez.litdoc.optimised "$WATCH/nodir.png" 2>/dev/null) == true ]] && T7D_TAGGED=1
 check T7d-original-tagged $T7D_TAGGED "original now carries the marker"
-T7D_COPY=0; [[ -f "$S/opt2/nodir.png" && $(xattr -p com.lez.cloppy.optimised "$S/opt2/nodir.png" 2>/dev/null) == true ]] && T7D_COPY=1
+T7D_COPY=0; [[ -f "$S/opt2/nodir.png" && $(xattr -p com.lez.litdoc.optimised "$S/opt2/nodir.png" 2>/dev/null) == true ]] && T7D_COPY=1
 check T7d-copy-there $T7D_COPY "copy in opt2/, tagged ($(stat -f %z "$S/opt2/nodir.png" 2>/dev/null) bytes)"
 
 # ---------------------------------------------------------------- T8 missing tools
@@ -491,7 +491,7 @@ sleep 1
 T8_OK=0; [[ $(sha "$WATCH/notools.png") == $NOTOOLS_SHA0 ]] && T8_OK=1
 check T8-byte-identical $T8_OK "file byte-identical after failed optimisation"
 T8_ALIVE=0; kill -0 $APP_PID 2>/dev/null && T8_ALIVE=1
-check T8-app-alive $T8_ALIVE "app still running (pid $APP_PID, pgrep count $(pgrep -x Cloppy | wc -l | tr -d ' '))"
+check T8-app-alive $T8_ALIVE "app still running (pid $APP_PID, pgrep count $(pgrep -x LitDoc | wc -l | tr -d ' '))"
 stop_app_checked T8-sigterm
 
 # ---------------------------------------------------------------- T9 one-shot copy mode
@@ -509,9 +509,9 @@ SZ2=$(stat -f %z "$S/opt9/$T9_BASE 2.png" 2>/dev/null || echo 0)
 check T9-files $(( SZ1 > 0 && SZ2 > 0 && SZ1 < 486642 && SZ2 < 486642 )) \
   "both files exist and are smaller: $SZ1 and $SZ2 bytes (< 486642)"
 T9T_OK=0
-[[ $(xattr -p com.lez.cloppy.optimised "$S/opt9/$T9_BASE.png" 2>/dev/null) == true ]] && \
-[[ $(xattr -p com.lez.cloppy.optimised "$S/opt9/$T9_BASE 2.png" 2>/dev/null) == true ]] && T9T_OK=1
-check T9-tagged $T9T_OK "both copies tagged com.lez.cloppy.optimised"
+[[ $(xattr -p com.lez.litdoc.optimised "$S/opt9/$T9_BASE.png" 2>/dev/null) == true ]] && \
+[[ $(xattr -p com.lez.litdoc.optimised "$S/opt9/$T9_BASE 2.png" 2>/dev/null) == true ]] && T9T_OK=1
+check T9-tagged $T9T_OK "both copies tagged com.lez.litdoc.optimised"
 T9U_OK=0; [[ $(sha "$REF") == $REF_SHA ]] && T9U_OK=1
 check T9-source-untouched $T9U_OK "reference fixture unchanged ($(sha "$REF"))"
 
@@ -541,7 +541,7 @@ check T12-work-clean $(( WORK_LEFT == 0 )) "$WORK_LEFT files left in cache/work"
 NOBK=0; [[ ! -e "$S/cache/backups" ]] && NOBK=1
 check T12-no-backups-dir $NOBK "cache/backups no longer created (J02b: no backups — the original is the backup)"
 # Only the instances THIS test started need to be gone — no blanket kill (J03d r2). Other
-# Cloppy instances (the user's own) are left alone and merely reported.
+# LitDoc instances (the user's own) are left alone and merely reported.
 T12_LEFT=0; T12_LEFT_DETAIL=""
 for pid in "${APP_PIDS[@]}"; do
   if kill -0 $pid 2>/dev/null; then
@@ -551,12 +551,12 @@ for pid in "${APP_PIDS[@]}"; do
 done
 check T12-nothing-running $(( T12_LEFT == 0 )) \
   "every instance this test started has exited (still running:${T12_LEFT_DETAIL:- none})"
-for pid in ${(f)"$(pgrep -f 'MacOS/Cloppy' 2>/dev/null)"}; do
-  print "info: other Cloppy instance $pid left alone"
+for pid in ${(f)"$(pgrep -f 'MacOS/LitDoc' 2>/dev/null)"}; do
+  print "info: other LitDoc instance $pid left alone"
 done
 STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
 # The sandbox_extension_* lines are the (sandboxed) test parent's exec bookkeeping, not
-# Cloppy's output (J06 filtered the consume flavour; since J16 the app is launched through
+# LitDoc's output (J06 filtered the consume flavour; since J16 the app is launched through
 # the build symlink, which also trips the issue_file_to_process flavour).
 STDERR_LEFT=$(grep -v '^sandbox_extension_' "$S/app-stderr.log" | wc -c | tr -d ' ')
 check T12-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \
@@ -575,7 +575,7 @@ check T15-no-drag-monitor $(( $(grep -cF 'drag monitor started (pasteboard=drag)
 
 ECHO=$(grep -c 'ignored .*: already optimised' "$LOG")
 check T14-no-echo-noise $(( ECHO == 0 )) \
-  "$ECHO 'ignored …: already optimised' line(s) for files Cloppy optimised itself in T1/T2"
+  "$ECHO 'ignored …: already optimised' line(s) for files LitDoc optimised itself in T1/T2"
 
 # ---------------------------------------------------------------- summary
 

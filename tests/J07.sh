@@ -1,8 +1,8 @@
 #!/bin/zsh
 # J07 — menu bar, single instance, installer (PLAN.md §4 MenuBar/Single-instance rows, §6, §10).
-# Scratch folder /tmp/cloppy-J07 only; the named pasteboard com.lez.cloppy.test-J07 keeps
+# Scratch folder /tmp/cloppy-J07 only; the named pasteboard com.lez.litdoc.test-J07 keeps
 # everything off the real clipboard. The install tests use ONLY the test label
-# com.lez.cloppy.test-J07 with --prefix /tmp/cloppy-J07/inst — the real label,
+# com.lez.litdoc.test-J07 with --prefix /tmp/cloppy-J07/inst — the real label,
 # ~/Library/LaunchAgents and ~/Library/Application Support are never written (I1/I3 verify).
 # Tests stop only the instances they started; the launchd test label is booted out again by
 # --uninstall at the end. Sections: M1 menu dump, M2 pause semantics (arrivals during a
@@ -14,16 +14,16 @@
 set -u
 
 ROOT=${0:A:h:h}   # …/tests/J07.sh → repository root (build.sh, Sources/, install.sh, build/)
-APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
+APP_BIN="$ROOT/build/LitDoc.app/Contents/MacOS/LitDoc"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J07
-LABEL=com.lez.cloppy.test-J07
+LABEL=com.lez.litdoc.test-J07
 PREFIX_DIR=$S/inst
-PBNAME=com.lez.cloppy.test-J07
-LOG=$S/cloppy.log
-REAL_APP="$HOME/Library/Application Support/Cloppy"
-REAL_PLIST="$HOME/Library/LaunchAgents/com.lez.cloppy.plist"
-REAL_CACHE="$HOME/Library/Caches/Cloppy"
+PBNAME=com.lez.litdoc.test-J07
+LOG=$S/litdoc.log
+REAL_APP="$HOME/Library/Application Support/LitDoc"
+REAL_PLIST="$HOME/Library/LaunchAgents/com.lez.litdoc.plist"
+REAL_CACHE="$HOME/Library/Caches/LitDoc"
 
 PASS=0
 FAIL=0
@@ -65,18 +65,18 @@ wait_new_re() {  # wait_new_re <ERE> <timeout> — waits for a NEW line matching
 
 count_log() { grep -cF -- "$1" "$LOG" }   # 0 when absent (grep prints 0, exit 1 — fine)
 
-wait_started() {  # the NEXT "started Cloppy" line AND its debug observer: every instance
+wait_started() {  # the NEXT "started LitDoc" line AND its debug observer: every instance
   # here runs --debug-commands, and a pid exists before its observer is registered — a
   # command posted in between is silently lost (AGENTS.md lesson, J11 round 2).
   local timeout=${1:-15} before after waited=0
-  before=$(grep -c 'started Cloppy' "$LOG")
+  before=$(grep -c 'started LitDoc' "$LOG")
   while (( waited < timeout )); do
-    after=$(grep -c 'started Cloppy' "$LOG")
+    after=$(grep -c 'started LitDoc' "$LOG")
     (( after > before )) && break
     sleep 0.25
     waited=$(( waited + 0.25 ))
   done
-  after=$(grep -c 'started Cloppy' "$LOG")
+  after=$(grep -c 'started LitDoc' "$LOG")
   (( after > before )) || return 1
   wait_for "debug commands enabled" 5
 }
@@ -132,7 +132,7 @@ agent_state() {  # the job's own state line (the first "state = " of launchctl p
     | sed -nE 's/^[[:space:]]*state = (.*)$/\1/p' | head -1
 }
 
-tagged() { [[ $(xattr -p com.lez.cloppy.optimised "$1" 2>/dev/null) == true ]] }
+tagged() { [[ $(xattr -p com.lez.litdoc.optimised "$1" 2>/dev/null) == true ]] }
 
 # ---------------------------------------------------------------- setup
 
@@ -151,27 +151,39 @@ if ! swiftc -O -swift-version 5 -o "$S/postdebug" "$ROOT/tests/postdebug.swift" 
   print "FAIL setup — postdebug build failed"; cat "$S/postdebug-build.err"; exit 1
 fi
 
-# The REAL Cloppy (com.lez.cloppy) has been installed for the user since J08. Everything
-# below must leave it exactly as it was: its app/plist/cache must be identical at the end
-# (I1/I3), and its agent (read-only launchctl print) must be in the SAME STATE — running
-# with the same pid, or still quit: the user may quit their Cloppy at any time (J15 QC:
-# they did, mid-session), and a quit agent is not "not installed". When it is truly NOT
-# installed, the original nothing-real-exists checks apply instead.
-REAL_AGENT_PID=$(launchctl print "gui/$(id -u)/com.lez.cloppy" 2>/dev/null \
+# The LIVE install is one of two shapes while the LitDoc rename rolls out (J17, PLAN §0):
+# the OLD Cloppy one (agent com.lez.cloppy, ~/Library/Application Support/Cloppy,
+# ~/Library/Caches/Cloppy) until the user runs the new install.sh, the NEW LitDoc one
+# (com.lez.litdoc, …/LitDoc, ~/Library/Caches/LitDoc) afterwards — BOTH sets are treated
+# as real here. Everything below must leave whichever exists exactly as it was: the app
+# folders and plists identical at the end (I1/I3), the caches present-if-present, and the
+# agents (read-only launchctl print) in the SAME STATE — running with the same pid, or
+# still quit: the user may quit their agent at any time (J15 QC: they did, mid-session),
+# and a quit agent is not "not installed".
+REAL_OLD_LABEL=com.lez.cloppy
+REAL_OLD_APP="$HOME/Library/Application Support/Cloppy"
+REAL_OLD_PLIST="$HOME/Library/LaunchAgents/com.lez.cloppy.plist"
+REAL_OLD_CACHE="$HOME/Library/Caches/Cloppy"
+REAL_OLD_AGENT_PID=$(launchctl print "gui/$(id -u)/$REAL_OLD_LABEL" 2>/dev/null \
   | sed -nE 's/^[[:space:]]*pid = ([0-9]+)$/\1/p' | head -1)
-REAL_INSTALLED=0
-[[ -d $REAL_APP ]] && REAL_INSTALLED=1
-if (( REAL_INSTALLED )); then
-  REAL_APP_MTIME0=$(stat -f %m "$REAL_APP")
-  REAL_PLIST_MTIME0=$(stat -f %m "$REAL_PLIST")
-  if [[ -n $REAL_AGENT_PID ]]; then
-    print "info: real agent com.lez.cloppy pid=$REAL_AGENT_PID (must be unchanged at the end)"
-  else
-    print "info: real agent com.lez.cloppy installed but NOT running (the user quit it) — it must still be quit at the end"
-  fi
-else
-  print "info: real agent not installed (the I1/I3 checks assert nothing real exists)"
-fi
+REAL_AGENT_PID=$(launchctl print "gui/$(id -u)/com.lez.litdoc" 2>/dev/null \
+  | sed -nE 's/^[[:space:]]*pid = ([0-9]+)$/\1/p' | head -1)
+[[ -n $REAL_OLD_AGENT_PID ]] && print "info: real OLD agent com.lez.cloppy pid=$REAL_OLD_AGENT_PID (must be unchanged at the end)"
+[[ -n $REAL_AGENT_PID ]] && print "info: real NEW agent com.lez.litdoc pid=$REAL_AGENT_PID (must be unchanged at the end)"
+
+# The live-set snapshot the I1/I3 checks replay: app folders and plists by mtime (they
+# change only when an install touches them), the caches by existence (their contents churn
+# as the live app runs).
+real_state() {
+  local p
+  for p in "$REAL_OLD_APP" "$REAL_OLD_PLIST" "$REAL_APP" "$REAL_PLIST"; do
+    if [[ -e $p ]]; then print -r -- "$p mtime=$(stat -f %m "$p")"; else print -r -- "$p absent"; fi
+  done
+  for p in "$REAL_OLD_CACHE" "$REAL_CACHE"; do
+    if [[ -d $p ]]; then print -r -- "$p present"; else print -r -- "$p absent"; fi
+  done
+}
+REAL_STATE0=$(real_state)
 
 REF=$(echo "$FIX"/Screenshot\ 2026-10-07\ at\ 7.55.04*PM.png)
 [[ -f $REF ]] || { print "FAIL setup — reference fixture not found: $REF"; exit 1 }
@@ -208,7 +220,7 @@ wait_for 'menu item 1 title="Pause automatic optimisation"' 5
 check M1-item-pause $(( $? == 0 )) "item 1: $(menu_line 'item 1' | sed 's/^[^ ]* //')"
 wait_for 'menu item 2 title="Open log"' 5
 check M1-item-openlog $(( $? == 0 )) "item 2: $(menu_line 'item 2' | sed 's/^[^ ]* //')"
-wait_for 'menu item 3 title="Quit Cloppy"' 5
+wait_for 'menu item 3 title="Quit LitDoc"' 5
 check M1-item-quit $(( $? == 0 )) "item 3: $(menu_line 'item 3' | sed 's/^[^ ]* //')"
 check M1-not-paused $(( $(menu_line 'icon=' | grep -c 'paused=no') == 1 )) \
   "state at start: $(menu_line 'icon=' | sed 's/^[^ ]* //')"
@@ -324,7 +336,7 @@ stop_app_checked M2b-stop
 
 start_app
 wait_started 15 || { check L1-start 0 "first instance did not start"; print "J07: $PASS passed, $FAIL failed (aborted)"; exit 1; }
-STARTED_BEFORE=$(grep -c 'started Cloppy' "$LOG")
+STARTED_BEFORE=$(grep -c 'started LitDoc' "$LOG")
 "$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache" --log "$LOG" \
   --optimized-dir "$S/opt" --pasteboard "$PBNAME" --rescan-interval 5 \
   --debug-no-drag-monitor > "$S/second-stdout.log" 2> "$S/second-stderr.log" &
@@ -332,12 +344,12 @@ SECOND_PID=$!
 APP_PIDS+=($SECOND_PID)
 wait $SECOND_PID 2>/dev/null
 SECOND_RC=$?
-SECOND_MSG=0; grep -q "another Cloppy is running on $S/cache" "$S/second-stderr.log" && SECOND_MSG=1
+SECOND_MSG=0; grep -q "another LitDoc is running on $S/cache" "$S/second-stderr.log" && SECOND_MSG=1
 check L1-second-exits75 $(( SECOND_RC == 75 && SECOND_MSG )) \
   "second instance on the same cache: exit $SECOND_RC, stderr: $(head -1 "$S/second-stderr.log")"
-check L1-second-log-line $(( $(count_log "another Cloppy is running on $S/cache; exiting") == 1 )) \
-  "log line: $(grep -F 'another Cloppy is running' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
-check L1-second-never-started $(( $(grep -c 'started Cloppy' "$LOG") == STARTED_BEFORE )) \
+check L1-second-log-line $(( $(count_log "another LitDoc is running on $S/cache; exiting") == 1 )) \
+  "log line: $(grep -F 'another LitDoc is running' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
+check L1-second-never-started $(( $(grep -c 'started LitDoc' "$LOG") == STARTED_BEFORE )) \
   "second instance logged no 'started' line (still $STARTED_BEFORE)"
 
 "$APP_BIN" --watch "$WATCH" --cache-dir "$S/cache2" --log "$LOG" \
@@ -361,24 +373,16 @@ check I1-app-path $I1_A "--print shows the real app path ($REAL_APP)"
 I1_B=0; grep -qF "$REAL_PLIST" <<< "$I1_OUT" && I1_B=1
 check I1-plist-path $I1_B "--print shows the real plist path ($REAL_PLIST)"
 # J11: the real layout passes no --watch — the app reads its folders from settings.json
-I1_C=0; grep -qF "$HOME/Library/Application Support/Cloppy/settings.json" <<< "$I1_OUT" && I1_C=1
+I1_C=0; grep -qF "$HOME/Library/Application Support/LitDoc/settings.json" <<< "$I1_OUT" && I1_C=1
 check I1-settings-path $I1_C "--print shows the settings file path (no --watch any more)"
 I1_E=1; grep -qF -- "--watch" <<< "$I1_OUT" && I1_E=0
 check I1-no-watch-arg $I1_E "--print shows NO --watch (folders are set in the Settings window)"
-I1_D=0; grep -qF "$HOME/Library/Logs/cloppy.log" <<< "$I1_OUT" && I1_D=1
-check I1-log-path $I1_D "--print shows the real log path"
-if (( REAL_INSTALLED )); then
-  # --print installed nothing: the LIVE app and plist are byte-for-byte where they were
-  I1_REAL=0
-  [[ $(stat -f %m "$REAL_APP") == $REAL_APP_MTIME0 && $(stat -f %m "$REAL_PLIST") == $REAL_PLIST_MTIME0 ]] && I1_REAL=1
-  check I1-real-install-untouched $I1_REAL \
-    "after --print: the live app + plist are untouched (mtimes $REAL_APP_MTIME0/$REAL_PLIST_MTIME0 — J08 installed them; --print installs nothing)"
-else
-  I1_REAL=0
-  [[ ! -e $REAL_APP && ! -e $REAL_PLIST ]] && I1_REAL=1
-  check I1-nothing-installed $I1_REAL \
-    "after --print: no $REAL_APP, no real plist (nothing installed)"
-fi
+I1_D=0; grep -qF "$HOME/Library/Logs/litdoc.log" <<< "$I1_OUT" && I1_D=1
+check I1-log-path $I1_D "--print shows the real log path (litdoc.log)"
+# --print installed nothing: whichever LIVE paths exist are byte-for-byte where they were
+I1_REAL=0; [[ $(real_state) == "$REAL_STATE0" ]] && I1_REAL=1
+check I1-real-install-untouched $I1_REAL \
+  "after --print: every live path unchanged (old and new sets alike)"
 
 # ================================================================ I2 test install under launchd
 
@@ -391,7 +395,7 @@ check I2-installed $(( I2_RC == 0 && $(grep -c 'Installed and started' <<< "$I2_
   "install.sh (rc=$I2_RC): $(grep -E '^(  label|  app|  plist|  watch)' <<< "$I2_INSTALL" | tr '\n' ' ')"
 I2_PLIST_TXT=$(plutil -p "$PREFIX_DIR/$LABEL.plist" 2>/dev/null)
 I2_PLIST_OK=0
-if [[ -n $I2_PLIST_TXT ]] && grep -qF "$PREFIX_DIR/Cloppy.app/Contents/MacOS/Cloppy" <<< "$I2_PLIST_TXT" \
+if [[ -n $I2_PLIST_TXT ]] && grep -qF "$PREFIX_DIR/LitDoc.app/Contents/MacOS/LitDoc" <<< "$I2_PLIST_TXT" \
    && grep -qF -- "--watch" <<< "$I2_PLIST_TXT" && grep -qF "$WATCH" <<< "$I2_PLIST_TXT" \
    && grep -q 'SuccessfulExit" => false' <<< "$I2_PLIST_TXT"; then I2_PLIST_OK=1; fi
 check I2-plist $I2_PLIST_OK "plist: ProgramArguments + KeepAlive SuccessfulExit=false ($(print -r -- "$I2_PLIST_TXT" | grep -o 'SuccessfulExit.*' | head -1))"
@@ -422,9 +426,9 @@ check I2-restart-after-kill $I2_RESTART \
 # The RESTARTED instance must register its debug observer before `menu quit` is posted —
 # a pid exists long before the observer, and a command posted in between is silently lost
 # (the I2-quit-stays-quit flake, J11 round 2 / AGENTS.md lesson). The wait is anchored to
-# the restarted instance's OWN "started Cloppy" line (a count would race: the observer
+# the restarted instance's OWN "started LitDoc" line (a count would race: the observer
 # line can land before the new pid is even observed).
-I2_START_LINE=$(grep -n 'Z started Cloppy' "$LOG" | tail -1 | cut -d: -f1)
+I2_START_LINE=$(grep -n 'Z started LitDoc' "$LOG" | tail -1 | cut -d: -f1)
 I2_OBS=0
 I2_DEBUG_WAITED=0
 while (( I2_DEBUG_WAITED < 20 )); do
@@ -442,7 +446,7 @@ menu quit   # exit 0 — Quit stays quit (KeepAlive SuccessfulExit=false)
 wait_new_re 'Z stopped \(quit\)' 10
 sleep 15
 I2_QUIT_PID=$(agent_pid)
-I2_QUIT_PROC=$(pgrep -f "$PREFIX_DIR/Cloppy.app/Contents/MacOS/Cloppy" | head -1)
+I2_QUIT_PROC=$(pgrep -f "$PREFIX_DIR/LitDoc.app/Contents/MacOS/LitDoc" | head -1)
 check I2-quit-stays-quit $(( ${#I2_QUIT_PID} == 0 && ${#I2_QUIT_PROC} == 0 )) \
   "menu quit -> exit 0, NOT restarted (agent pid='${I2_QUIT_PID:-none}', process '${I2_QUIT_PROC:-none}' 15 s later)"
 
@@ -467,7 +471,7 @@ mkdir -p "$FAKEHOME/Library/LaunchAgents" "$FAKEHOME/Library/Application Support
 
 # (a) --prefix == the (fake) HOME -> refused, home intact (J10: --label and --prefix go
 # together now, so the dangerous-target checks are reached with BOTH flags given)
-I4A_OUT=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --uninstall --label com.lez.cloppy.t \
+I4A_OUT=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --uninstall --label com.lez.litdoc.t \
           --prefix "$FAKEHOME" 2>&1)
 I4A_RC=$?
 I4A_INTACT=0
@@ -476,7 +480,7 @@ check I4a-refuses-home $(( I4A_RC == 64 && I4A_INTACT )) \
   "--prefix \$HOME -> exit $I4A_RC, fake home intact ($(head -1 <<< "$I4A_OUT"))"
 
 # (a2) --prefix / -> refused
-I4A2_OUT=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --uninstall --label com.lez.cloppy.t \
+I4A2_OUT=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --uninstall --label com.lez.litdoc.t \
           --prefix / 2>&1)
 I4A2_RC=$?
 check I4a2-refuses-root $(( I4A2_RC == 64 )) "--prefix / -> exit $I4A2_RC ($(head -1 <<< "$I4A2_OUT"))"
@@ -486,7 +490,7 @@ I4C_OUT=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --uninstall --label org.ot
 I4C_RC=$?
 check I4c-refuses-foreign-label $(( I4C_RC == 64 )) "--label org.other -> exit $I4C_RC ($(head -1 <<< "$I4C_OUT"))"
 
-# (b) a test install PLUS an unrelated file: uninstall removes only Cloppy's own bits
+# (b) a test install PLUS an unrelated file: uninstall removes only LitDoc's own bits
 I4B_INSTALL=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --label "$LABEL" --prefix "$S/inst2" --watch "$WATCH" -- \
   --optimized-dir "$S/opt" --cache-dir "$S/cache" --log "$LOG" --pasteboard "$PBNAME" \
   --debug-no-drag-monitor --rescan-interval 5 2>&1)
@@ -495,13 +499,13 @@ check I4b-installed $I4B_INSTOK "test install into inst2 under the fake HOME"
 : > "$S/inst2/keep.txt"   # the unrelated file that must survive the uninstall
 I4B_OUT=$(cd "$ROOT" && HOME="$FAKEHOME" ./install.sh --uninstall --label "$LABEL" --prefix "$S/inst2" 2>&1)
 I4B_RC=$?
-I4B_APP=0; [[ ! -e $S/inst2/Cloppy.app ]] && I4B_APP=1
+I4B_APP=0; [[ ! -e $S/inst2/LitDoc.app ]] && I4B_APP=1
 I4B_PLIST=0; [[ ! -e $S/inst2/$LABEL.plist ]] && I4B_PLIST=1
 I4B_LO=0; [[ ! -e $S/inst2/launchd.out ]] && I4B_LO=1
 I4B_KEPT=0; [[ -f $S/inst2/keep.txt && -d $S/inst2 ]] && I4B_KEPT=1
 I4B_LABEL=0; launchctl list 2>/dev/null | grep -q "$LABEL" || I4B_LABEL=1
 check I4b-removes-only-cloppy $(( I4B_RC == 0 && I4B_APP && I4B_PLIST && I4B_LO )) \
-  "uninstall: rc=$I4B_RC, Cloppy.app/plist/launchd.out removed"
+  "uninstall: rc=$I4B_RC, LitDoc.app/plist/launchd.out removed"
 check I4b-keeps-unrelated $I4B_KEPT "keep.txt and inst2/ still there (now holds: $(ls -A "$S/inst2" | tr '\n' ' '))"
 check I4b-label-booted-out $I4B_LABEL "label gone from launchctl list"
 
@@ -533,41 +537,27 @@ fi
 
 # ================================================================ I3 + hygiene
 
-if (( REAL_INSTALLED )); then
-  # With the live install present (since J08) the hygiene checks flip: nothing REAL may have
-  # been touched — only the live label/plist/app may exist, and the live agent must still be
-  # the same pid as at the start.
-  I3_A=$(launchctl list 2>/dev/null | awk '$3 ~ /cloppy/ && $3 != "com.lez.cloppy"')
-  check I3-no-test-labels $(( ${#I3_A} == 0 )) \
-    "launchctl list: no test cloppy labels left (only the live com.lez.cloppy; others: '${I3_A:-none}')"
-  I3_B=$(ls "$HOME/Library/LaunchAgents" 2>/dev/null | grep -i cloppy | grep -v '^com\.lez\.cloppy\.plist$')
-  check I3-no-test-plists $(( ${#I3_B} == 0 )) \
-    "~/Library/LaunchAgents: only the live com.lez.cloppy.plist (others: '${I3_B:-none}')"
-  I3_C=0
-  [[ $(stat -f %m "$REAL_APP") == $REAL_APP_MTIME0 && $(stat -f %m "$REAL_PLIST") == $REAL_PLIST_MTIME0 ]] && I3_C=1
-  check I3-live-install-untouched $I3_C \
-    "the live app + plist are untouched (mtimes still $REAL_APP_MTIME0/$REAL_PLIST_MTIME0)"
-  I3_D=0; [[ -d $REAL_CACHE ]] && I3_D=1
-  check I3-live-cache-intact $I3_D "the live cache $REAL_CACHE is still in place"
-  REAL_AGENT_AFTER=$(launchctl print "gui/$(id -u)/com.lez.cloppy" 2>/dev/null \
-    | sed -nE 's/^[[:space:]]*pid = ([0-9]+)$/\1/p' | head -1)
-  if [[ -n $REAL_AGENT_PID ]]; then
-    check I3-live-agent-same-pid $(( REAL_AGENT_AFTER == REAL_AGENT_PID )) \
-      "the live agent still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
-  else
-    check I3-live-agent-still-quit $(( ${#REAL_AGENT_AFTER} == 0 )) \
-      "the live agent was quit before the test and still is (now: ${REAL_AGENT_AFTER:-gone}) — nothing here may start it"
-  fi
-else
-  I3_A=$(launchctl list 2>/dev/null | grep -i cloppy)
-  check I3-no-launchd-labels $(( ${#I3_A} == 0 )) "launchctl list | grep -i cloppy -> '${I3_A:-empty}'"
-  I3_B=$(ls "$HOME/Library/LaunchAgents" 2>/dev/null | grep -i cloppy)
-  check I3-no-launchagents-plist $(( ${#I3_B} == 0 )) "~/Library/LaunchAgents | grep -i cloppy -> '${I3_B:-empty}'"
-  I3_C=0; [[ ! -e $REAL_APP ]] && I3_C=1
-  check I3-no-app-support $I3_C "$REAL_APP does not exist"
-  I3_D=0; [[ ! -e $REAL_CACHE ]] && I3_D=1
-  check I3-no-cache $I3_D "$REAL_CACHE does not exist"
-fi
+# No TEST label may survive this suite — under the NEW prefix (com.lez.litdoc.<x>) or the
+# old one (com.lez.cloppy.<x>) — and the live set (both shapes) must be exactly as it was.
+I3_A=$(launchctl list 2>/dev/null | awk '$3 ~ /^com\.lez\.litdoc\./ && $3 != "com.lez.litdoc"')
+I3_A2=$(launchctl list 2>/dev/null | awk '$3 ~ /^com\.lez\.cloppy\./ && $3 != "com.lez.cloppy"')
+check I3-no-test-labels $(( ${#I3_A} == 0 && ${#I3_A2} == 0 )) \
+  "launchctl list: no test labels left (litdoc: '${I3_A:-none}', old cloppy: '${I3_A2:-none}')"
+I3_B=$(ls "$HOME/Library/LaunchAgents" 2>/dev/null | grep -E '^com\.lez\.(litdoc|cloppy)\.' \
+         | grep -v '^com\.lez\.cloppy\.plist$' | grep -v '^com\.lez\.litdoc\.plist$')
+check I3-no-test-plists $(( ${#I3_B} == 0 )) \
+  "~/Library/LaunchAgents: no test plists left (the two live ones excepted; others: '${I3_B:-none}')"
+I3_C=0; [[ $(real_state) == "$REAL_STATE0" ]] && I3_C=1
+check I3-live-install-untouched $I3_C \
+  "the live set (old Cloppy + new LitDoc: app folders, plists, caches) is untouched"
+I3_OLD_AFTER=$(launchctl print "gui/$(id -u)/$REAL_OLD_LABEL" 2>/dev/null \
+  | sed -nE 's/^[[:space:]]*pid = ([0-9]+)$/\1/p' | head -1)
+I3_NEW_AFTER=$(launchctl print "gui/$(id -u)/com.lez.litdoc" 2>/dev/null \
+  | sed -nE 's/^[[:space:]]*pid = ([0-9]+)$/\1/p' | head -1)
+I3_AGENTS_OK=0
+[[ $I3_OLD_AFTER == "$REAL_OLD_AGENT_PID" && $I3_NEW_AFTER == "$REAL_AGENT_PID" ]] && I3_AGENTS_OK=1
+check I3-live-agents-same-state $I3_AGENTS_OK \
+  "the live agents keep their state (old: ${REAL_OLD_AGENT_PID:-quit} -> ${I3_OLD_AFTER:-quit}, new: ${REAL_AGENT_PID:-quit} -> ${I3_NEW_AFTER:-quit})"
 
 LEFT=0; LEFT_DETAIL=""
 for pid in "${APP_PIDS[@]}"; do
@@ -578,7 +568,7 @@ for pid in "${APP_PIDS[@]}"; do
 done
 check I3-nothing-running $(( LEFT == 0 )) "every instance this test started has exited (still running:${LEFT_DETAIL:- none})"
 STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
-# sandbox_extension_*: the sandboxed test parent's exec bookkeeping, not Cloppy's output
+# sandbox_extension_*: the sandboxed test parent's exec bookkeeping, not LitDoc's output
 # (see J02's T12; the J16 build symlink trips issue_file_to_process too).
 STDERR_LEFT=$(grep -v '^sandbox_extension_' "$S/app-stderr.log" | wc -c | tr -d ' ')
 check I3-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \

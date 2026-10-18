@@ -28,7 +28,7 @@
 # --debug-slow-tools, C34 appearance latency, C35 no auto-hide while running, C36→C38
 # close-while-running, running snapshots in /tmp/cloppy-J03d/snap-final/running), and no
 # pattern-based kills: tests stop only the instances they started (C14) and leave any other
-# Cloppy alone.
+# LitDoc alone.
 # J03e: the drag-to-close gesture is GONE — a red ⓧ at every card's top-left corner closes
 # it (C7/C26/C38: done, running and error cards; `action <i> close` is the button's path,
 # `close-click <i>` clicks it through the REAL event path at its frame), and a drag in ANY
@@ -37,7 +37,7 @@
 # with `share-finish <i> <service> [ok|cancel]` — bookkeeping without performing, then the
 # card's own delegate callback with a FRESH service instance; LocalSend ok and Blip cancel
 # must end "handed off to <bundle id>", AirDrop/Mail ok "shared" (the J03e hand-off fix).
-# J03e round 2 (user, 2026-10-13 — Cloppy's Quick Look offers no Markup, so the interaction
+# J03e round 2 (user, 2026-10-13 — LitDoc's Quick Look offers no Markup, so the interaction
 # was simplified): a single click on a done card opens the file with its DEFAULT app
 # (C40; running and error cards ignore clicks); no Open button, no selection, no ⌘C, no
 # Space/Quick Look, no double-click, no click-to-collapse — those checks went with the
@@ -59,14 +59,14 @@ set -u
 zmodload zsh/datetime   # EPOCHREALTIME for the latency checks (J03d r2)
 
 ROOT=${0:A:h:h}   # …/tests/J03.sh → repository root (build.sh, Sources/, build/)
-APP_BIN="$ROOT/build/Cloppy.app/Contents/MacOS/Cloppy"
+APP_BIN="$ROOT/build/LitDoc.app/Contents/MacOS/LitDoc"
 FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J03
 SNAPFINAL2=/tmp/cloppy-J03b/snap-final   # the J03b round-2 snapshot sets (rest/hover)
 SNAPFINAL3=/tmp/cloppy-J03c/snap-final   # J03c round-2 sets (rest/hover): the 4-button row
 SNAPFINALE=/tmp/cloppy-J03e/snap-final   # J03e: hovered done/running/error cards — the ⓧ
-PBNAME=com.lez.cloppy.test-J03
-LOG=$S/cloppy.log
+PBNAME=com.lez.litdoc.test-J03
+LOG=$S/litdoc.log
 SNAPFINAL=$S/snap-final
 
 PASS=0
@@ -135,19 +135,19 @@ stop_app_checked() {  # stop_app_checked <id> — SIGTERM: exit 0 + a new "stopp
   check "$id-sigterm-stopped-line" $(( after > before )) "stopped line logged (before=$before after=$after)"
 }
 
-wait_started() {  # wait_started [timeout] — the NEXT "started Cloppy" line AND its
+wait_started() {  # wait_started [timeout] — the NEXT "started LitDoc" line AND its
   # "debug commands enabled" line: every instance here runs --debug-commands, and a pid
   # exists before its observer is registered — a command posted in between is lost
   # (AGENTS.md lesson, found as the J07 I2 quit flake in J11 round 2).
   local timeout=${1:-15} before after waited=0   # the log spans the whole suite
-  before=$(grep -c 'started Cloppy' "$LOG")
+  before=$(grep -c 'started LitDoc' "$LOG")
   while (( waited < timeout )); do
-    after=$(grep -c 'started Cloppy' "$LOG")
+    after=$(grep -c 'started LitDoc' "$LOG")
     (( after > before )) && break
     sleep 0.25
     waited=$(( waited + 0.25 ))
   done
-  after=$(grep -c 'started Cloppy' "$LOG")
+  after=$(grep -c 'started LitDoc' "$LOG")
   (( after > before )) || return 1
   wait_for "debug commands enabled" 5
 }
@@ -248,7 +248,7 @@ hover_all() {  # debug-hover every listed card — overrides any real mouse exit
 # ---------------------------------------------------------------- setup
 
 # No pattern-based kill at setup (J03d r2): round 1's blanket kill once took down the
-# user's own live Cloppy demo. Tests stop only the instances they started (APP_PIDS);
+# user's own live LitDoc demo. Tests stop only the instances they started (APP_PIDS);
 # anything else running is left alone and reported by C14.
 rm -rf "$S" "$SNAPFINAL2" "$SNAPFINAL3" /tmp/cloppy-J03d/snap-final "$SNAPFINALE"
 mkdir -p "$S/watch" "$S/cache" "$S/opt" "$S/empty" "$S/snap" "$SNAPFINAL" \
@@ -452,10 +452,10 @@ R_ORIG=$(sha "$WATCH/$NAME5"); R_COPY=$(sha "$OPT/$NAME5")
 [[ $R_ORIG == "$F5_SHA" ]]; check C5-original-is-fixture $(( $? == 0 )) \
   "the watch-folder original still holds the fixture bytes (${R_ORIG:0:12}… == ${F5_SHA:0:12}…)"
 PBOUT=$($PB "$PBNAME")
-# J06 r2 (§5.7): Restore original carries com.lez.cloppy.restored instead of the
+# J06 r2 (§5.7): Restore original carries com.lez.litdoc.restored instead of the
 # optimised marker — it is not an optimised file.
 [[ $(pbfield "$PBOUT" items) == 1 \
-   && $(pbfield "$PBOUT" item0-types) == "com.lez.cloppy.restored,public.file-url,public.png,public.utf8-plain-text" ]]; check C5-pb-item $(( $? == 0 )) \
+   && $(pbfield "$PBOUT" item0-types) == "com.lez.litdoc.restored,public.file-url,public.png,public.utf8-plain-text" ]]; check C5-pb-item $(( $? == 0 )) \
   "pasteboard: $(pbfield "$PBOUT" items) item, types $(pbfield "$PBOUT" item0-types)"
 [[ $(pbfield "$PBOUT" item0-png-sha256) == $F5_SHA ]]; check C5-pb-png $(( $? == 0 )) \
   "pasteboard png sha256 == the ORIGINAL's (fixture) sha (${F5_SHA:0:12}…)"
@@ -556,7 +556,7 @@ hover_on "$NAME9" || true
 # C9: an untagged copy of an already-optimised file (the COPY in opt/ now holds those bytes)
 cp "$OPT/$NAME9" "$WATCH/already.png"
 chmod u+w "$WATCH/already.png"
-xattr -d com.lez.cloppy.optimised "$WATCH/already.png" 2>/dev/null
+xattr -d com.lez.litdoc.optimised "$WATCH/already.png" 2>/dev/null
 wait_for "already optimal $OPT/already.png " 25
 sleep 0.5
 dump_now
@@ -631,7 +631,7 @@ RO_OK=0; [[ $(sha "$WATCH/$NAME15") == $REF_SHA ]] && RO_OK=1
 check C15-byte-identical $RO_OK "read-only file byte-identical, mode still $(stat -f %Sp "$WATCH/$NAME15")"
 RO_COPY=0; [[ ! -e "$OPT/$NAME15" ]] && RO_COPY=1
 check C15-no-copy $RO_COPY "nothing written to opt/ when the marker cannot be set (J02b)"
-check C15-reason $(( $(grep -cF "cannot set xattr com.lez.cloppy.optimised: Permission denied" "$LOG") >= 1 )) \
+check C15-reason $(( $(grep -cF "cannot set xattr com.lez.litdoc.optimised: Permission denied" "$LOG") >= 1 )) \
   "log line: $(grep -E 'Z error .*cannot set xattr' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 
 hover_on "$NAME15" || true   # keep the error card alive for C17
@@ -893,7 +893,7 @@ sleep 0.2
 
 cp "$OPT/$NAME9" "$WATCH/already2.png"   # REF-optimised bytes: >= 50 KB, so the watcher takes it
 chmod u+w "$WATCH/already2.png"
-xattr -d com.lez.cloppy.optimised "$WATCH/already2.png" 2>/dev/null
+xattr -d com.lez.litdoc.optimised "$WATCH/already2.png" 2>/dev/null
 wait_for "already optimal $OPT/already2.png " 25
 sleep 0.2
 
@@ -1282,7 +1282,7 @@ fi
 WORK_LEFT=$(ls -A "$S/cache/work" 2>/dev/null | wc -l | tr -d ' ')
 check C14-work-clean $(( WORK_LEFT == 0 )) "$WORK_LEFT files left in cache/work"
 # Only the instances THIS test started need to be gone — never a blanket kill (J03d r2:
-# round 1's setup kill once took down the user's own live Cloppy demo). Other instances are
+# round 1's setup kill once took down the user's own live LitDoc demo). Other instances are
 # left alone.
 C14_LEFT=0; C14_LEFT_DETAIL=""
 for pid in "${APP_PIDS[@]}"; do
@@ -1293,11 +1293,11 @@ for pid in "${APP_PIDS[@]}"; do
 done
 check C14-nothing-running $(( C14_LEFT == 0 )) \
   "every instance this test started has exited (still running:${C14_LEFT_DETAIL:- none})"
-for pid in ${(f)"$(pgrep -f 'MacOS/Cloppy' 2>/dev/null)"}; do
-  print "info: other Cloppy instance $pid left alone"
+for pid in ${(f)"$(pgrep -f 'MacOS/LitDoc' 2>/dev/null)"}; do
+  print "info: other LitDoc instance $pid left alone"
 done
 STDOUT_LEFT=$(wc -c < "$S/app-stdout.log" | tr -d ' ')
-# sandbox_extension_*: the sandboxed test parent's exec bookkeeping, not Cloppy's output
+# sandbox_extension_*: the sandboxed test parent's exec bookkeeping, not LitDoc's output
 # (see J02's T12; the J16 build symlink trips issue_file_to_process too).
 STDERR_LEFT=$(grep -v '^sandbox_extension_' "$S/app-stderr.log" | wc -c | tr -d ' ')
 check C14-app-silent $(( STDOUT_LEFT == 0 && STDERR_LEFT == 0 )) \
