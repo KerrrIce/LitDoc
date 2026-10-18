@@ -672,3 +672,11 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Supervisor: order confirmed in install.sh (lint l.635 → migration l.650 → bootstrap l.666); own full run started.
   Follow-up noted: after the user's migration, J13/J14's alias checks point at old Cloppy live paths that no longer
   exist → small test-only job later.
+- J17 QC: build zero warnings; own runs (caffeinate): J17 49/0, J16 45/0, J14 47/0, J13 79/0, J12 60/0, J06 106/0,
+  J11 104/0, J05 86/0, J10 85/0, J02 76/0, J03 121/0, J07 65/0; J15 42/3 (M6: the marked member was not skipped) →
+  cause: the supervisor's fixture backup was made read-only (chmod a-w), the restored /tmp fixtures inherited 0444,
+  so the test's `xattr -w` on its copy failed silently → fixtures back to 0644/0755 (backup and /tmp), AGENTS note;
+  J15 re-run 45/0. Built app: Info.plist identity + icon checked. No LitDoc live paths exist yet; old install pid
+  815 unchanged; settings/Academía hashes unchanged.
+- Merged (see "Merge job/17-litdoc", 2026-10-18). The live switch-over = the user's `./install.sh`.
+- Follow-up after the user's install: J13/J14 alias checks reference the old Cloppy live paths → small test-only job.

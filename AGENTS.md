@@ -99,4 +99,5 @@ Report real output only. Never claim a test passed that you did not run.
 - **Test fixtures:** the PNG fixtures live in `/tmp/cloppy-fixtures/png/` (read-only). macOS's periodic /tmp cleanup can
   delete them; if they are missing, restore them with `cp -Rp ~/Customization/cloppy-qc-fixtures/png /tmp/cloppy-fixtures/`
   — **never** rebuild them from `~/Documents/ScreenShots` or any other user folder (J15 did; the rule above forbids even
-  reading there). (2026-10-17)
+  reading there). (2026-10-17) The fixtures are ordinary writable files (0644); tests copy them and set xattrs on the
+  copies — a read-only fixture makes `xattr -w` fail silently (J17 QC, 2026-10-18).

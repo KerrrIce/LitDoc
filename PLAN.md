@@ -437,8 +437,8 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J14 | 5 | Third audit pass (AUDIT-3) findings C01–C05 + quiet ignored-drag log | failing-first tests; all suites pass | **merged 2026-10-16** (`53a5921`); live install: user |
 | J15 | 5 | Multi-file drop → all results on the clipboard together (§5.5, §5.7; user 2026-10-17) | failing-first tests; all suites pass | **merged 2026-10-17**; live install: user |
 | J16 | 5 | Reopen → Settings window with a Pause switch; build copies out of Spotlight (§5.6; user 2026-10-17) | failing-first tests; all suites pass | **merged 2026-10-17**; live install: user |
-| J17 | 5 | Rename to LitDoc (§0): identity, paths, markers, debug names, icon, menu-bar leaf, install.sh migration | failing-first tests; all suites pass | live install + migration: **the user runs install.sh** |
-| J09d | 5 | screenshot-cleanup: LitDocBk + Caches/LitDoc (§0, §8) | cleanup tests | reinstall: user |
+| J17 | 5 | Rename to LitDoc (§0): identity, paths, markers, debug names, icon, menu-bar leaf, install.sh migration | failing-first tests; all suites pass | **merged 2026-10-18**; live install + migration: **the user runs install.sh** |
+| J09d | 5 | screenshot-cleanup: LitDocBk + Caches/LitDoc (§0, §8) | cleanup tests | **merged 2026-10-18**; reinstall: user (after LitDoc) |
 
 Jobs may be split further if a worker struggles; record that in `JOBS.md`. Pushing / creating the GitHub
 repo only when the user asks.
