@@ -639,3 +639,14 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   SF Symbols), option-1…6.png (1024 px), sheet.png (256/64/32/16 on light and dark). 1 Squeeze, 2 Shrink,
   3 C monogram (recommended: most legible at 16 px), 4 Light doc, 5 Compress, 6 Drop. Waiting for the user's choice;
   then refine it and have a worker add AppIcon.icns (iconutil) to build.sh/Info.plist.
+
+## Rename to LitDoc — J17 + J09d (dispatched 2026-10-18)
+- User: "I like the 4th, Light doc. Actually I'd like to change the app's name to LitDoc, with your Light doc icon.
+  Also, the leaf on the icon is suitable for a menubar icon." Asked: rename **everything** (com.lez.litdoc, new
+  folders, LaunchAgent, log), markers → `com.lez.litdoc.*` (old recognised), output folder → LitDocBk.
+- Supervisor: PLAN §0 rename table + J17/J09d rows; DECISIONS #32–#35 (paused icon stays pause.circle, repo folder
+  unchanged, old log kept, install.sh migration rules); AGENTS: both old and new live paths untouchable; CLAUDE title.
+  Icon assets: `~/Customization/cloppy-qc/icons/AppIcon.icns` (iconset rendered natively 16…1024 by litdoc-icon.swift;
+  the leaf is SF `leaf.fill` — `feather` doesn't exist on this macOS).
+- J17 (app rename + icon + migration, worktree job/17-litdoc) and J09d (cleanup defaults → LitDocBk / Caches/LitDoc,
+  worktree job/09d-litdoc in screenshot-cleanup) dispatched in parallel (disjoint repos).
