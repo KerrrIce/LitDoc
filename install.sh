@@ -68,8 +68,9 @@
 # install.
 #
 # Every value that lands in the plist is XML-escaped (audit A10), and the new plist is
-# written to <plist>.tmp and `plutil -lint`ed BEFORE the old job is booted out — a plist
-# that does not lint changes nothing (the old agent keeps running).
+# written to <plist>.tmp and `plutil -lint`ed BEFORE anything old is touched — a build
+# failure or a plist that does not lint leaves the previous install (Cloppy's or
+# LitDoc's) fully intact, and the Cloppy→LitDoc migration runs only after both (J17 r2).
 set -euo pipefail
 
 SRC_DIR=${0:A:h}
@@ -572,23 +573,14 @@ if [[ $MODE == uninstall ]]; then
   exit 0
 fi
 
-# MODE == install. Order (audit A10): migrate (real layout) → build → write the NEW plist
-# to a temp file → lint it → only then boot out the old job → install the app → move the
-# plist into place → bootstrap. A plist that does not lint exits before anything is
-# touched. The migration runs FIRST: the old agent must be gone before the new one starts
-# (they would share the watched folder), and its files are gone by then regardless of what
-# the later steps do.
-
-if (( ! TEST_LAYOUT )); then
-  MIG_FOUND=0   # anything old left? (for the "nothing to migrate" note)
-  [[ -e $OLD_PLIST || -d $OLD_APP || -f $OLD_SETTINGS || -d $OLD_CACHE || -d $OLD_OUT ]] && MIG_FOUND=1
-  if (( MIG_FOUND )); then
-    print "One-time Cloppy → LitDoc migration (every step printed; a failure stops the script):"
-    migrate_from_cloppy
-  else
-    print "migrate: nothing to migrate from Cloppy (no old install found)"
-  fi
-fi
+# MODE == install. Order (audit A10 + J17 round 2): build → write the NEW plist to a
+# temp file → lint it → only then migrate (real layout) → boot out the old job → install
+# the app → move the plist into place → bootstrap. NOTHING old is touched until the new
+# install is known good: a build that fails (exit non-zero) or a plist that does not lint
+# (exit 65) leaves the old Cloppy fully intact — agent loaded, app, settings, cache and
+# CloppyBk exactly as they were, no launchctl call at all. The migration still runs before
+# the new agent starts (the old one must be gone before they could share the watched
+# folder), and its own first failure stops the script with nothing further changed.
 
 print "Building $BUILD_APP …"
 "$SRC_DIR/build.sh" >/dev/null
@@ -645,6 +637,20 @@ if ! plutil -lint "$TMP_PLIST" >/dev/null 2>&1; then
   plutil -lint "$TMP_PLIST" >&2 || true
   rm -f "$TMP_PLIST"
   exit 65
+fi
+
+# (J17 round 2) Only NOW — with the build done and the new plist validated — is it safe to
+# touch the old install: the migration boots out com.lez.cloppy and moves its files, and
+# the old agent is gone before the new one starts below.
+if (( ! TEST_LAYOUT )); then
+  MIG_FOUND=0   # anything old left? (for the "nothing to migrate" note)
+  [[ -e $OLD_PLIST || -d $OLD_APP || -f $OLD_SETTINGS || -d $OLD_CACHE || -d $OLD_OUT ]] && MIG_FOUND=1
+  if (( MIG_FOUND )); then
+    print "One-time Cloppy → LitDoc migration (every step printed; a failure stops the script):"
+    migrate_from_cloppy
+  else
+    print "migrate: nothing to migrate from Cloppy (no old install found)"
+  fi
 fi
 
 launchctl bootout "$GUI/$LABEL" 2>/dev/null || true   # only now is it safe to stop the old job
