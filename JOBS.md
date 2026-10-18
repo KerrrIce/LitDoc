@@ -665,3 +665,10 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   worktree; no leftover test processes or test agents (only the live Cloppy, pid 70312). Resume = send_agent_prompt to
   agent aaca5313 to commit round 2 and run J07/J10/J16 + J17, then supervisor QC + merge.
 - User: "continue" → J17 worker resumed (commit round 2 with L10/L11 failing-first, run J17, J07, J10, J16).
+- J17 round 2 (`7764fa4`, `a4163e7`): real install = build → temp plist → lint → migration → LitDoc bootstrap; L10
+  (swiftc shim fails the build) and L11 (unlintable plist) leave the fake old layout byte-identical with no bootout of
+  com.lez.cloppy; failing first 47/2. Worker: J17 49/0, J07 65/0, J10 85/0, J16 45/0. The Mac rebooted between
+  sessions (agent pid 70312 → 815; /tmp wiped → fixtures restored from ~/Customization/cloppy-qc-fixtures).
+  Supervisor: order confirmed in install.sh (lint l.635 → migration l.650 → bootstrap l.666); own full run started.
+  Follow-up noted: after the user's migration, J13/J14's alias checks point at old Cloppy live paths that no longer
+  exist → small test-only job later.
