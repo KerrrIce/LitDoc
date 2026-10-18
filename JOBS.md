@@ -650,3 +650,8 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   the leaf is SF `leaf.fill` — `feather` doesn't exist on this macOS).
 - J17 (app rename + icon + migration, worktree job/17-litdoc) and J09d (cleanup defaults → LitDocBk / Caches/LitDoc,
   worktree job/09d-litdoc in screenshot-cleanup) dispatched in parallel (disjoint repos).
+- J09d done: `e69a13b` (defaults → ~/Documents/LitDocBk and ~/Library/Caches/LitDoc; CLEANUP_LITDOCBK /
+  CLEANUP_LITDOC_CACHE with the old names as aliases; T6 old-name folders untouched, T7 aliases). Failing first run
+  against main's script under a fake HOME (main would otherwise fall back to real paths). Supervisor: diff = paths
+  only; own run 36/0. Merged in screenshot-cleanup. Install AFTER LitDoc's install (which moves the folder).
+- Side-effect baseline re-taken (the user's reinstall 2026-10-18 12:02, pid 70312).
