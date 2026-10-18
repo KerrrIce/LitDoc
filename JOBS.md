@@ -664,3 +664,4 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   the reorder; the installer suites not yet run). State: install.sh + tests/J17.sh changed, UNCOMMITTED in the J17
   worktree; no leftover test processes or test agents (only the live Cloppy, pid 70312). Resume = send_agent_prompt to
   agent aaca5313 to commit round 2 and run J07/J10/J16 + J17, then supervisor QC + merge.
+- User: "continue" → J17 worker resumed (commit round 2 with L10/L11 failing-first, run J17, J07, J10, J16).
