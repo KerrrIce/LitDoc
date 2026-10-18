@@ -1,4 +1,4 @@
-// Cloppy — PNG optimiser + PDF compressor as a menu-bar app (PLAN.md §1).
+// LitDoc — PNG optimiser + PDF compressor as a menu-bar app (PLAN.md §1).
 // Parse launch arguments, open the log, then either run the one-shot --optimise-copy mode or
 // the app loop (which starts the FolderWatcher when --watch is given; job J02).
 // Cards/menu bar arrive with later jobs.
@@ -30,12 +30,12 @@ if let source = config.optimiseCopy {
         print(output)
         exit(0)
     case .failed(let message):
-        FileHandle.standardError.write("Cloppy: \(message)\n".data(using: .utf8)!)
+        FileHandle.standardError.write("LitDoc: \(message)\n".data(using: .utf8)!)
         exit(1)
     case .retry:
         // Unreachable in copy mode (the changed-source guard runs in folder mode only); the
         // switch must still be exhaustive.
-        FileHandle.standardError.write("Cloppy: unexpected retry in copy mode\n".data(using: .utf8)!)
+        FileHandle.standardError.write("LitDoc: unexpected retry in copy mode\n".data(using: .utf8)!)
         exit(1)
     }
 }
@@ -60,14 +60,14 @@ if let source = config.compressPdf {
         print("\(original) already optimal dpi=\(dpi)")
         exit(0)
     case .failed(let message):
-        FileHandle.standardError.write("Cloppy: \(message)\n".data(using: .utf8)!)
+        FileHandle.standardError.write("LitDoc: \(message)\n".data(using: .utf8)!)
         exit(1)
     }
 }
 
 config.prepareFilesystem()
 Log.open(path: config.logFile)
-SingleInstance.take(config: config)   // one Cloppy per cache dir (J07): exit 75 if taken;
+SingleInstance.take(config: config)   // one LitDoc per cache dir (J07): exit 75 if taken;
                                        // J16: a BY-HAND second launch first asks the
                                        // running one to open its Settings window
 // J11: the settings store (settings.json, or the command-line overrides) — loaded only

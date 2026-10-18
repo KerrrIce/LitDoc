@@ -16,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var debugCommands: DebugCommands?
     private var settingsUI: SettingsUI?
     private var signalSources: [DispatchSourceSignal] = []  // kept alive, or their handlers never fire
-    private var openSettingsObserver: NSObjectProtocol?     // J16: com.lez.cloppy.open-settings
+    private var openSettingsObserver: NSObjectProtocol?     // J16: com.lez.litdoc.open-settings
 
     init(config: Config, settings: Settings) {
         self.config = config
@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        Log.write("started Cloppy \(Config.version) pid=\(ProcessInfo.processInfo.processIdentifier)"
+        Log.write("started LitDoc \(Config.version) pid=\(ProcessInfo.processInfo.processIdentifier)"
                   + " watch=\(settings.monitored.isEmpty ? "none" : settings.monitored.joined(separator: "|"))"
                   + " optimized=\(settings.pngOutput)"
                   + " settings=\(settings.modeDescription)"
@@ -40,8 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   + " dryOpen=\(config.debugDryOpen)"
                   + " dragPasteboard=\(config.dragPasteboardName ?? "drag")"
                   + " noDragMonitor=\(config.debugNoDragMonitor)")
-        // J16 (§5.6 "Reaching Cloppy without the menu-bar icon"): a second copy started by
-        // hand posts com.lez.cloppy.open-settings with its canonical cache dir; when that
+        // J16 (§5.6 "Reaching LitDoc without the menu-bar icon"): a second copy started by
+        // hand posts com.lez.litdoc.open-settings with its canonical cache dir; when that
         // is OURS, open the Settings window. ALWAYS installed (not debug-only — the
         // hand-launched copy posts it whether or not the running one takes debug commands)
         // and it only ever opens the Settings window. Registered FIRST, before anything
@@ -118,7 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                           settings: settingsUI, watchers: manager,
                                           reopen: { [weak self] in
                                               // J16: exactly the call AppKit makes when
-                                              // the user opens the running Cloppy again.
+                                              // the user opens the running LitDoc again.
                                               guard let self else { return }
                                               _ = self.applicationShouldHandleReopen(
                                                   NSApplication.shared,
@@ -131,8 +131,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // J16 (§5.6 "Reaching Cloppy without the menu-bar icon", requirement (a)): LaunchServices
-    // sends this when the user opens the ALREADY-RUNNING Cloppy again — Spotlight, a
+    // J16 (§5.6 "Reaching LitDoc without the menu-bar icon", requirement (a)): LaunchServices
+    // sends this when the user opens the ALREADY-RUNNING LitDoc again — Spotlight, a
     // double-click in Finder, the Dock. The menu-bar icon may be hidden (notch, menu-bar
     // manager), so this is the way in: bring up the Settings window, with its Pause switch.
     // Returning true keeps AppKit's normal behaviour for a no-window accessory app (nothing

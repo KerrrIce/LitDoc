@@ -5,7 +5,7 @@
 import Foundation
 
 struct Config {
-    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.0"
 
     let watch: String?           // nil = no folder watching (FolderWatcher arrives with job J02)
     let optimizedDir: String     // never created at startup, only when first needed (job J05)
@@ -17,7 +17,7 @@ struct Config {
     let pasteboardName: String?   // nil = the general pasteboard (job J02: --pasteboard)
     let rescanInterval: Double    // seconds between safety rescans (PLAN.md §4, job J02)
     let debugNoFSEvents: Bool     // tests: no FSEvents stream, rescans only (simulates a missed event)
-    let debugCommands: Bool       // tests/QC: accept com.lez.cloppy.debug commands (job J03)
+    let debugCommands: Bool       // tests/QC: accept com.lez.litdoc.debug commands (job J03)
     let debugSlowTools: Double    // tests: sleep this long before each tool run (running-card checks)
     let debugDryOpen: Bool        // tests: a card click logs the open without opening anything (J03e r2)
     let dragPasteboardName: String?  // nil = the real NSPasteboard(name: .drag) (J05: --drag-pasteboard, tests)
@@ -38,7 +38,7 @@ struct Config {
     let debugDefaultRoot: String? // J11 tests: build the store defaults under this root, not ~
     let noClipboard: Bool         // J06 r2: command-line mode's clipboard switch off (§5.6);
                                   // file mode ignores this and reads the store
-    let debugNoActivate: Bool     // J11 tests: show windows without activating Cloppy
+    let debugNoActivate: Bool     // J11 tests: show windows without activating LitDoc
     let settingsFromCommandLine: Bool  // J11: --watch/--optimized-dir given → the store is
                                        // neither read nor written; folders come from the flags
     let debugFailureCap: Int?          // J12 tests (audit A12): cap the failure memory at
@@ -50,11 +50,11 @@ struct Config {
     let debugAsUserLaunch: Bool         // J16 tests (hidden --debug-as-user-launch): an
                                        // instance WITH test arguments behaves exactly like a
                                        // hand-started copy for the single-instance check
-                                       // (posts com.lez.cloppy.open-settings and exits 75);
+                                       // (posts com.lez.litdoc.open-settings and exits 75);
                                        // the launchd check is never bypassed
 
     private static let usage = [
-        "usage: Cloppy [--watch <folder>] [--optimized-dir <folder>] [--cache-dir <folder>]",
+        "usage: LitDoc [--watch <folder>] [--optimized-dir <folder>] [--cache-dir <folder>]",
         "              [--log <file>] [--tools-dir <folder>] [--pasteboard <name>]",
         "              [--rescan-interval <seconds>] [--tool-timeout <seconds>]",
         "              [--optimise-copy <file>] [--debug-commands] [--show-in-screenshots]",
@@ -66,17 +66,17 @@ struct Config {
         "  --optimized-dir <folder>    where the optimised copies are written (command-line",
         "                              mode; the installed app uses the Settings window);",
         "                              must NOT be the --watch folder",
-        "                              (default: ~/Documents/CloppyBk)",
+        "                              (default: ~/Documents/LitDocBk)",
         "  --pdf-dir <folder>          PDF output folder for dropped PDFs (command-line mode",
         "                              only; defaults to --optimized-dir; the installed app",
         "                              stores it in its Settings window, §5.6)",
         "  --settings-file <path>      the settings store (default:",
-        "                              ~/Library/Application Support/Cloppy/settings.json);",
+        "                              ~/Library/Application Support/LitDoc/settings.json);",
         "                              ignored — never read, never written — with",
         "                              --watch/--optimized-dir (tests always pass one under /tmp)",
         "  --cache-dir <folder>        cache root with clipboard/ and work/ inside",
-        "                              (default: ~/Library/Caches/Cloppy)",
-        "  --log <file>                log file (default: ~/Library/Logs/cloppy.log)",
+        "                              (default: ~/Library/Caches/LitDoc)",
+        "  --log <file>                log file (default: ~/Library/Logs/litdoc.log)",
         "  --tools-dir <folder>        directory holding pngquant and oxipng",
         "                              (default: /opt/homebrew/bin)",
         "  --pasteboard <name>         write results to NSPasteboard(name:) instead of the general",
@@ -101,7 +101,7 @@ struct Config {
         "                              variant that drops figures, exercising the warning path",
         "  --show-in-screenshots       let result cards appear in screenshots (debug)",
         "  --debug-no-fsevents         don't start the FSEvents stream; rely on rescans (tests)",
-        "  --debug-commands            accept com.lez.cloppy.debug distributed notifications that", 
+        "  --debug-commands            accept com.lez.litdoc.debug distributed notifications that", 
         "                              drive the result cards and the menu bar (tests/QC;",
         "                              dump/snapshot/action/hover/drag/click/click-real/",
         "                              close-click/share-menu/share-finish/screen-change/menu)",
@@ -131,7 +131,7 @@ struct Config {
         "                              the PDF pipeline spawns this in a killable child",
         "  --debug-default-root <dir>  tests: build the default settings (monitored folder,",
         "                              output folders) under <dir> instead of the home folder",
-        "  --debug-no-activate         tests: bring Cloppy's windows to the front WITHOUT",
+        "  --debug-no-activate         tests: bring LitDoc's windows to the front WITHOUT",
         "                              activating the app or touching the user's front app",
         "  --no-clipboard              command-line mode: the 'Copy results to the clipboard'",
         "                              switch starts OFF (file mode reads it from settings.json)",
@@ -301,11 +301,11 @@ struct Config {
 
         let config = Config(
             watch: watch,
-            optimizedDir: optimizedDir ?? expand("~/Documents/CloppyBk"),   // PLAN §1/§6:
+            optimizedDir: optimizedDir ?? expand("~/Documents/LitDocBk"),   // PLAN §1/§6:
                                                                            // the user renamed
                                                                            // OptimizedPics
-            cacheDir: cacheDir ?? expand("~/Library/Caches/Cloppy"),
-            logFile: logFile ?? expand("~/Library/Logs/cloppy.log"),
+            cacheDir: cacheDir ?? expand("~/Library/Caches/LitDoc"),
+            logFile: logFile ?? expand("~/Library/Logs/litdoc.log"),
             showInScreenshots: showInScreenshots,
             toolsDir: toolsDir ?? "/opt/homebrew/bin",
             pasteboardName: pasteboardName,
@@ -326,7 +326,7 @@ struct Config {
             gsTimeout: gsTimeout ?? 600,
             debugPdfRecipe: debugPdfRecipe,
             compressPdf: compressPdf,
-            settingsFile: settingsFile ?? expand("~/Library/Application Support/Cloppy/settings.json"),
+            settingsFile: settingsFile ?? expand("~/Library/Application Support/LitDoc/settings.json"),
             debugDefaultRoot: debugDefaultRoot,
             noClipboard: noClipboard,
             debugNoActivate: debugNoActivate,
@@ -335,7 +335,7 @@ struct Config {
             renderCheck: renderCheck,
             debugAsUserLaunch: debugAsUserLaunch
         )
-        // J02b: the optimized dir must never be the watched folder — Cloppy would watch (and
+        // J02b: the optimized dir must never be the watched folder — LitDoc would watch (and
         // re-process) its own tagged copies, and a screenshot would collide with itself.
         // Both sides resolved like FSEvents sees them (realpath, /tmp → /private/tmp).
         if let watch, watch == resolving(config.optimizedDir) {
@@ -414,7 +414,7 @@ struct Config {
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
               isDirectory.boolValue,
               let resolved = realpath(path, nil) else {
-            FileHandle.standardError.write("Cloppy: --watch folder does not exist: \(raw)\n".data(using: .utf8)!)
+            FileHandle.standardError.write("LitDoc: --watch folder does not exist: \(raw)\n".data(using: .utf8)!)
             exit(66)
         }
         return String(cString: resolved)
@@ -442,12 +442,12 @@ struct Config {
     }
 
     private static func usageError(_ problem: String) -> Never {
-        FileHandle.standardError.write("Cloppy: \(problem)\n\(usage)\n".data(using: .utf8)!)
+        FileHandle.standardError.write("LitDoc: \(problem)\n\(usage)\n".data(using: .utf8)!)
         exit(64)
     }
 
     private func creationError(_ dir: String) -> Never {
-        FileHandle.standardError.write("Cloppy: cannot create \(dir)\n".data(using: .utf8)!)
+        FileHandle.standardError.write("LitDoc: cannot create \(dir)\n".data(using: .utf8)!)
         exit(73)
     }
 }

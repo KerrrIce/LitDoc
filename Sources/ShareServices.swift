@@ -4,13 +4,13 @@
 // `pluginkit -m -v -p com.apple.share-services`), found among the services the system offers
 // for the card's file and identified by its extension identifier.
 // J02b round 2 (2026-10-13): LocalSend is NO sharing service any more — its share extension
-// never delivers the file on this Mac (Cloppy yields and even activates the app; nothing
+// never delivers the file on this Mac (LitDoc yields and even activates the app; nothing
 // happens for the user), while `open -a LocalSend <file>` works instantly (the app declares
 // it opens any file). The menu item hands the card's file to LocalSend.app directly via
 // NSWorkspace open (see Card.openWithLocalSend in ResultCards.swift); if LocalSend.app is
 // not installed, the item is left out.
 // J03d: Blip is a hand-off service — its extension has no UI of its own (the
-// NSExtensionPrincipalClass hands the file straight to the app), so Cloppy yields activation
+// NSExtensionPrincipalClass hands the file straight to the app), so LitDoc yields activation
 // to net.blip.macos instead of pulling focus back; see Card.share(with:).
 // J03d round 2: the share anchor is a tiny 2×2 pt point at the screen's centre — macOS dims
 // a share's source window while its picker is up, and a full-size anchor showed up as a grey
@@ -45,16 +45,16 @@ enum ShareTarget: CaseIterable {
 
     // Blip runs as an out-of-process share extension and only shows its sheet when the
     // caller is active; AirDrop's picker and Mail's compose window anchor themselves to the
-    // source window on their own — so Cloppy activates itself only for Blip
-    // ("activate Cloppy only if a service needs it to show its UI", J03b). LocalSend no
+    // source window on their own — so LitDoc activates itself only for Blip
+    // ("activate LitDoc only if a service needs it to show its UI", J03b). LocalSend no
     // longer needs it: it is opened as an app, and NSWorkspace open activates it directly.
     var needsCallerActive: Bool {
         self == .blip
     }
 
-    // The app Blip's extension forwards the file to (J03d): the Blip app — not Cloppy — owns
-    // the focus once the share runs, so Cloppy yields activation to it (macOS cooperative
-    // activation: it cannot come to the front while Cloppy, freshly activated so the
+    // The app Blip's extension forwards the file to (J03d): the Blip app — not LitDoc — owns
+    // the focus once the share runs, so LitDoc yields activation to it (macOS cooperative
+    // activation: it cannot come to the front while LitDoc, freshly activated so the
     // extension's sheet appears, holds the focus) and never returns focus afterwards. nil
     // for the system services and LocalSend (whose yield goes through its own open path).
     var handOffBundleID: String? {
@@ -66,7 +66,7 @@ enum ShareTarget: CaseIterable {
 
     // The steps the card takes for this target, exactly as the `share-plan` debug command
     // logs them. LocalSend (J02b round 2) is a plain open-with-app — no extension, no
-    // anchor; the others: Cloppy activates itself only for the Blip extension (its sheet
+    // anchor; the others: LitDoc activates itself only for the Blip extension (its sheet
     // needs an active caller) and yields activation only to a hand-off service's app. The
     // anchor is never made key (J03d r2: the apps place their own windows).
     var sharePlan: String {

@@ -10,7 +10,7 @@
 // (scaled to fill, rounded corners, thin light border), a dark bottom gradient with the size
 // line at rest; on hover the picture dims (dark HUD material) and round icon buttons float
 // centred on it (Restore original, Show in Finder, Share) plus a file-name pill.
-// J03e round 2 (user, 2026-10-13 — Cloppy's Quick Look offers no Markup, so the card
+// J03e round 2 (user, 2026-10-13 — LitDoc's Quick Look offers no Markup, so the card
 // interaction was simplified): a single click on a non-button area of a DONE card opens the
 // file with its DEFAULT app (Preview today); no selection, no ⌘C, no Space/Quick Look, no
 // double-click action, no click-to-collapse the overlay. The ⓧ close button (J03e) sits at
@@ -20,11 +20,11 @@
 // DebugCommands.swift, which runs the very same code paths as the UI.
 // J03c: share UIs never anchor on a card — an invisible, centred ShareAnchor window
 // (ShareServices.swift) is their source window instead, so pickers and sheets stay fully on
-// screen on the stack's display; every window Cloppy itself shows is gone again with the
-// Quick Look removal (J03e r2), so FocusReturn went with it — nothing activates Cloppy any
+// screen on the stack's display; every window LitDoc itself shows is gone again with the
+// Quick Look removal (J03e r2), so FocusReturn went with it — nothing activates LitDoc any
 // more except the Blip/LocalSend hand-off shares, which deliberately hand the focus away.
 // J03d: Blip/LocalSend are hand-off services — their extension only forwards the file to
-// their own app, so Cloppy yields activation to that app (before performing and again when
+// their own app, so LitDoc yields activation to that app (before performing and again when
 // the extension finishes) and activates the app explicitly if it never came forward;
 // AirDrop/Mail keep today's behaviour (see ShareTarget.handOffBundleID).
 // J02b round 2 (2026-10-13): LocalSend's share extension never delivers the file on this
@@ -212,7 +212,7 @@ final class ResultCards {
     }
 
     // (Removed in J03e round 2: card selection and Quick Look — the user dropped ⌘C/Space;
-    // a click opens the file with its default app instead, and no window of Cloppy's own
+    // a click opens the file with its default app instead, and no window of LitDoc's own
     // remains, so FocusReturn and the QL controller went with them.)
 
     // MARK: - layout — the one place that positions the stack (job J05 puts the drop zone
@@ -319,7 +319,7 @@ final class ResultCards {
             handleCardCommand(card, index: Int(parts[1]) ?? 0, verb: parts.count > 2 ? parts[2] : nil)
         case "drag-item" where parts.count == 2:
             // `drag-item <i>` (J05): the pasteboard types the card's drag-out item writes —
-            // the file URL plus Cloppy's marker type, so dragging a card never shows the zone.
+            // the file URL plus LitDoc's marker type, so dragging a card never shows the zone.
             guard let card = card(at: parts[1], command: command) else { break }
             Log.write("drag-item \(parts[1]) \(card.dragItemDescription())")
         case "share-finish" where parts.count == 3 || parts.count == 4:
@@ -624,7 +624,7 @@ final class Card: NSObject {
             Card.loadPDFThumbnail(into: model, path: event.path)
         }
 
-        // Borderless + nonactivating: showing or clicking the card never activates Cloppy.
+        // Borderless + nonactivating: showing or clicking the card never activates LitDoc.
         // Nothing needs key focus any more (J03e r2: selection, ⌘C and Space/Quick Look are
         // gone), so this is a plain NSPanel that never becomes key.
         // The card is a fixed 196×148 — nothing ever resizes it (§5.4 "geometry never changes").
@@ -952,7 +952,7 @@ final class Card: NSObject {
     // "Restore original" (§5.4, J02b): folder cards hold the COPY in the optimized dir, so
     // restoring changes no file at all — the untouched original from the watched folder is
     // put on the pasteboard as the usual 4-type item, pointing at the original. J06 r2
-    // (§5.7): the item carries com.lez.cloppy.restored, NOT the optimised marker — it is
+    // (§5.7): the item carries com.lez.litdoc.restored, NOT the optimised marker — it is
     // not an optimised file.
     private func restoreOriginal() {
         guard !model.restoreDisabled, let original = event.original else { return }
@@ -979,7 +979,7 @@ final class Card: NSObject {
 
     // MARK: clicks and drags (the hosting view delivers them; `click <i>` runs the same path)
 
-    // A single click on a non-button area (user, 2026-10-13: click opens — Cloppy's Quick
+    // A single click on a non-button area (user, 2026-10-13: click opens — LitDoc's Quick
     // Look offers no Markup, so the file goes straight to its default app instead). Running
     // and error cards ignore clicks; the hover buttons consume theirs first (see
     // buttonHandledClick), and a drag never counts as a click.
@@ -1070,7 +1070,7 @@ final class Card: NSObject {
     // Shares the card's file (its file URL) with one service — or, for LocalSend, opens it
     // with LocalSend.app (J02b round 2). The invisible share anchor, centred on the stack
     // screen, is the service's source window (J03c) — never the card's panel, whose corner
-    // position put the AirDrop picker half off-screen; for the Blip extension Cloppy
+    // position put the AirDrop picker half off-screen; for the Blip extension LitDoc
     // activates itself (its sheet only comes forward for an active caller) and yields
     // activation to the Blip app (J03d). The anchor goes away again in didShareItems /
     // didFailToShareItems (or on its 10-minute safety timeout).
@@ -1115,7 +1115,7 @@ final class Card: NSObject {
     // LocalSend (J02b round 2, PLAN.md §5.4): its share extension never delivers the file on
     // this Mac, so choosing it is no share at all — the card's file is opened WITH
     // LocalSend.app (which declares it opens any file), listing the screenshot ready to
-    // send. Cloppy yields activation to a running LocalSend first (cooperative activation,
+    // send. LitDoc yields activation to a running LocalSend first (cooperative activation,
     // same log line as the Blip hand-off), then opens with activates = true. With
     // --debug-dry-open nothing is opened; the "would open" line replaces the open (tests).
     private func openWithLocalSend(appURL: URL, dry: Bool) {
@@ -1142,16 +1142,16 @@ final class Card: NSObject {
     // Blip's extension shows nothing of its own beyond the system's "Loading items…" sheet
     // — it only hands the file to the Blip app, whose window Blip places wherever it wants
     // (not our business, PLAN.md §5.4). The hand-off needs that app to come to the front,
-    // but Cloppy — freshly activated so the sheet appears — holds the focus and, without
+    // but LitDoc — freshly activated so the sheet appears — holds the focus and, without
     // yielding, blocks it (macOS cooperative activation). So: yield to the target app right
     // before performing and again when the extension finishes, and ~1 s later make sure the
     // app really came forward. LocalSend needs the same yield before its open (J02b round 2).
     // (J03e r2: the old FocusReturn that re-activated the user's previous app is gone —
-    // nothing but these paths ever activates Cloppy now, and they hand the focus away on
+    // nothing but these paths ever activates LitDoc now, and they hand the focus away on
     // purpose.)
 
     // Yields activation to an app's running instance, if there is one — a no-op unless
-    // Cloppy happens to be the active app. yieldActivation(to:) is the current,
+    // LitDoc happens to be the active app. yieldActivation(to:) is the current,
     // non-deprecated form of NSApp.yieldActivation(toApplicationWithBundleIdentifier:);
     // when the app is not running yet there is nothing to yield to. Never called on the
     // `share-finish` debug path (simulatedShareFinish keeps the test run from touching the
@@ -1172,7 +1172,7 @@ final class Card: NSObject {
     }
 
     // ~1 s after the extension finished, its app should be frontmost. If it is running but
-    // never came forward while Cloppy still holds the focus (nothing to yield to at the
+    // never came forward while LitDoc still holds the focus (nothing to yield to at the
     // time, or the app missed its activation), activate it explicitly. The `share-finish`
     // debug path skips itself instead — the automated test must not activate other apps.
     private func scheduleHandOffActivationCheck(_ target: ShareTarget, after delay: TimeInterval = 1) {
@@ -1466,7 +1466,7 @@ final class Card: NSObject {
     }
 
     // `drag-item <i>` (J05): the types the drag-out item's pasteboard writer provides — the
-    // file URL plus Cloppy's marker type (see CardDragItem).
+    // file URL plus LitDoc's marker type (see CardDragItem).
     func dragItemDescription() -> String {
         let types = CardDragItem.types.map(\.rawValue).joined(separator: ",")
         return "types=\(types) url=\(event.path)"
@@ -1571,8 +1571,8 @@ final class CardHostingView<Content: View>: NSHostingView<Content> {
     }
 
     // The file drag-out: a small thumbnail drags the card's file URL into Finder, Mail, …
-    // The item is a CardDragItem (J05): the file URL plus Cloppy's marker type, so the
-    // DragMonitor never shows the zone for Cloppy's own drags.
+    // The item is a CardDragItem (J05): the file URL plus LitDoc's marker type, so the
+    // DragMonitor never shows the zone for LitDoc's own drags.
     private func beginFileDrag(with event: NSEvent) {
         guard let card else { return }
         if syntheticEvent {
@@ -1589,8 +1589,8 @@ final class CardHostingView<Content: View>: NSHostingView<Content> {
 }
 
 // The card's drag-out pasteboard writer (J05): the file URL (and the path string) plus
-// Cloppy's marker type com.lez.cloppy.optimised — exactly what the clipboard items carry —
-// so dragging a card's file out can never make Cloppy's own drop zone appear (the
+// LitDoc's marker type com.lez.litdoc.optimised — exactly what the clipboard items carry —
+// so dragging a card's file out can never make LitDoc's own drop zone appear (the
 // DragMonitor ignores drags containing the marker, §5.5).
 final class CardDragItem: NSObject, NSPasteboardWriting {
     static let types: [NSPasteboard.PasteboardType] = [
@@ -1970,7 +1970,7 @@ extension Card: NSSharingServiceDelegate {
                 Log.write("share \(name): handed off to \(bundleID)")
             }
         } else {
-            // AirDrop/Mail never activate Cloppy (only the hand-off services do), so there is
+            // AirDrop/Mail never activate LitDoc (only the hand-off services do), so there is
             // no focus to return — FocusReturn is gone with Quick Look (J03e r2).
             logShareOutcome(name, error: error)
         }

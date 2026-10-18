@@ -5,7 +5,7 @@
 import Foundation
 
 enum Log {
-    private static let queue = DispatchQueue(label: "com.lez.cloppy.log")
+    private static let queue = DispatchQueue(label: "com.lez.litdoc.log")
     private static let formatter = ISO8601DateFormatter()  // e.g. 2026-10-12T08:01:02Z
     private static var handle: FileHandle?                 // only touched on queue
 
@@ -20,7 +20,7 @@ enum Log {
         let fd = path.withCString { Darwin.open($0, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o644) }
         guard fd >= 0 else {
             let reason = String(cString: strerror(errno))
-            FileHandle.standardError.write("Cloppy: cannot open log file \(path): \(reason)\n".data(using: .utf8)!)
+            FileHandle.standardError.write("LitDoc: cannot open log file \(path): \(reason)\n".data(using: .utf8)!)
             exit(73)
         }
         queue.sync { handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true) }

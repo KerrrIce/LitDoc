@@ -3,7 +3,7 @@
 // Ghostscript recipe (notes/clop-ghostscript-recipe.md) — run on a work copy under
 // <cache>/work/<UUID>/, the result published like a PNG copy into the PDF output folder
 // (Settings.pdfOutput, read when the file is processed). Everything runs on its OWN serial
-// queue ("com.lez.cloppy.pdf"), so a long Ghostscript run never holds up screenshots or PNG
+// queue ("com.lez.litdoc.pdf"), so a long Ghostscript run never holds up screenshots or PNG
 // drops (§5.3 step 7). The original is never modified and gets no marker; a symlink is
 // refused (§5.1 safety rules: O_NOFOLLOW, regular file, exclusive work file). Encrypted
 // PDFs are refused with PDFKit before gs runs. Ghostscript and the render check each get a
@@ -48,7 +48,7 @@ final class PDFCompressor {
                                           // processed, so a Settings change applies at once
                                           // (the app passes Settings.pdfOutput; the one-shot
                                           // passes the --pdf-dir/--optimized-dir fallback)
-    private let queue = DispatchQueue(label: "com.lez.cloppy.pdf")   // serial, PNG-independent
+    private let queue = DispatchQueue(label: "com.lez.litdoc.pdf")   // serial, PNG-independent
 
     // Job J06: set by the app delegate — one event per result line, delivered on the main
     // thread (cards are main-thread only); nil (one-shot --compress-pdf) means no UI.
@@ -194,7 +194,7 @@ final class PDFCompressor {
             }
 
             // 6. The render check (§5.3 step 5) — J13 (audit B04): every page, 10 % ink
-            //    threshold, in a KILLABLE CHILD (Cloppy --render-check …) bounded by
+            //    threshold, in a KILLABLE CHILD (LitDoc --render-check …) bounded by
             //    --gs-timeout: opening, drawing and scanning are all covered, and a page
             //    stuck mid-draw is actually interrupted. A timeout no longer fails the
             //    file: the copy is published WITH a "not checked" warning (losing a good
@@ -582,7 +582,7 @@ final class PDFCompressor {
         let drainedOut = DispatchSemaphore(value: 0)
         let errHandle = stderrPipe.fileHandleForReading
         let outHandle = stdoutPipe.fileHandleForReading
-        DispatchQueue(label: "com.lez.cloppy.child.stderr").async {
+        DispatchQueue(label: "com.lez.litdoc.child.stderr").async {
             while true {
                 let chunk = errHandle.availableData
                 if chunk.isEmpty { break }   // EOF (the child exited or died)
@@ -592,7 +592,7 @@ final class PDFCompressor {
             }
             drained.signal()
         }
-        DispatchQueue(label: "com.lez.cloppy.child.stdout").async {
+        DispatchQueue(label: "com.lez.litdoc.child.stdout").async {
             while true {
                 let chunk = outHandle.availableData
                 if chunk.isEmpty { break }
@@ -631,7 +631,7 @@ final class PDFCompressor {
         return GSRun(code: run.code, stderr: run.stderr, timedOut: run.timedOut)
     }
 
-    // The render check as a killable child (audit B04): Cloppy --render-check <in> <out>,
+    // The render check as a killable child (audit B04): LitDoc --render-check <in> <out>,
     // its single stdout line parsed back into a Report. Unreadable work files and a child
     // that produced no usable line both count as unreadable; a killed child means the
     // deadline passed mid-check.

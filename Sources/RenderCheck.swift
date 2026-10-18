@@ -9,7 +9,7 @@
 // failures #1/#2) — this check is what catches it, so it was validated against the known-bad
 // /ebook+LeaveColorUnchanged output (paper pages 9 and 33) before being trusted.
 // J13 (audit B04): the whole check — opening, drawing, scanning — now runs in a KILLABLE
-// CHILD PROCESS (Cloppy --render-check <original> <candidate>, below), started and reaped
+// CHILD PROCESS (LitDoc --render-check <original> <candidate>, below), started and reaped
 // by PDFCompressor through the same run/timeout/SIGTERM→SIGKILL discipline as Ghostscript.
 // A page whose deadline passes mid-draw is therefore actually interrupted, and a timed-out
 // check publishes the copy WITH a "not checked" warning instead of failing the file; pages
@@ -104,7 +104,7 @@ enum RenderCheck {
                             worstPercent: worstPercent))
     }
 
-    // MARK: - the child mode (Cloppy --render-check <original> <candidate>, audit B04)
+    // MARK: - the child mode (LitDoc --render-check <original> <candidate>, audit B04)
 
     // One machine-readable line on stdout, parsed by PDFCompressor in the parent:
     //   rendercheck flagged=<pages|-> unchecked=<pages|-> worstpage=<n> worstpct=<x.x> pages=<o>/<c>
