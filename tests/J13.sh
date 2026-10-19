@@ -6,11 +6,12 @@
 # drag pasteboard. Every instance runs --debug-no-drag-monitor with its own cache dir under the
 # scratch folder and either command-line mode (--watch/--optimized-dir) or its own
 # --settings-file under /tmp, so the REAL settings.json and the REAL cache are never touched.
-# The REAL LitDoc (LaunchAgent com.lez.cloppy) stays untouched: its pid is recorded read-only
-# at the start (launchctl print) and verified at the end, its settings.json sha-compared
-# before/after. Installer checks run under a fake HOME with a launchctl shim that only logs;
-# the REAL-path installer cases are PRINT-ONLY (a --print touches nothing). Tests stop only
-# the instances they started. Checks:
+# The REAL LitDoc (LaunchAgent com.lez.litdoc since the 2026-10-19 install) stays untouched:
+# its pid is recorded read-only at the start (launchctl print) and verified at the end; the
+# retired com.lez.cloppy agent must stay unloaded (checked too); its settings.json
+# sha-compared before/after. Installer checks run under a fake HOME with a launchctl shim
+# that only logs; the REAL-path installer cases are PRINT-ONLY (a --print touches nothing).
+# Tests stop only the instances they started. Checks:
 #   R1  (B01) installer isolation: a test layout refuses the production prefix (resolved via
 #       the deepest existing ancestor, so symlink aliases count), anything inside it, and
 #       ~/Library/LaunchAgents — in install, uninstall AND print mode, before any launchctl
@@ -52,11 +53,12 @@ S=/tmp/cloppy-J13
 PBNAME=com.lez.litdoc.test-J13
 DRAGPB=com.lez.litdoc.test-J13-drag
 LOG=$S/litdoc.log
-REAL_LABEL=com.lez.cloppy
+REAL_LABEL=com.lez.litdoc          # the live agent since the 2026-10-19 install
+REAL_OLD_LABEL=com.lez.cloppy      # retired with that install — must stay unloaded
 REAL_SETTINGS="$HOME/Library/Application Support/LitDoc/settings.json"
 REAL_APP_SUPPORT="$HOME/Library/Application Support/LitDoc"
-REAL_OLD_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"   # J17: still live
-REAL_OLD_APP_SUPPORT="$HOME/Library/Application Support/Cloppy"
+REAL_OLD_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"   # retired; absent since the LitDoc install (still refused by install.sh)
+REAL_OLD_APP_SUPPORT="$HOME/Library/Application Support/Cloppy"   # retired but still present (emptied) — still refused
 REAL_LAUNCHAGENTS="$HOME/Library/LaunchAgents"
 
 PASS=0
@@ -243,20 +245,28 @@ run_bounded() {
 
 # ---------------------------------------------------------------- setup
 
-# The REAL LitDoc runs for the user right now (com.lez.cloppy). Record its pid read-only and
-# the sha of its settings.json; the last section proves both are unchanged.
+# The REAL agent is LitDoc (com.lez.litdoc) since the 2026-10-19 install; the OLD Cloppy
+# label is retired and must stay unloaded. Record both read-only and the sha of the live
+# settings.json; the last section proves none of them changed (a live agent the user has
+# quit is not a failure — only a change is).
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
+REAL_OLD_AGENT_PID=$(agent_pid_of "$REAL_OLD_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
-  print "info: real agent com.lez.cloppy pid=$REAL_AGENT_PID (must be unchanged at the end)"
+  print "info: real agent com.lez.litdoc pid=$REAL_AGENT_PID (must be unchanged at the end)"
 else
-  print "info: real agent not installed"
+  print "info: real agent com.lez.litdoc not running (its state must be unchanged at the end)"
+fi
+if [[ -n $REAL_OLD_AGENT_PID ]]; then
+  print "info: real old agent com.lez.cloppy pid=$REAL_OLD_AGENT_PID (must be unchanged at the end)"
+else
+  print "info: real old agent com.lez.cloppy not loaded (must stay not loaded)"
 fi
 REAL_SETTINGS_SHA0=none
 [[ -f $REAL_SETTINGS ]] && REAL_SETTINGS_SHA0=$(sha "$REAL_SETTINGS")
 
 # A previous run aborted mid-flight can leave an instance answering the same debug channel
 # with the same scratch paths; its unique --drag-pasteboard name identifies it. Stop it.
-STRAGGLERS=$(pgrep -f 'drag-pasteboard com\.lez\.cloppy\.test-J13-drag' 2>/dev/null)
+STRAGGLERS=$(pgrep -f 'drag-pasteboard com\.lez\.litdoc\.test-J13-drag' 2>/dev/null)
 if [[ -n $STRAGGLERS ]]; then
   print "info: stopping leftover J13 instance(s) from an earlier run: ${(f)STRAGGLERS}"
   for pid in ${(f)STRAGGLERS}; do kill -TERM $pid 2>/dev/null; done
@@ -394,18 +404,21 @@ grep -qF -- "--cache-dir" <<< "$R1I_OUT" && grep -qF -- "--pdf-dir" <<< "$R1I_OU
 check R1-single-extras-ok $(( R1I_RC == 0 && R1I_ARGS )) \
   "one --cache-dir/--pdf-dir/--settings-file each in the extras: exit $R1I_RC, plan shows them"
 
-# PRINT-ONLY, REAL home: the actual production prefix, its interior, LaunchAgents, a real
-# symlink alias, and the real settings.json as --settings-file. Nothing is installed.
+# PRINT-ONLY, REAL home: the actual production prefix, its interior, LaunchAgents, real
+# symlink aliases (of the NEW live app folder and of the retired OLD one) and the real
+# settings.json as --settings-file. Nothing is installed.
 R1J_OK=1; R1J_DETAIL=""
-# The OLD set still exists (a symlink alias only resolves when its target does); the NEW
-# set's paths may not exist yet — they are named DIRECTLY (resolve_existing compares the
-# lexical spelling through the deepest existing ancestor, so a not-yet-existing live path
-# is still refused).
+# Since the 2026-10-19 install the NEW set (LitDoc) is live and its alias resolves. The
+# OLD app folder still exists (emptied by the migration), so its alias resolves too and
+# stays refused; the old settings.json is gone, but naming it directly is still refused
+# (resolve_existing compares the lexical spelling through the deepest existing ancestor).
+ln -sfn "$REAL_APP_SUPPORT" "$S/r1/realalias-new"
 ln -sfn "$REAL_OLD_APP_SUPPORT" "$S/r1/realalias"
 for spec in \
   "real-prefix|$REAL_APP_SUPPORT|" \
   "real-inside|$REAL_APP_SUPPORT/sub|" \
   "real-launchagents|$REAL_LAUNCHAGENTS|" \
+  "real-alias-new|$S/r1/realalias-new|" \
   "real-alias|$S/r1/realalias|" \
   "real-settings|$S/r1/inst-realsettings|$REAL_SETTINGS" \
   "real-old-prefix|$REAL_OLD_APP_SUPPORT|" \
@@ -425,7 +438,7 @@ for spec in \
   [[ $RC_J == 64 ]] || { R1J_OK=0; R1J_DETAIL="$R1J_DETAIL [$DESC: exit $RC_J]"; }
 done
 check R1-refuses-real-paths-print $(( R1J_OK && $(shim_is_empty) == 1 )) \
-  "PRINT-ONLY on the real home: production prefix/interior/LaunchAgents/alias/real settings.json all exit 64:${R1J_DETAIL:- all refused}"
+  "PRINT-ONLY on the real home: production prefix/interior/LaunchAgents/aliases (new and old)/real settings.json (new and old) all exit 64:${R1J_DETAIL:- all refused}"
 
 # Control: a clean test install still works end to end (app installed, plist lints).
 : > "$SHIMLOG"
@@ -867,10 +880,14 @@ check R9-source-never-writable $(( ${#R9_WRITABLE} == 0 && R9_RDONLY >= 1 && R9_
 REAL_AGENT_AFTER=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
   check Z-real-agent $(( REAL_AGENT_AFTER == REAL_AGENT_PID )) \
-    "the real agent com.lez.cloppy still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
+    "the real agent com.lez.litdoc still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
 else
-  print "info: real agent not installed (check skipped)"
+  check Z-real-agent-still-not-running $(( ${#REAL_AGENT_AFTER} == 0 )) \
+    "the real agent com.lez.litdoc was not running before and still is not (now: ${REAL_AGENT_AFTER:-running}) — nothing here may start it"
 fi
+REAL_OLD_AGENT_AFTER=$(agent_pid_of "$REAL_OLD_LABEL")
+check Z-real-old-agent $(( REAL_OLD_AGENT_AFTER == REAL_OLD_AGENT_PID )) \
+  "the old agent com.lez.cloppy: ${REAL_OLD_AGENT_PID:-not loaded} → ${REAL_OLD_AGENT_AFTER:-not loaded} (must stay not loaded)"
 Z_SETTINGS=0
 if [[ $REAL_SETTINGS_SHA0 == none ]]; then
   [[ ! -e $REAL_SETTINGS ]] && Z_SETTINGS=1

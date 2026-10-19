@@ -6,10 +6,11 @@
 # general one. Every instance runs --debug-no-drag-monitor, so the user's own drags during
 # the test can never show a test instance's zone, and --debug-mouse-buttons-up /
 # --debug-slow-drag-read drive the safety net and the slow read without touching the real
-# mouse. The REAL LitDoc (LaunchAgent com.lez.cloppy) stays untouched: its pid is recorded
-# read-only at the start (launchctl print) and verified at the end. Tests stop only the
-# instances they started. Cards and the zone really appear on the user's screen while this
-# runs (like J03); nothing is ever opened or shared (--debug-dry-open throughout).
+# mouse. The REAL LitDoc (LaunchAgent com.lez.litdoc since the 2026-10-19 install) stays
+# untouched: its pid is recorded read-only at the start (launchctl print) and verified at
+# the end; the retired com.lez.cloppy agent must stay unloaded (checked too). Tests stop
+# only the instances they started. Cards and the zone really appear on the user's screen
+# while this runs (like J03); nothing is ever opened or shared (--debug-dry-open throughout).
 # Drop paths are space-free copies in drop/ — the debug command channel splits on spaces.
 # Checks:
 #   D1  drag-moved with a PNG on the drag pasteboard → zone visible, bottom-right of ITS
@@ -55,7 +56,8 @@ PBNAME=com.lez.litdoc.test-J05
 DRAGPB=com.lez.litdoc.test-J05-drag
 LOG=$S/litdoc.log
 SNAP=$S/snap
-REAL_LABEL=com.lez.cloppy
+REAL_LABEL=com.lez.litdoc          # the live agent since the 2026-10-19 install
+REAL_OLD_LABEL=com.lez.cloppy      # retired with that install — must stay unloaded
 
 PASS=0
 FAIL=0
@@ -246,20 +248,28 @@ zone_nums()  { print -r -- "$ZONE" | sed -nE 's/.* frame=([-0-9]+),([-0-9]+),([-
 
 # ---------------------------------------------------------------- setup
 
-# The REAL LitDoc runs for the user right now (com.lez.cloppy). Record its pid read-only;
-# the last section proves it never changed. Everything below uses only scratch paths.
+# The REAL agent is LitDoc (com.lez.litdoc) since the 2026-10-19 install; the OLD Cloppy
+# label is retired and must stay unloaded. Record both read-only; the last section proves
+# neither changed (a live agent the user has quit is not a failure — only a change is).
+# Everything below uses only scratch paths.
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
+REAL_OLD_AGENT_PID=$(agent_pid_of "$REAL_OLD_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
-  print "info: real agent com.lez.cloppy pid=$REAL_AGENT_PID (must be unchanged at the end)"
+  print "info: real agent com.lez.litdoc pid=$REAL_AGENT_PID (must be unchanged at the end)"
 else
-  print "info: real agent not installed"
+  print "info: real agent com.lez.litdoc not running (its state must be unchanged at the end)"
+fi
+if [[ -n $REAL_OLD_AGENT_PID ]]; then
+  print "info: real old agent com.lez.cloppy pid=$REAL_OLD_AGENT_PID (must be unchanged at the end)"
+else
+  print "info: real old agent com.lez.cloppy not loaded (must stay not loaded)"
 fi
 
 # A previous run aborted mid-flight can leave an instance answering the same debug channel
 # with the same scratch paths. Such a leftover matches this suite's unique --drag-pasteboard
 # name — nothing else ever passes it (not the real agent, not the other suites) — so stop it
 # before anything starts, and say so.
-STRAGGLERS=$(pgrep -f 'drag-pasteboard com\.lez\.cloppy\.test-J05-drag' 2>/dev/null)
+STRAGGLERS=$(pgrep -f 'drag-pasteboard com\.lez\.litdoc\.test-J05-drag' 2>/dev/null)
 if [[ -n $STRAGGLERS ]]; then
   print "info: stopping leftover J05 instance(s) from an earlier run: ${(f)STRAGGLERS}"
   for pid in ${(f)STRAGGLERS}; do kill -TERM $pid 2>/dev/null; done
@@ -840,10 +850,14 @@ check Z-work-clean $(( WORK_LEFT == 0 )) "$WORK_LEFT files left in cache/work"
 REAL_AGENT_AFTER=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
   check Z-real-agent $(( REAL_AGENT_AFTER == REAL_AGENT_PID )) \
-    "the real agent com.lez.cloppy still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
+    "the real agent com.lez.litdoc still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
 else
-  print "info: real agent not installed (check skipped)"
+  check Z-real-agent-still-not-running $(( ${#REAL_AGENT_AFTER} == 0 )) \
+    "the real agent com.lez.litdoc was not running before and still is not (now: ${REAL_AGENT_AFTER:-running}) — nothing here may start it"
 fi
+REAL_OLD_AGENT_AFTER=$(agent_pid_of "$REAL_OLD_LABEL")
+check Z-real-old-agent $(( REAL_OLD_AGENT_AFTER == REAL_OLD_AGENT_PID )) \
+  "the old agent com.lez.cloppy: ${REAL_OLD_AGENT_PID:-not loaded} → ${REAL_OLD_AGENT_AFTER:-not loaded} (must stay not loaded)"
 
 LEFT=0; LEFT_DETAIL=""
 for pid in "${APP_PIDS[@]}"; do

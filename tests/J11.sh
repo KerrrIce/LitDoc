@@ -5,9 +5,10 @@
 # everything off the real clipboard and the REAL drag pasteboard. Every instance passes
 # --settings-file under /tmp/cloppy-J11 — the REAL
 # ~/Library/Application Support/LitDoc/settings.json is never created, read-changed or
-# written by this suite. The REAL LitDoc (LaunchAgent com.lez.cloppy) stays untouched: its
-# pid is recorded read-only at the start (launchctl print) and verified at the end; the
-# installer checks run under a fake HOME with a launchctl shim that only logs (as J10).
+# written by this suite. The REAL LitDoc (LaunchAgent com.lez.litdoc since the 2026-10-19
+# install) stays untouched: its pid is recorded read-only at the start (launchctl print)
+# and verified at the end; the retired com.lez.cloppy agent must stay unloaded (checked
+# too). The installer checks run under a fake HOME with a launchctl shim that only logs (as J10).
 # Every test that opens the window runs --debug-no-activate and checks the front app is
 # unchanged (like J03's C13) — the suite never activates LitDoc or moves the pointer, and
 # no command ever opens/shares anything (--debug-dry-open throughout). Tests stop only the
@@ -67,9 +68,10 @@ PBNAME=com.lez.litdoc.test-J11
 DRAGPB=com.lez.litdoc.test-J11-drag
 LOG=$S/litdoc.log
 SNAP=$S/snap
-REAL_LABEL=com.lez.cloppy
+REAL_LABEL=com.lez.litdoc          # the live agent since the 2026-10-19 install
+REAL_OLD_LABEL=com.lez.cloppy      # retired with that install — must stay unloaded
 REAL_SETTINGS="$HOME/Library/Application Support/LitDoc/settings.json"
-REAL_OLD_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"   # J17: still live
+REAL_OLD_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"   # retired; absent since the LitDoc install
 
 PASS=0
 FAIL=0
@@ -204,13 +206,21 @@ cards_count() {  # posts a dump, prints the newest "cards <n>" count
 
 # ---------------------------------------------------------------- setup
 
-# The REAL agent runs for the user right now (com.lez.cloppy, the old install). Record its pid read-only;
-# the last section proves it never changed. Everything below uses only scratch paths.
+# The REAL agent is LitDoc (com.lez.litdoc) since the 2026-10-19 install; the OLD Cloppy
+# label is retired and must stay unloaded. Record both read-only; the last section proves
+# neither changed (a live agent the user has quit is not a failure — only a change is).
+# Everything below uses only scratch paths.
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
+REAL_OLD_AGENT_PID=$(agent_pid_of "$REAL_OLD_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
-  print "info: real agent com.lez.cloppy pid=$REAL_AGENT_PID (must be unchanged at the end)"
+  print "info: real agent com.lez.litdoc pid=$REAL_AGENT_PID (must be unchanged at the end)"
 else
-  print "info: real agent not installed"
+  print "info: real agent com.lez.litdoc not running (its state must be unchanged at the end)"
+fi
+if [[ -n $REAL_OLD_AGENT_PID ]]; then
+  print "info: real old agent com.lez.cloppy pid=$REAL_OLD_AGENT_PID (must be unchanged at the end)"
+else
+  print "info: real old agent com.lez.cloppy not loaded (must stay not loaded)"
 fi
 
 rm -rf "$S"
@@ -291,8 +301,8 @@ check S1-print-config $(( S1_PC_RC == 0 && S1_HOME && S1_NONE )) \
 # byte-identity, not absence.
 REAL_SETTINGS_SHA0=$(sha "$REAL_SETTINGS" 2>/dev/null || true)
 REAL_OLD_SETTINGS_SHA0=$(sha "$REAL_OLD_SETTINGS" 2>/dev/null || true)
-# J17: BOTH stores count — the old Cloppy one is the live file until the user runs the
-# new install.sh; the LitDoc one appears with the migration. Whichever exists must stay
+# J17: BOTH stores count — the live LitDoc one since the 2026-10-19 install, the old
+# Cloppy one retired (absent; it must not reappear). Whichever exists must stay
 # byte-identical, and neither may appear from nothing.
 S1_REAL=0
 if [[ ! -e $REAL_SETTINGS ]]; then
@@ -974,10 +984,14 @@ stop_app_checked K6-stop
 REAL_AGENT_AFTER=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
   check Z-real-agent $(( REAL_AGENT_AFTER == REAL_AGENT_PID )) \
-    "the real agent com.lez.cloppy still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
+    "the real agent com.lez.litdoc still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
 else
-  print "info: real agent not installed (check skipped)"
+  check Z-real-agent-still-not-running $(( ${#REAL_AGENT_AFTER} == 0 )) \
+    "the real agent com.lez.litdoc was not running before and still is not (now: ${REAL_AGENT_AFTER:-running}) — nothing here may start it"
 fi
+REAL_OLD_AGENT_AFTER=$(agent_pid_of "$REAL_OLD_LABEL")
+check Z-real-old-agent $(( REAL_OLD_AGENT_AFTER == REAL_OLD_AGENT_PID )) \
+  "the old agent com.lez.cloppy: ${REAL_OLD_AGENT_PID:-not loaded} → ${REAL_OLD_AGENT_AFTER:-not loaded} (must stay not loaded)"
 S_REAL_SETTINGS=0
 if [[ ! -e $REAL_SETTINGS ]]; then
   S_REAL_SETTINGS=1
