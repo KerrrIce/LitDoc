@@ -702,3 +702,6 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   J16 46/0, J17 49/0, J06 107/0, J10 86/0, J11 105/0, J12 61/0, J15 46/0; J07 (stopped in its J03 regression) and
   J02 still to run. After the stop: no test processes or test agents left, live pid 76566 unchanged, side effects
   OK (only Finder's Downloads/.DS_Store, 16:49 — user activity). To resume: run-suites.sh … J07 J02, then merge.
+- Resumed: J07 65/0 (444 s), J02 76/0; build zero warnings. All 13 suites pass on the supervisor's runs. Side effects OK
+  (Downloads/.DS_Store as before — user activity); live pid 76566 unchanged; no test processes or agents left.
+- Merged (eb60d5b). Workspace archived, worktree + branch removed, Paseo project prj_7e94dde4bd7b4e43 deleted.

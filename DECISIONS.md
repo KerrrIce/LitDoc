@@ -154,6 +154,12 @@ Format: **Question** → **Decision** (job, date). *Why.* — how to change it i
     installer's "remove if empty" step kept it) and `~/Library/Logs/cloppy.log` (#34) — both harmless; delete them
     whenever you like.
 
+37. **Shortcuts (symlinks) to the deleted old Cloppy folders** (2026-10-19, found in J18) → the installer refuses a
+    test install aimed at a live folder, also through a symlink — but only while the symlink's target exists. Links to
+    the old Cloppy cache, CloppyBk and the old settings.json now point at nothing, so they pass. Left as it is: those
+    folders are no longer used by anything, every LitDoc live folder exists (so links to it are refused), and only a
+    deliberately crafted test setup could hit it. J14 prints the four cases as info lines so a change shows up.
+
 ## Hand checks waiting for the user
 
 From J06 (not yet installed — needs `./install.sh`):
