@@ -3,11 +3,14 @@
 # Scratch folder /tmp/cloppy-J17 only; the named pasteboards com.lez.cloppy.test-J17 keep
 # everything off the real clipboard (pasteboard names may stay Cloppy-spelled). Every app
 # instance runs in command-line mode with its own scratch cache/log, --debug-no-drag-monitor
-# and --debug-no-activate. The LIVE install is still the OLD Cloppy (com.lez.cloppy, …) and
-# the new LitDoc paths are live-to-be: BOTH sets are recorded read-only at the start and
-# verified untouched at the end (L9). The migration in install.sh is tested ONLY under fake
-# HOMEs with a launchctl shim first on PATH (the J10 pattern) — no real launchctl/launchd is
-# ever invoked by this suite. Tests stop only the instances they started. Checks:
+# and --debug-no-activate. The LIVE install is LitDoc (com.lez.litdoc, …) since the user
+# ran the real install on 2026-10-19; the OLD Cloppy paths are retired and mostly gone
+# (the log is kept, the app folder emptied): BOTH sets are recorded read-only at the
+# start and verified untouched at the end (L9; absent before and absent after counts as
+# untouched, and nothing here may create an old path). The migration in install.sh is
+# tested ONLY under fake HOMEs with a launchctl shim first on PATH (the J10 pattern) —
+# no real launchctl/launchd is ever invoked by this suite. Tests stop only the instances
+# they started. Checks:
 #   L1  identity: Info.plist (bundle id/name/display name/executable/version/icon file),
 #       the LitDoc executable, the codesign identifier, the committed icon assets
 #   L2  visible strings: "started LitDoc" line, menu dump ("Quit LitDoc", icon=leaf.fill),
@@ -83,11 +86,13 @@ agent_pid_of() {  # read-only: the pid launchd reports for a label ("" when not 
 
 # ---------------------------------------------------------------- L9 setup: the real paths
 
-# The OLD live install (still the real one until the user runs the new install.sh) and the
-# NEW LitDoc paths are both recorded read-only here; L9 proves nothing in this suite touched
-# them. ~/Documents entries are listed WITHOUT reading file contents (stat only); the OLD
-# log is checked by its HEAD — the live agent may append to it while this suite runs, and
-# appends must be fine (only the existing content must not change).
+# The NEW LitDoc paths (live since the user ran the real install on 2026-10-19) and the
+# OLD Cloppy ones (retired, mostly gone) are both recorded read-only here; L9 proves
+# nothing in this suite touched them — an entry that was absent at the start must still
+# be absent ("absent" compares equal) and no old path may be created. ~/Documents entries
+# are listed WITHOUT reading file contents (stat only); the logs are checked by their
+# HEADs — the live agent may append while this suite runs, and appends must be fine (only
+# the existing content must not change).
 real_listing() {  # real_listing <dir> — "name:size:sha-of-name-listing" or "absent"
   local dir=$1
   if [[ ! -d $dir ]]; then print -r -- "absent"; return; fi
@@ -106,7 +111,16 @@ REAL_OLD_APP=$(real_listing "$HOME/Library/Application Support/Cloppy")
 REAL_NEW_APP=$(real_listing "$HOME/Library/Application Support/LitDoc")
 REAL_OLD_LOG_SHA=; [[ -f $HOME/Library/Logs/cloppy.log ]] && REAL_OLD_LOG_SHA=$(head -c 512 "$HOME/Library/Logs/cloppy.log" | shasum -a 256 | awk '{print $1}')
 REAL_NEW_LOG_SHA=; [[ -f $HOME/Library/Logs/litdoc.log ]] && REAL_NEW_LOG_SHA=$(head -c 512 "$HOME/Library/Logs/litdoc.log" | shasum -a 256 | awk '{print $1}')
-print "info: real old agent com.lez.cloppy pid=${REAL_OLD_PID:-none}, new com.lez.litdoc pid=${REAL_NEW_PID:-none}"
+if [[ -n $REAL_NEW_PID ]]; then
+  print "info: real agent com.lez.litdoc pid=$REAL_NEW_PID (must be unchanged at the end)"
+else
+  print "info: real agent com.lez.litdoc not running (its state must be unchanged at the end)"
+fi
+if [[ -n $REAL_OLD_PID ]]; then
+  print "info: real old agent com.lez.cloppy pid=$REAL_OLD_PID (must be unchanged at the end)"
+else
+  print "info: real old agent com.lez.cloppy not loaded (must stay not loaded)"
+fi
 
 # ---------------------------------------------------------------- setup
 
@@ -569,12 +583,14 @@ check L11-lint-fail-untouched $(( L11_RC != 0 && L11_UNTOUCHED && L11_NO_BOOTOUT
 
 # ---------------------------------------------------------------- L9: the real paths + hygiene
 
+L9_OLD_AFTER=$(agent_pid_of "$REAL_OLD_LABEL")
 check L9-real-old-agent \
-  $(( $(streq "$(agent_pid_of "$REAL_OLD_LABEL")" "$REAL_OLD_PID") )) \
-  "the real old agent com.lez.cloppy: pid ${REAL_OLD_PID:-none} → $(agent_pid_of "$REAL_OLD_LABEL" || print none)"
+  $(( $(streq "$L9_OLD_AFTER" "$REAL_OLD_PID") )) \
+  "the retired old agent com.lez.cloppy: ${REAL_OLD_PID:-not loaded} → ${L9_OLD_AFTER:-not loaded} (must stay not loaded)"
+L9_NEW_AFTER=$(agent_pid_of "$REAL_NEW_LABEL")
 check L9-real-new-agent \
-  $(( $(streq "$(agent_pid_of "$REAL_NEW_LABEL")" "$REAL_NEW_PID") )) \
-  "the real new label com.lez.litdoc: ${REAL_NEW_PID:-none} → $(agent_pid_of "$REAL_NEW_LABEL" || print none)"
+  $(( $(streq "$L9_NEW_AFTER" "$REAL_NEW_PID") )) \
+  "the real agent com.lez.litdoc: ${REAL_NEW_PID:-not running} → ${L9_NEW_AFTER:-not running} (state must be unchanged)"
 L9_SETTINGS_OK=1
 if [[ -n $REAL_OLD_SETTINGS_SHA ]]; then
   [[ $(sha "$REAL_OLD_SETTINGS") == $REAL_OLD_SETTINGS_SHA ]] || L9_SETTINGS_OK=0

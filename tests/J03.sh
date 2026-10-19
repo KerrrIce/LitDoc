@@ -68,11 +68,18 @@ SNAPFINALE=/tmp/cloppy-J03e/snap-final   # J03e: hovered done/running/error card
 PBNAME=com.lez.litdoc.test-J03
 LOG=$S/litdoc.log
 SNAPFINAL=$S/snap-final
+REAL_LABEL=com.lez.litdoc          # the live agent since the 2026-10-19 install
+REAL_OLD_LABEL=com.lez.cloppy      # retired with that install — must stay unloaded
 
 PASS=0
 FAIL=0
 APP_PID=
 typeset -a APP_PIDS    # every instance THIS test started (J03d r2: no pattern-based kills)
+
+agent_pid_of() {  # read-only: the pid launchd reports for a label ("" when not loaded)
+  launchctl print "gui/$(id -u)/$1" 2>/dev/null \
+    | sed -nE 's/^[[:space:]]*pid = ([0-9]+)$/\1/p' | head -1
+}
 
 log_epoch() {  # log_epoch "<2026-10-14T08:01:02Z>" → epoch seconds (the log's own clock)
   date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s
@@ -297,6 +304,23 @@ fresh_copy() {  # fresh_copy <fixture> — new untagged copy in the watch folder
 GENERAL0=$($PB --general-changecount)
 FRONT0=$(lsappinfo front 2>/dev/null)
 
+# The live agent (LitDoc, com.lez.litdoc) runs while this suite drives cards on the
+# user's screen; record its pid read-only (and the retired old label's loaded/not-loaded
+# state) — the hygiene section proves neither changed. A live agent the user has quit is
+# not a failure; only a change is.
+REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
+REAL_OLD_AGENT_PID=$(agent_pid_of "$REAL_OLD_LABEL")
+if [[ -n $REAL_AGENT_PID ]]; then
+  print "info: real agent com.lez.litdoc pid=$REAL_AGENT_PID (must be unchanged at the end)"
+else
+  print "info: real agent com.lez.litdoc not running (its state must be unchanged at the end)"
+fi
+if [[ -n $REAL_OLD_AGENT_PID ]]; then
+  print "info: real old agent com.lez.cloppy pid=$REAL_OLD_AGENT_PID (must be unchanged at the end)"
+else
+  print "info: real old agent com.lez.cloppy not loaded (must stay not loaded)"
+fi
+
 # ================================================================ run 1: the main card flow
 
 start_app
@@ -328,7 +352,10 @@ check C1-level $(( $(card_field 0 level) >= 3 )) "level=$(card_field 0 level) (f
 FRONT1=$(lsappinfo front 2>/dev/null)
 FRONT_BUNDLE=$(lsappinfo info -only bundleid "$FRONT1" 2>/dev/null)
 [[ -n $FRONT0 && $FRONT0 == $FRONT1 ]]; check C13-front-unchanged $(( $? == 0 )) "front app unchanged: ${FRONT0:-none} -> ${FRONT1:-none}"
-[[ -n $FRONT_BUNDLE && $FRONT_BUNDLE != *com.lez.cloppy* ]]; check C13-not-cloppy $(( $? == 0 )) "front bundle: $FRONT_BUNDLE"
+# a test instance is com.lez.litdoc since J17 (before that com.lez.cloppy) — BOTH ids
+# count as "ours": the front app must be neither (as J11 S10)
+C13_NOTOURS=0; [[ -n $FRONT_BUNDLE && $FRONT_BUNDLE != *com.lez.cloppy* && $FRONT_BUNDLE != *com.lez.litdoc* ]] && C13_NOTOURS=1
+check C13-not-cloppy $C13_NOTOURS "front bundle: $FRONT_BUNDLE (old and new ids alike)"
 
 hover_on "$NAME1" || check C1-hover 0 "could not pause the first card"
 
@@ -1323,6 +1350,18 @@ fi
 
 check Z15-no-drag-monitor $(( $(grep -cF 'drag monitor started (pasteboard=drag)' "$LOG") == 0 )) \
   "$(grep -cF 'drag monitor started (pasteboard=drag)' "$LOG") real drag-monitor line(s) — every instance runs --debug-no-drag-monitor"
+
+REAL_AGENT_AFTER=$(agent_pid_of "$REAL_LABEL")
+if [[ -n $REAL_AGENT_PID ]]; then
+  check Z16-real-agent $(( REAL_AGENT_AFTER == REAL_AGENT_PID )) \
+    "the real agent com.lez.litdoc still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
+else
+  check Z16-real-agent-still-not-running $(( ${#REAL_AGENT_AFTER} == 0 )) \
+    "the real agent com.lez.litdoc was not running before and still is not (now: ${REAL_AGENT_AFTER:-running}) — nothing here may start it"
+fi
+REAL_OLD_AGENT_AFTER=$(agent_pid_of "$REAL_OLD_LABEL")
+check Z16-real-old-agent $(( REAL_OLD_AGENT_AFTER == REAL_OLD_AGENT_PID )) \
+  "the old agent com.lez.cloppy: ${REAL_OLD_AGENT_PID:-not loaded} → ${REAL_OLD_AGENT_AFTER:-not loaded} (must stay not loaded)"
 
 # ---------------------------------------------------------------- summary
 

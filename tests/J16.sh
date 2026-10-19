@@ -6,11 +6,13 @@
 # everything off the real clipboard. Every instance runs in COMMAND-LINE mode
 # (--watch/--optimized-dir — which proves the new Pause switch works there too) with its
 # own scratch cache/log, --debug-no-drag-monitor and --debug-no-activate (a window may
-# open at any moment here). The REAL LitDoc (LaunchAgent com.lez.cloppy) was QUIT by the
-# user — it must stay exactly that way; its settings.json sha is recorded and verified at
-# the end. No test ever opens an app through LaunchServices (that could reach the user's
-# copy); the reopen path is driven by the `reopen` debug command instead. Tests stop only
-# the instances they started. Checks:
+# open at any moment here). The REAL LitDoc (LaunchAgent com.lez.litdoc since the
+# 2026-10-19 install) stays untouched: its state (running with the same pid, or quit by
+# the user) must be exactly the same at the end, and the retired com.lez.cloppy agent
+# must stay unloaded; its settings.json sha is recorded and verified at the end. No test
+# ever opens an app through LaunchServices (that could reach the user's copy); the reopen
+# path is driven by the `reopen` debug command instead. Tests stop only the instances they
+# started. Checks:
 #   R1 (b) a "by-hand" second launch: --debug-as-user-launch makes an argument-carrying
 #       test instance behave exactly like a hand-started second copy for the
 #       single-instance check → exit 75 AND the running instance opens its Settings
@@ -31,7 +33,8 @@
 #   B   build.sh writes build.noindex/LitDoc.app; build is a symlink resolving to it (so
 #       every existing build/LitDoc.app path keeps working); the binary runs; mdfind
 #       lists no build copy under the worktree (Spotlight ignores *.noindex)
-# + hygiene: the real agent still quit / unchanged, the real settings.json sha unchanged,
+# + hygiene: the real agent unchanged (running with the same pid, or still quit), the old
+#   agent still unloaded, the real settings.json sha unchanged,
 #   every started instance stopped, no real drag-monitor line, scratch caches only, log
 #   format, fixtures unchanged.
 # Re-runnable: wipes the scratch folder at the start.
@@ -45,7 +48,8 @@ S=/tmp/cloppy-J16
 PBNAME=com.lez.litdoc.test-J16
 LOG=$S/litdoc.log
 SNAP=$S/snap
-REAL_LABEL=com.lez.cloppy
+REAL_LABEL=com.lez.litdoc          # the live agent since the 2026-10-19 install
+REAL_OLD_LABEL=com.lez.cloppy      # retired with that install — must stay unloaded
 REAL_SETTINGS="$HOME/Library/Application Support/LitDoc/settings.json"
 
 PASS=0
@@ -209,16 +213,24 @@ second_launch() {  # second_launch <id> [extra app args…] — starts a second 
 
 # ---------------------------------------------------------------- setup
 
-# The REAL LitDoc was QUIT by the user (2026-10-17): record that state read-only — the
-# last section proves this suite never started it and nothing changed its settings.
+# The REAL agent is LitDoc (com.lez.litdoc) since the 2026-10-19 install; the OLD Cloppy
+# label is retired and must stay unloaded. Record both read-only (whether the live agent
+# runs or the user quit it — either state is fine, only a CHANGE fails); the last section
+# proves neither changed and this suite never touched the settings stores.
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
+REAL_OLD_AGENT_PID=$(agent_pid_of "$REAL_OLD_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
-  print "info: real agent com.lez.cloppy pid=$REAL_AGENT_PID (must be unchanged at the end)"
+  print "info: real agent com.lez.litdoc pid=$REAL_AGENT_PID (must be unchanged at the end)"
 else
-  print "info: real agent com.lez.cloppy not running (the user quit it) — it must still be quit at the end"
+  print "info: real agent com.lez.litdoc not running (its state must be unchanged at the end)"
 fi
-# J17: BOTH stores are guarded — the old Cloppy one is the live file until the user runs
-# the new install.sh; the LitDoc one appears with the migration.
+if [[ -n $REAL_OLD_AGENT_PID ]]; then
+  print "info: real old agent com.lez.cloppy pid=$REAL_OLD_AGENT_PID (must be unchanged at the end)"
+else
+  print "info: real old agent com.lez.cloppy not loaded (must stay not loaded)"
+fi
+# Both stores stay guarded — the LitDoc one is the live file; the old Cloppy one is
+# retired (absent since the 2026-10-19 migration) and must not reappear.
 REAL_OLD_SETTINGS="$HOME/Library/Application Support/Cloppy/settings.json"
 REAL_SETTINGS_SHA0=none
 [[ -f $REAL_SETTINGS ]] && REAL_SETTINGS_SHA0=$(sha "$REAL_SETTINGS")
@@ -227,7 +239,7 @@ REAL_OLD_SETTINGS_SHA0=none
 
 # A previous run aborted mid-flight can leave an instance answering the same debug channel
 # with the same scratch paths; its unique --pasteboard name identifies it. Stop it.
-STRAGGLERS=$(pgrep -f 'pasteboard com\.lez\.cloppy\.test-J16' 2>/dev/null)
+STRAGGLERS=$(pgrep -f 'pasteboard com\.lez\.litdoc\.test-J16' 2>/dev/null)
 if [[ -n $STRAGGLERS ]]; then
   print "info: stopping leftover J16 instance(s) from an earlier run: ${(f)STRAGGLERS}"
   for pid in ${(f)STRAGGLERS}; do kill -TERM $pid 2>/dev/null; done
@@ -300,9 +312,9 @@ if (( ! R1_SAME )); then
   [[ -n $FRONT1C && $FRONT1C == $FRONT1D ]] && R1_SAME=1
 fi
 R1_BUNDLE=$(front_bundle)
-R1_NOTCLOPPY=0; [[ -n $R1_BUNDLE && $R1_BUNDLE != *com.lez.cloppy* ]] && R1_NOTCLOPPY=1
+R1_NOTCLOPPY=0; [[ -n $R1_BUNDLE && $R1_BUNDLE != *com.lez.cloppy* && $R1_BUNDLE != *com.lez.litdoc* ]] && R1_NOTCLOPPY=1
 check R1-front-not-cloppy $R1_NOTCLOPPY \
-  "the front app after the open is not LitDoc: ${R1_BUNDLE:-none} (--debug-no-activate never activates LitDoc)"
+  "the front app after the open is not LitDoc: ${R1_BUNDLE:-none} (--debug-no-activate never activates LitDoc; old and new ids alike)"
 check R1-front-unchanged $R1_SAME \
   "front app stable across the second launch and the window opening (${FRONT1:-none} -> ${FRONT1B:-none})"
 
@@ -364,9 +376,9 @@ if (( ! R4_SAME )); then   # one retry — the user's own switching, not our ope
   [[ -n $FRONT4C && $FRONT4C == $FRONT4D ]] && R4_SAME=1
 fi
 R4_BUNDLE=$(front_bundle)
-R4_NOTCLOPPY=0; [[ -n $R4_BUNDLE && $R4_BUNDLE != *com.lez.cloppy* ]] && R4_NOTCLOPPY=1
+R4_NOTCLOPPY=0; [[ -n $R4_BUNDLE && $R4_BUNDLE != *com.lez.cloppy* && $R4_BUNDLE != *com.lez.litdoc* ]] && R4_NOTCLOPPY=1
 check R4-front-not-cloppy $R4_NOTCLOPPY \
-  "the front app after reopen is not LitDoc: ${R4_BUNDLE:-none}"
+  "the front app after reopen is not LitDoc: ${R4_BUNDLE:-none} (old and new ids alike)"
 check R4-front-unchanged $R4_SAME \
   "front app stable across the reopen (${FRONT4:-none} -> ${FRONT4B:-none})"
 settings_cmd close
@@ -491,11 +503,14 @@ check B-spotlight-blind $(( ${#MD_HITS} == 0 )) \
 REAL_AGENT_AFTER=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
   check Z-real-agent $(( REAL_AGENT_AFTER == REAL_AGENT_PID )) \
-    "the real agent com.lez.cloppy still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
+    "the real agent com.lez.litdoc still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
 else
-  check Z-real-agent-still-quit $(( ${#REAL_AGENT_AFTER} == 0 )) \
-    "the real agent was quit before this suite and still is (now: ${REAL_AGENT_AFTER:-gone}) — nothing here may start it"
+  check Z-real-agent-still-not-running $(( ${#REAL_AGENT_AFTER} == 0 )) \
+    "the real agent com.lez.litdoc was not running before and still is not (now: ${REAL_AGENT_AFTER:-running}) — nothing here may start it"
 fi
+REAL_OLD_AGENT_AFTER=$(agent_pid_of "$REAL_OLD_LABEL")
+check Z-real-old-agent $(( REAL_OLD_AGENT_AFTER == REAL_OLD_AGENT_PID )) \
+  "the old agent com.lez.cloppy: ${REAL_OLD_AGENT_PID:-not loaded} → ${REAL_OLD_AGENT_AFTER:-not loaded} (must stay not loaded)"
 Z_SETTINGS=0
 if [[ $REAL_SETTINGS_SHA0 == none ]]; then
   [[ ! -e $REAL_SETTINGS ]] && Z_SETTINGS=1

@@ -2,10 +2,10 @@
 # J10 — the audit fixes (job J10, brief /tmp/cloppy-qc/briefs/J10.md; findings A01–A06, A09,
 # A10 of notes/audit-2026-10-13-gpt-6-sol.md + two small items). Scratch folder /tmp/cloppy-J10
 # only; the named pasteboard com.lez.litdoc.test-J10 keeps everything off the real clipboard.
-# The REAL install stays untouched: its pid is recorded read-only (the live agent is the
-# OLD Cloppy one, com.lez.cloppy, until the user runs the new install.sh; com.lez.litdoc
-# afterwards — J10 checks the old label, J17 checks both)
-# at the start (launchctl print) and verified at the end; the installer checks run under a fake
+# The REAL install stays untouched: its pid is recorded read-only (the live agent is
+# com.lez.litdoc since the 2026-10-19 install; the retired com.lez.cloppy agent must stay
+# unloaded — both are checked) at the start (launchctl print) and verified at the end; the
+# installer checks run under a fake
 # HOME with a launchctl shim that only logs, so no real launchctl/launchd is ever invoked.
 # Tests stop only the instances they started. Checks:
 #   N1/N2  symlink sources (absolute + relative) refused by --optimise-copy (A01)
@@ -30,7 +30,8 @@ FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J10
 PBNAME=com.lez.litdoc.test-J10
 LOG=$S/litdoc.log
-REAL_LABEL=com.lez.cloppy
+REAL_LABEL=com.lez.litdoc          # the live agent since the 2026-10-19 install
+REAL_OLD_LABEL=com.lez.cloppy      # retired with that install — must stay unloaded
 
 PASS=0
 FAIL=0
@@ -123,13 +124,21 @@ agent_pid_of() {  # read-only: the pid launchd reports for a label ("" when not 
 
 # ---------------------------------------------------------------- setup
 
-# The REAL agent runs for the user right now (com.lez.cloppy, the old install). Record its pid read-only;
-# the last section proves it never changed. Everything below uses only scratch paths.
+# The REAL agent is LitDoc (com.lez.litdoc) since the 2026-10-19 install; the OLD Cloppy
+# label is retired and must stay unloaded. Record both read-only; the last section proves
+# neither changed (a live agent the user has quit is not a failure — only a change is).
+# Everything below uses only scratch paths.
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
+REAL_OLD_AGENT_PID=$(agent_pid_of "$REAL_OLD_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
-  print "info: real agent com.lez.cloppy pid=$REAL_AGENT_PID (must be unchanged at the end)"
+  print "info: real agent com.lez.litdoc pid=$REAL_AGENT_PID (must be unchanged at the end)"
 else
-  print "info: real agent not installed"
+  print "info: real agent com.lez.litdoc not running (its state must be unchanged at the end)"
+fi
+if [[ -n $REAL_OLD_AGENT_PID ]]; then
+  print "info: real old agent com.lez.cloppy pid=$REAL_OLD_AGENT_PID (must be unchanged at the end)"
+else
+  print "info: real old agent com.lez.cloppy not loaded (must stay not loaded)"
 fi
 
 rm -rf "$S"
@@ -723,10 +732,14 @@ stop_app_checked N16-stop
 REAL_AGENT_AFTER=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
   check Z-real-agent $(( REAL_AGENT_AFTER == REAL_AGENT_PID )) \
-    "the real agent com.lez.cloppy still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
+    "the real agent com.lez.litdoc still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
 else
-  print "info: real agent not installed (check skipped)"
+  check Z-real-agent-still-not-running $(( ${#REAL_AGENT_AFTER} == 0 )) \
+    "the real agent com.lez.litdoc was not running before and still is not (now: ${REAL_AGENT_AFTER:-running}) — nothing here may start it"
 fi
+REAL_OLD_AGENT_AFTER=$(agent_pid_of "$REAL_OLD_LABEL")
+check Z-real-old-agent $(( REAL_OLD_AGENT_AFTER == REAL_OLD_AGENT_PID )) \
+  "the old agent com.lez.cloppy: ${REAL_OLD_AGENT_PID:-not loaded} → ${REAL_OLD_AGENT_AFTER:-not loaded} (must stay not loaded)"
 
 LEFT=0; LEFT_DETAIL=""
 for pid in "${APP_PIDS[@]}"; do

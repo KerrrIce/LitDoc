@@ -7,8 +7,9 @@
 # everything off the real clipboard; every instance runs --debug-no-drag-monitor with its own
 # cache dir under the scratch folder and in command-line mode (--watch/--optimized-dir), so
 # the REAL settings.json and the REAL cache are never touched. The REAL LitDoc (LaunchAgent
-# com.lez.cloppy) stays untouched: its pid is recorded read-only at the start (launchctl
-# print) and verified at the end, its settings.json sha-compared before/after. Tests stop
+# com.lez.litdoc since the 2026-10-19 install) stays untouched: its pid is recorded read-only
+# at the start (launchctl print) and verified at the end; the retired com.lez.cloppy agent
+# must stay unloaded (checked too); its settings.json sha-compared before/after. Tests stop
 # only the instances they started. Checks:
 #   Q1  pause → PNG in the folder → Resume → `fsevent <png>` (the debug command that feeds
 #       the exact FSEvents-callback code): the file stays untouched (no marker, no copy)
@@ -36,7 +37,8 @@ FIX=/tmp/cloppy-fixtures/png
 S=/tmp/cloppy-J12
 PBNAME=com.lez.litdoc.test-J12
 LOG=$S/litdoc.log
-REAL_LABEL=com.lez.cloppy
+REAL_LABEL=com.lez.litdoc          # the live agent since the 2026-10-19 install
+REAL_OLD_LABEL=com.lez.cloppy      # retired with that install — must stay unloaded
 REAL_SETTINGS="$HOME/Library/Application Support/LitDoc/settings.json"
 
 PASS=0
@@ -170,13 +172,21 @@ pause_json_field() {
 
 # ---------------------------------------------------------------- setup
 
-# The REAL LitDoc runs for the user right now (com.lez.cloppy). Record its pid read-only and
-# the sha of its settings.json; the last section proves both are unchanged.
+# The REAL agent is LitDoc (com.lez.litdoc) since the 2026-10-19 install; the OLD Cloppy
+# label is retired and must stay unloaded. Record both read-only and the sha of the live
+# settings.json; the last section proves none of them changed (a live agent the user has
+# quit is not a failure — only a change is).
 REAL_AGENT_PID=$(agent_pid_of "$REAL_LABEL")
+REAL_OLD_AGENT_PID=$(agent_pid_of "$REAL_OLD_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
-  print "info: real agent com.lez.cloppy pid=$REAL_AGENT_PID (must be unchanged at the end)"
+  print "info: real agent com.lez.litdoc pid=$REAL_AGENT_PID (must be unchanged at the end)"
 else
-  print "info: real agent not installed"
+  print "info: real agent com.lez.litdoc not running (its state must be unchanged at the end)"
+fi
+if [[ -n $REAL_OLD_AGENT_PID ]]; then
+  print "info: real old agent com.lez.cloppy pid=$REAL_OLD_AGENT_PID (must be unchanged at the end)"
+else
+  print "info: real old agent com.lez.cloppy not loaded (must stay not loaded)"
 fi
 REAL_SETTINGS_SHA0=none
 [[ -f $REAL_SETTINGS ]] && REAL_SETTINGS_SHA0=$(sha "$REAL_SETTINGS")
@@ -474,10 +484,14 @@ stop_app_checked Q5-stop
 REAL_AGENT_AFTER=$(agent_pid_of "$REAL_LABEL")
 if [[ -n $REAL_AGENT_PID ]]; then
   check Z-real-agent $(( REAL_AGENT_AFTER == REAL_AGENT_PID )) \
-    "the real agent com.lez.cloppy still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
+    "the real agent com.lez.litdoc still runs pid=$REAL_AGENT_PID (now: ${REAL_AGENT_AFTER:-gone})"
 else
-  print "info: real agent not installed (check skipped)"
+  check Z-real-agent-still-not-running $(( ${#REAL_AGENT_AFTER} == 0 )) \
+    "the real agent com.lez.litdoc was not running before and still is not (now: ${REAL_AGENT_AFTER:-running}) — nothing here may start it"
 fi
+REAL_OLD_AGENT_AFTER=$(agent_pid_of "$REAL_OLD_LABEL")
+check Z-real-old-agent $(( REAL_OLD_AGENT_AFTER == REAL_OLD_AGENT_PID )) \
+  "the old agent com.lez.cloppy: ${REAL_OLD_AGENT_PID:-not loaded} → ${REAL_OLD_AGENT_AFTER:-not loaded} (must stay not loaded)"
 Z_SETTINGS=0
 if [[ $REAL_SETTINGS_SHA0 == none ]]; then
   [[ ! -e $REAL_SETTINGS ]] && Z_SETTINGS=1
