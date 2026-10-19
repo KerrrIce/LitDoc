@@ -1,4 +1,4 @@
-# Cloppy — instructions for worker agents
+# LitDoc (formerly Cloppy) — instructions for worker agents
 
 > If you are the **Claude supervisor**, this file is not for you: your role is in `CLAUDE.md`.
 > Everything below is for the **Pi worker agents** that write the code.
@@ -18,21 +18,21 @@ into a copy. A supervisor gives you **one job at a time**; do that job and nothi
 - **Stay inside the repository** you were started in. Do not edit files anywhere else.
 - **Test only on copies in a scratch folder** you create under `/tmp/cloppy-<job>/`. Never write to,
   move, or delete the user's real files. In particular do **not** touch `~/Documents/ScreenShots`,
-  `~/Documents/CloppyBk` (formerly `~/Documents/OptimizedPics`), `~/Academía`, the Desktop or Downloads, except **reading** the test PDFs
+  `~/Documents/LitDocBk` (formerly `~/Documents/CloppyBk`, before that `OptimizedPics`), `~/Academía`, the Desktop or Downloads, except **reading** the test PDFs
   listed in `notes/pdf-research.md` (copy them to your scratch folder first).
 - **Do not change the live system** unless the job explicitly says so: no Clop settings
   (`ClopCLI settings set`, `pipeline attach/detach`), no `launchctl`, nothing under
   `~/Library/LaunchAgents` or `~/Library/Application Support`, no `defaults write`, no login items.
-- **(2026-10-18) The app is being renamed to LitDoc (PLAN §0).** Until the user has run the new install, the live
-  install is still the OLD one (com.lez.cloppy, ~/Library/Application Support/Cloppy, ~/Library/Caches/Cloppy,
-  ~/Library/Logs/cloppy.log, ~/Documents/CloppyBk); afterwards it is com.lez.litdoc, ~/Library/Application
-  Support/LitDoc, ~/Library/Caches/LitDoc, ~/Library/Logs/litdoc.log, ~/Documents/LitDocBk. Treat BOTH sets as
-  live and untouchable — the migration code in install.sh is tested only against a fake HOME.
-- **The real Cloppy is installed and running** (since 2026-10-13: LaunchAgent `com.lez.cloppy`, app in
-  `~/Library/Application Support/Cloppy`, cache `~/Library/Caches/Cloppy`, log `~/Library/Logs/cloppy.log`).
-  Never touch it: no `./install.sh` without BOTH `--label com.lez.cloppy.<test>` and `--prefix <scratch>`
-  (`--print` is fine), never `launchctl` the label `com.lez.cloppy`, never signal its process, never write to
-  its cache or log. Tests record its pid at the start and check it is unchanged at the end (see tests/J10.sh).
+- **The real LitDoc is installed and running** (since 2026-10-19; it replaced the old Cloppy install of 2026-10-13):
+  LaunchAgent `com.lez.litdoc`, app + settings.json in `~/Library/Application Support/LitDoc`, cache
+  `~/Library/Caches/LitDoc`, log `~/Library/Logs/litdoc.log`, output `~/Documents/LitDocBk`. It has the SAME bundle
+  identifier as your test builds. Never touch it: no `./install.sh` without BOTH `--label com.lez.litdoc.<test>` and
+  `--prefix <scratch>` (`--print` is fine), never `launchctl` the label `com.lez.litdoc`, never signal its process
+  (no `pkill`/`killall`/`open -b`/AppleScript by name — only PIDs your test started), never write to its files.
+  Tests record its pid at the start and check it is unchanged at the end (see tests/J17.sh).
+- **The old Cloppy paths stay off-limits too**: `~/Library/Logs/cloppy.log` (kept), `~/Library/Application
+  Support/Cloppy`, `~/Library/Caches/Cloppy`, `~/Documents/CloppyBk`, label `com.lez.cloppy` — never recreate them;
+  the Cloppy → LitDoc migration in install.sh is tested only against a fake HOME.
 - **Never act on the user's live session**: the user works on this Mac while you test. Do not move the
   pointer (`CGWarpMouseCursorPosition`, `cliclick`, …), post synthetic mouse/keyboard events to the system
   (`CGEventPost`, AppleScript/`osascript` UI scripting or keystrokes), activate or hide other apps, or change

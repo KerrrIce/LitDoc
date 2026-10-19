@@ -680,3 +680,17 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   815 unchanged; settings/Academía hashes unchanged.
 - Merged (see "Merge job/17-litdoc", 2026-10-18). The live switch-over = the user's `./install.sh`.
 - Follow-up after the user's install: J13/J14 alias checks reference the old Cloppy live paths → small test-only job.
+
+## 2026-10-19 — the user's LitDoc install; J18 (test guards follow the live install)
+
+- The user ran both installs (LitDoc 06:34Z, screenshot-cleanup 06:35Z). Supervisor check (read-only): old agent
+  stopped (cloppy.log "stopped (signal 15)" 06:34:58Z), no com.lez.cloppy in launchctl, no old plist/app/cache, no
+  ~/Documents/CloppyBk; com.lez.litdoc running pid 76566 ("started LitDoc 0.2.0", watching ScreenShots, pause state
+  running); settings.json paths rewritten to LitDocBk; LitDocBk holds the 29 moved files; cloppy.log kept. Leftover:
+  ~/Library/Application Support/Cloppy holds only a .DS_Store (Finder's), so the "rmdir if empty" step left it.
+  The installed cleanup.sh defaults to LitDocBk / Caches/LitDoc.
+- side-effects.sh now checks the LitDoc paths (old version kept as side-effects.cloppy-era.sh); re-baselined 06:37:57Z.
+- AGENTS.md: the live install is LitDoc (same bundle id as test builds); old Cloppy paths stay off-limits.
+- Found while scoping the follow-up: not only J13/J14 — nine suites (J05, J06, J10–J16) guard `REAL_LABEL=com.lez.cloppy`,
+  so since the install they watch no live agent; J03 C13 and J16 R1/R4 front-app checks only reject com.lez.cloppy.
+- J18 dispatched (brief ~/Customization/cloppy-qc/briefs/J18.md) — DECISIONS #36.

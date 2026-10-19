@@ -146,6 +146,14 @@ Format: **Question** → **Decision** (job, date). *Why.* — how to change it i
     (otherwise both stay and it tells you) — and removes the old cache. Files in the folder keep their old marker,
     which LitDoc still recognises. Running it twice is harmless.
 
+36. **After your LitDoc install: the test suites' safety guards** (2026-10-19) → nine suites still watched the old
+    `com.lez.cloppy` agent, which no longer exists, so they would not notice a test disturbing the real LitDoc. Fixed
+    without asking, in a test-only job (J18): the guards watch `com.lez.litdoc`, the front-app checks reject LitDoc
+    test windows, and the alias checks cover the new live folders. No app or installer change.
+    Also left as it is: `~/Library/Application Support/Cloppy` (it only holds Finder's hidden .DS_Store, so the
+    installer's "remove if empty" step kept it) and `~/Library/Logs/cloppy.log` (#34) — both harmless; delete them
+    whenever you like.
+
 ## Hand checks waiting for the user
 
 From J06 (not yet installed — needs `./install.sh`):
@@ -172,8 +180,10 @@ From J16 (after the next Cloppy install):
       opens, with "Pause automatic optimisation" at the top.
 - [ ] Toggle Pause there → the menu-bar icon (if you can see it) turns into ⏸ and back.
 From J17 + J09d (LitDoc — run both install scripts):
-- [ ] After `./install.sh`: LitDoc's leaf in the menu bar, the old Cloppy gone, `~/Documents/LitDocBk` holds your
-      files, Settings shows the same folders; macOS asks for Documents access once more → Allow.
+- [x] Both installs ran (2026-10-19; checked by the supervisor: the old Cloppy is gone, LitDoc runs, LitDocBk holds the
+      29 files, settings point at LitDocBk, the cleanup uses LitDocBk).
+- [ ] LitDoc's leaf in the menu bar; Settings shows the same folders; macOS asked for Documents access → Allow
+      (take a screenshot: a card should appear).
 - [ ] Your Alfred clipboard panel: switch it to `com.lez.litdoc.optimised` / `com.lez.litdoc.restored`.
 - [ ] Alfred finds "LitDoc" (add `~/Library/Application Support/LitDoc` to Alfred's search scope, replacing the
       Cloppy entry), with the green icon.
