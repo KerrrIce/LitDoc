@@ -151,15 +151,15 @@ if ! swiftc -O -swift-version 5 -o "$S/postdebug" "$ROOT/tests/postdebug.swift" 
   print "FAIL setup — postdebug build failed"; cat "$S/postdebug-build.err"; exit 1
 fi
 
-# The LIVE install is one of two shapes while the LitDoc rename rolls out (J17, PLAN §0):
-# the OLD Cloppy one (agent com.lez.cloppy, ~/Library/Application Support/Cloppy,
-# ~/Library/Caches/Cloppy) until the user runs the new install.sh, the NEW LitDoc one
-# (com.lez.litdoc, …/LitDoc, ~/Library/Caches/LitDoc) afterwards — BOTH sets are treated
-# as real here. Everything below must leave whichever exists exactly as it was: the app
-# folders and plists identical at the end (I1/I3), the caches present-if-present, and the
-# agents (read-only launchctl print) in the SAME STATE — running with the same pid, or
-# still quit: the user may quit their agent at any time (J15 QC: they did, mid-session),
-# and a quit agent is not "not installed".
+# The LIVE install is LitDoc (com.lez.litdoc, ~/Library/Application Support/LitDoc,
+# ~/Library/Caches/LitDoc) since the user ran the new install.sh on 2026-10-19; the OLD
+# Cloppy set (agent com.lez.cloppy, …/Cloppy, ~/Library/Caches/Cloppy) is retired and
+# mostly gone — BOTH sets are still treated as real here. Everything below must leave
+# whichever exists exactly as it was: the app folders and plists identical at the end
+# (I1/I3), the caches present-if-present, and the agents (read-only launchctl print) in
+# the SAME STATE — running with the same pid, or still quit: the user may quit their
+# agent at any time (J15 QC: they did, mid-session), a quit agent is not "not installed",
+# and the retired old agent must stay not loaded.
 REAL_OLD_LABEL=com.lez.cloppy
 REAL_OLD_APP="$HOME/Library/Application Support/Cloppy"
 REAL_OLD_PLIST="$HOME/Library/LaunchAgents/com.lez.cloppy.plist"
@@ -168,8 +168,16 @@ REAL_OLD_AGENT_PID=$(launchctl print "gui/$(id -u)/$REAL_OLD_LABEL" 2>/dev/null 
   | sed -nE 's/^[[:space:]]*pid = ([0-9]+)$/\1/p' | head -1)
 REAL_AGENT_PID=$(launchctl print "gui/$(id -u)/com.lez.litdoc" 2>/dev/null \
   | sed -nE 's/^[[:space:]]*pid = ([0-9]+)$/\1/p' | head -1)
-[[ -n $REAL_OLD_AGENT_PID ]] && print "info: real OLD agent com.lez.cloppy pid=$REAL_OLD_AGENT_PID (must be unchanged at the end)"
-[[ -n $REAL_AGENT_PID ]] && print "info: real NEW agent com.lez.litdoc pid=$REAL_AGENT_PID (must be unchanged at the end)"
+if [[ -n $REAL_AGENT_PID ]]; then
+  print "info: real agent com.lez.litdoc pid=$REAL_AGENT_PID (must be unchanged at the end)"
+else
+  print "info: real agent com.lez.litdoc not running (its state must be unchanged at the end)"
+fi
+if [[ -n $REAL_OLD_AGENT_PID ]]; then
+  print "info: real old agent com.lez.cloppy pid=$REAL_OLD_AGENT_PID (must be unchanged at the end)"
+else
+  print "info: real old agent com.lez.cloppy not loaded (must stay not loaded)"
+fi
 
 # The live-set snapshot the I1/I3 checks replay: app folders and plists by mtime (they
 # change only when an install touches them), the caches by existence (their contents churn
