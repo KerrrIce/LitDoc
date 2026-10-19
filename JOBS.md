@@ -694,3 +694,11 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Found while scoping the follow-up: not only J13/J14 — nine suites (J05, J06, J10–J16) guard `REAL_LABEL=com.lez.cloppy`,
   so since the install they watch no live agent; J03 C13 and J16 R1/R4 front-app checks only reject com.lez.cloppy.
 - J18 dispatched (brief ~/Customization/cloppy-qc/briefs/J18.md) — DECISIONS #36.
+- J18 worker report: all 13 suites pass (J02 76/0 … J17 49/0); the 4 dangling old-path aliases (old cache, CloppyBk
+  opt/pdf, old settings.json) are no longer refused by install.sh (targets gone) → info lines; install.sh unchanged.
+  Supervisor diff review: OK (guards → com.lez.litdoc + old label must stay unloaded; straggler pgrep patterns fixed;
+  front-app checks reject both ids; J14/J13 new-path alias cases).
+- Supervisor run (caffeinate) PAUSED by the user during J07: done so far J14 48/0, J13 80/0, J05 87/0, J03 123/0,
+  J16 46/0, J17 49/0, J06 107/0, J10 86/0, J11 105/0, J12 61/0, J15 46/0; J07 (stopped in its J03 regression) and
+  J02 still to run. After the stop: no test processes or test agents left, live pid 76566 unchanged, side effects
+  OK (only Finder's Downloads/.DS_Store, 16:49 — user activity). To resume: run-suites.sh … J07 J02, then merge.
