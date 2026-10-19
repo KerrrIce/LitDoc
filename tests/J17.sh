@@ -583,12 +583,14 @@ check L11-lint-fail-untouched $(( L11_RC != 0 && L11_UNTOUCHED && L11_NO_BOOTOUT
 
 # ---------------------------------------------------------------- L9: the real paths + hygiene
 
+L9_OLD_AFTER=$(agent_pid_of "$REAL_OLD_LABEL")
 check L9-real-old-agent \
-  $(( $(streq "$(agent_pid_of "$REAL_OLD_LABEL")" "$REAL_OLD_PID") )) \
-  "the retired old agent com.lez.cloppy: ${REAL_OLD_PID:-not loaded} → $(agent_pid_of "$REAL_OLD_LABEL" || print not-loaded) (must stay not loaded)"
+  $(( $(streq "$L9_OLD_AFTER" "$REAL_OLD_PID") )) \
+  "the retired old agent com.lez.cloppy: ${REAL_OLD_PID:-not loaded} → ${L9_OLD_AFTER:-not loaded} (must stay not loaded)"
+L9_NEW_AFTER=$(agent_pid_of "$REAL_NEW_LABEL")
 check L9-real-new-agent \
-  $(( $(streq "$(agent_pid_of "$REAL_NEW_LABEL")" "$REAL_NEW_PID") )) \
-  "the real agent com.lez.litdoc: ${REAL_NEW_PID:-not running} → $(agent_pid_of "$REAL_NEW_LABEL" || print not-running) (state must be unchanged)"
+  $(( $(streq "$L9_NEW_AFTER" "$REAL_NEW_PID") )) \
+  "the real agent com.lez.litdoc: ${REAL_NEW_PID:-not running} → ${L9_NEW_AFTER:-not running} (state must be unchanged)"
 L9_SETTINGS_OK=1
 if [[ -n $REAL_OLD_SETTINGS_SHA ]]; then
   [[ $(sha "$REAL_OLD_SETTINGS") == $REAL_OLD_SETTINGS_SHA ]] || L9_SETTINGS_OK=0
