@@ -19,11 +19,11 @@ Cloppy is a small macOS menu-bar app that replaces part of Clop (whose free plan
 
 **Renamed to LitDoc on 2026-10-18 (PLAN §0; jobs J17 + J09d)** — the repo folder stays `~/Customization/cloppy`.
 **Status (2026-10-19):** screenshots, drop zone (PNG + PDF), settings window, three audit rounds and the rename are
-built and merged (J01–J17; audits in notes/). **LitDoc is installed live** since 2026-10-19 (LaunchAgent `com.lez.litdoc`,
+built and merged (J01–J18; audits in notes/). **LitDoc is installed live** since 2026-10-19 (LaunchAgent `com.lez.litdoc`,
 output `~/Documents/LitDocBk`; the old Cloppy install of 2026-10-13 was migrated and removed by install.sh). Clop's
 ScreenShots automation is detached and its clipboard optimiser off. The live app may lag behind `main` until the user
 OKs a reinstall — and the user runs `./install.sh` themselves (Claude Code's auto-mode classifier blocks the
-supervisor from it). Next: J18 (test guards follow the live install); the user's hand checks in DECISIONS.md;
+supervisor from it). Next: the user's hand checks in DECISIONS.md;
 clipboard watching deferred. `PLAN.md` is the full specification. `AGENTS.md` holds the worker rules plus the shared machine facts, conventions and
 lessons — read it too. `notes/` holds the research. `JOBS.md` is the job log you maintain.
 
