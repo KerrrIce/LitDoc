@@ -328,7 +328,10 @@ check C1-level $(( $(card_field 0 level) >= 3 )) "level=$(card_field 0 level) (f
 FRONT1=$(lsappinfo front 2>/dev/null)
 FRONT_BUNDLE=$(lsappinfo info -only bundleid "$FRONT1" 2>/dev/null)
 [[ -n $FRONT0 && $FRONT0 == $FRONT1 ]]; check C13-front-unchanged $(( $? == 0 )) "front app unchanged: ${FRONT0:-none} -> ${FRONT1:-none}"
-[[ -n $FRONT_BUNDLE && $FRONT_BUNDLE != *com.lez.cloppy* ]]; check C13-not-cloppy $(( $? == 0 )) "front bundle: $FRONT_BUNDLE"
+# a test instance is com.lez.litdoc since J17 (before that com.lez.cloppy) — BOTH ids
+# count as "ours": the front app must be neither (as J11 S10)
+C13_NOTOURS=0; [[ -n $FRONT_BUNDLE && $FRONT_BUNDLE != *com.lez.cloppy* && $FRONT_BUNDLE != *com.lez.litdoc* ]] && C13_NOTOURS=1
+check C13-not-cloppy $C13_NOTOURS "front bundle: $FRONT_BUNDLE (old and new ids alike)"
 
 hover_on "$NAME1" || check C1-hover 0 "could not pause the first card"
 
