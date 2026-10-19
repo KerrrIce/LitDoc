@@ -258,6 +258,33 @@ writing the same name at the same moment; when anything fails, nothing is left i
   - (2026-10-14, user: "Skip it") A dropped file that already carries Cloppy's marker xattr (one of its own
     results, e.g. from CloppyBk) is **skipped**: nothing is written, a short card says "Already optimised by
     Cloppy" (Close, Show in Finder), one log line. Applies to PNGs and PDFs.
+- **Drags that carry no file — file promises and raw data (2026-10-19, J19; user: "I want the drop zone to appear as
+  long as i drag a pdf or png").** Preview (a page thumbnail) and Safari (an image) put no `public.file-url` on the drag
+  pasteboard. Recorded by the supervisor (types only, `~/Customization/cloppy-qc/dragtypes-2026-10-19b.txt`):
+  - Preview page: 1 item — `com.apple.NSFilePromiseItemMetaData`, `com.apple.pasteboard.promised-file-name`,
+    `…promised-suggested-file-name`, `…promised-file-content-type` = `com.adobe.pdf`, `…NSFilePromiseID`, two `dyn.…`
+    types, `…promised-file-url`, `com.adobe.pdf`, `public.tiff`.
+  - Safari PNG image: 1 item — the same promise types with content type `public.png`, plus `public.utf8-plain-text`,
+    `public.url`, `public.url-name`, three `dyn.…` types, `public.png`, `public.tiff`, `com.apple.webarchive`,
+    `com.apple.WebKit.custom-pasteboard-data`.
+  Rules:
+  - **Which drags show the zone**: an item with a real file URL is judged as today (file URLs win when both exist).
+    Otherwise an item counts when its **promise declares a content type** that conforms to `public.png` or
+    `com.adobe.pdf` (the declared type decides: a Safari JPEG with a PNG rendition next to it does not count); an item
+    with **no promise** counts when it carries `public.png` or `com.adobe.pdf` data. Own drags (marker type) never
+    count. Type names and the promised file name/content type are the only things read during the drag — never
+    `public.url`, plain text, web archives or any other content (the address of a web image is private browsing data).
+  - **On drop**: a promise is received (`NSFilePromiseReceiver`) into a fresh folder under `<cache>/work/received-…/`;
+    when it fails or times out (60 s), or the item has no promise, the item's own `public.png` / `com.adobe.pdf` data is
+    written there instead, named after the promised file name, else `Dragged image <yyyy-MM-dd> at <HH.mm.ss>.png` /
+    `Dragged PDF <…>.pdf`. The received file must pass the usual source checks (regular file, no symlink, real PNG/PDF
+    signature, size limit) and is then handled exactly like a dropped file of that type: optimised/compressed copy
+    in the output folder, card, clipboard (multi-item drops: all results together, §5.7). A received PDF that cannot
+    be made smaller is **published unchanged** into the output folder (unlike a dropped file, whose original stays where
+    it is) — so the card and the clipboard always point at a file in LitDocBk. The received file is deleted after
+    publishing; nothing stays in the cache. A promise that never arrives → error card after 60 s, the batch is not held.
+  - Cards for these drops: like dropped files (Show in Finder, Share; no Restore — the source app still has the
+    original).
 
 ### 5.6 Settings window (2026-10-14)
 
@@ -438,6 +465,8 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J15 | 5 | Multi-file drop → all results on the clipboard together (§5.5, §5.7; user 2026-10-17) | failing-first tests; all suites pass | **merged 2026-10-17**; live install: user |
 | J16 | 5 | Reopen → Settings window with a Pause switch; build copies out of Spotlight (§5.6; user 2026-10-17) | failing-first tests; all suites pass | **merged 2026-10-17**; live install: user |
 | J17 | 5 | Rename to LitDoc (§0): identity, paths, markers, debug names, icon, menu-bar leaf, install.sh migration | failing-first tests; all suites pass | **merged 2026-10-18**; live install + migration: **the user runs install.sh** |
+| J18 | 5 | Test suites guard the live LitDoc agent (after the user's install) | all suites pass | **merged 2026-10-19** (test-only) |
+| J19 | 5 | Drop zone for drags without a file: file promises (Preview pages, Safari images) and raw PNG/PDF data (§5.5) | failing-first tests with the recorded type lists; promise end-to-end via a helper if possible; all suites pass | planned 2026-10-19 — waiting for the user's go; hand check: Preview page + Safari PNG |
 | J09d | 5 | screenshot-cleanup: LitDocBk + Caches/LitDoc (§0, §8) | cleanup tests | **merged 2026-10-18**; reinstall: user (after LitDoc) |
 
 Jobs may be split further if a worker struggles; record that in `JOBS.md`. Pushing / creating the GitHub
