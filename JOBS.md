@@ -713,3 +713,15 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   (Preview: content type com.adobe.pdf + PDF data; Safari: public.png + PNG data, public.url, webarchive) and no file
   URL. Plan in PLAN §5.5 ("Drags that carry no file"), decisions in DECISIONS #38. User: "Go" (2026-10-20).
 - J19 dispatched (brief ~/Customization/cloppy-qc/briefs/J19.md).
+- J19 worker report: all suites pass (J19 67/0, failing first on main 31/33). Finding: NSFilePromiseReceiver
+  .receivePromisedFiles raises NSInternalInconsistencyException outside a real drag session → tests prove everything
+  after the receipt (helper writes into the logged received-… folder; same validation); the real Preview/Safari
+  receive is the user's hand check. J13: its old-app-folder alias case is skipped now that the user removed
+  ~/Library/Application Support/Cloppy (checked: not removed by a worker — the J19 session only listed it).
+- Supervisor QC: diff reviewed (privacy: only type lists + promised name/type read during a drag; receipt confined to
+  <cache>/work/received-…, lstat/realpath/signature checks; unchanged-PDF publish; startup sweep of stale folders);
+  build zero warnings; own runs (caffeinate): J19 67/0, J05 87/0, J06 107/0, J13 80/0, J14 48/0, J15 46/0, J03 123/0,
+  J16 46/0, J17 49/0, J10 86/0, J11 105/0, J12 61/0, J07 65/0, J02 76/0. Side effects OK (Finder .DS_Store in
+  Academía and the user's Blip downloads — user activity, before the run). Live LitDoc (hand-started pid 38822 since
+  2026-10-19 19:26; the launchd job is idle — the user quit and reopened it) untouched.
+- Merged (dfc1eba). Workspace archived, worktree + branch removed, Paseo project prj_d775e526421f3b1c deleted.
