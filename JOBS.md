@@ -705,3 +705,11 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Resumed: J07 65/0 (444 s), J02 76/0; build zero warnings. All 13 suites pass on the supervisor's runs. Side effects OK
   (Downloads/.DS_Store as before — user activity); live pid 76566 unchanged; no test processes or agents left.
 - Merged (eb60d5b). Workspace archived, worktree + branch removed, Paseo project prj_7e94dde4bd7b4e43 deleted.
+
+## 2026-10-20 — J19 (drop zone for file promises and raw PNG/PDF data)
+
+- User (2026-10-19): Preview page / Safari PNG drags showed no zone; "I want the drop zone to appear as long as i drag a
+  pdf or png". Supervisor probe (types only, ~/Customization/cloppy-qc/tools/dragtypes): both drag a file promise
+  (Preview: content type com.adobe.pdf + PDF data; Safari: public.png + PNG data, public.url, webarchive) and no file
+  URL. Plan in PLAN §5.5 ("Drags that carry no file"), decisions in DECISIONS #38. User: "Go" (2026-10-20).
+- J19 dispatched (brief ~/Customization/cloppy-qc/briefs/J19.md).

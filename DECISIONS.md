@@ -160,6 +160,16 @@ Format: **Question** → **Decision** (job, date). *Why.* — how to change it i
     folders are no longer used by anything, every LitDoc live folder exists (so links to it are refused), and only a
     deliberately crafted test setup could hit it. J14 prints the four cases as info lines so a change shows up.
 
+38. **Drags from Preview, Safari and other apps (J19, your "go" on 2026-10-20)** → these apps drag a *promise* to
+    create the file (recorded: Preview pages promise a PDF, Safari images a PNG), not a file. Decided:
+    (a) the type the app declares decides — a Safari JPEG that also carries a PNG version does not show the zone;
+    (b) a dragged PDF page that cannot be made smaller is saved unchanged in LitDocBk (a Finder drop keeps its original
+    on disk; a dragged page has none), so the card and the clipboard always point at a real file;
+    (c) the received file lives only in LitDoc's work folder and is deleted once the result is saved;
+    (d) an app that never delivers → an error card after 60 s; if a promise fails but the drag carried the PNG/PDF data
+    itself, that data is used instead; (e) during a drag LitDoc reads only type names and the promised file
+    name/type — never the web address or page text Safari also attaches. Cards: Show in Finder, Share (no Restore).
+
 ## Hand checks waiting for the user
 
 From J06 (not yet installed — needs `./install.sh`):
@@ -193,3 +203,7 @@ From J17 + J09d (LitDoc — run both install scripts):
 - [ ] Your Alfred clipboard panel: switch it to `com.lez.litdoc.optimised` / `com.lez.litdoc.restored`.
 - [ ] Alfred finds "LitDoc" (add `~/Library/Application Support/LitDoc` to Alfred's search scope, replacing the
       Cloppy entry), with the green icon.
+From J19 (after the next `./install.sh`):
+- [ ] Preview: drag a page thumbnail → the zone appears → drop → a card, `<name>.pdf` in LitDocBk, ⌘V in Finder pastes it.
+- [ ] Safari: drag a PNG image → zone → drop → card, PNG in LitDocBk. A JPEG image → no zone.
+- [ ] Finder drops still work as before.
