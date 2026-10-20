@@ -59,6 +59,11 @@ if let source = config.compressPdf {
     case .alreadyOptimal(let original, _, let dpi):
         print("\(original) already optimal dpi=\(dpi)")
         exit(0)
+    case .alreadyOptimalCopy(_, let output, let dpi):
+        // Not reachable one-shot (received files only come through the drop zone); kept
+        // for exhaustiveness — the copy exists and carries the marker like any other.
+        print("\(output) already optimal dpi=\(dpi)")
+        exit(0)
     case .failed(let message):
         FileHandle.standardError.write("LitDoc: \(message)\n".data(using: .utf8)!)
         exit(1)
@@ -83,6 +88,10 @@ PNGOptimizer.removeStaleTempCopies(in: settings.pngOutput)
 if Config.resolving(settings.pdfOutput) != Config.resolving(settings.pngOutput) {
     PNGOptimizer.removeStaleTempCopies(in: settings.pdfOutput)
 }
+// J19: sweep stale receive folders — a crash or SIGTERM mid-receive would otherwise leave
+// a received-… folder under <cache>/work/ forever (§5.5: nothing stays in the cache). Only
+// folders older than ten minutes go: a fresh one belongs to a drop in progress.
+DropZone.removeStaleReceiveFolders(in: config.cacheDir)
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)  // no Dock icon; Info.plist has LSUIElement too

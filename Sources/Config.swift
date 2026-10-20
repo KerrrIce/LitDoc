@@ -26,6 +26,9 @@ struct Config {
     let debugSlowDragRead: Double    // tests: the background drag read sleeps first (--debug-slow-drag-read)
     let debugSlowDestRead: Double    // J13 tests (audit B08): a read the DESTINATION makes
                                      // itself sleeps first — a dump must stay fast anyway
+    let debugPromiseTimeout: Double  // J19 tests: a promised file that has not arrived
+                                     // after this many seconds (default 60) falls back to
+                                     // the dragged data or fails (--debug-promise-timeout)
     let optimiseCopy: String?     // one-shot: optimise a copy of this file into --optimized-dir, then exit
     let toolTimeout: Double       // per-tool deadline in seconds (audit A04); SIGTERM, then SIGKILL
     let debugFail: DebugFail?     // tests only (audit A06): fail one publishing step on purpose
@@ -120,6 +123,9 @@ struct Config {
         "                              destination callbacks make themselves sleeps <s> first —",
         "                              with --debug-slow-drag-read this proves hovering/dropping",
         "                              reuse the background snapshot instead of reading on main",
+        "  --debug-promise-timeout <s>  tests (J19): a promised file that has not arrived in",
+        "                              the receive folder after <s> seconds (default 60) falls",
+        "                              back to the dragged data, or fails with an error card", 
         "  --debug-fail <step>         tests only: make one publishing step fail — tag-copy,",
         "                              publish or tag-original (nothing may be left behind);",
         "                              replace-before-tag / symlink-before-tag swap the source",
@@ -163,6 +169,7 @@ struct Config {
         var debugMouseButtonsUp = false
         var debugSlowDragRead: Double?
         var debugSlowDestRead: Double?
+        var debugPromiseTimeout: Double?
         var pdfDir: String?
         var settingsFile: String?
         var debugDefaultRoot: String?
@@ -183,7 +190,7 @@ struct Config {
             case "--watch", "--optimized-dir", "--cache-dir", "--log", "--tools-dir",
                  "--pasteboard", "--rescan-interval", "--optimise-copy", "--debug-slow-tools",
                  "--tool-timeout", "--debug-fail", "--drag-pasteboard", "--debug-slow-drag-read",
-                 "--debug-slow-dest-read",
+                 "--debug-slow-dest-read", "--debug-promise-timeout",
                  "--pdf-dir", "--settings-file", "--debug-default-root", "--gs-timeout",
                  "--debug-pdf-recipe", "--compress-pdf", "--debug-failure-cap":
                 guard i + 1 < args.count, !args[i + 1].hasPrefix("-") else {
@@ -237,6 +244,11 @@ struct Config {
                         usageError("--debug-slow-dest-read needs a non-negative number of seconds, got: \(value)")
                     }
                     debugSlowDestRead = seconds
+                case "--debug-promise-timeout":
+                    guard let seconds = Double(value), seconds >= 0.1 else {
+                        usageError("--debug-promise-timeout needs a number of seconds (>= 0.1), got: \(value)")
+                    }
+                    debugPromiseTimeout = seconds
                 case "--debug-fail":
                     guard let step = DebugFail(rawValue: value) else {
                         usageError("--debug-fail needs tag-copy, publish, tag-original, "
@@ -319,6 +331,7 @@ struct Config {
             debugMouseButtonsUp: debugMouseButtonsUp,
             debugSlowDragRead: debugSlowDragRead ?? 0,
             debugSlowDestRead: debugSlowDestRead ?? 0,
+            debugPromiseTimeout: debugPromiseTimeout ?? 60,
             optimiseCopy: optimiseCopy,
             toolTimeout: toolTimeout ?? 120,
             debugFail: debugFail,
@@ -363,6 +376,7 @@ struct Config {
             print("debugNoDragMonitor: \(debugNoDragMonitor)")
             print("debugMouseButtonsUp: \(debugMouseButtonsUp)")
             print("debugSlowDragRead: \(debugSlowDragRead ?? 0)")
+            print("debugPromiseTimeout: \(config.debugPromiseTimeout)")
             print("optimiseCopy: \(optimiseCopy ?? "none")")
             print("toolTimeout: \(config.toolTimeout)")
             print("debugFail: \(debugFail?.rawValue ?? "none")")

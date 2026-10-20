@@ -36,6 +36,11 @@ final class PDFCompressor {
     enum Outcome {
         case compressed(before: Int, after: Int, dpi: Int, output: String, warning: String?)
         case alreadyOptimal(original: String, size: Int, dpi: Int)
+        case alreadyOptimalCopy(before: Int, output: String, dpi: Int)   // J19 (§5.5,
+                                    // DECISIONS #38b): a RECEIVED pdf that cannot be made
+                                    // smaller is published UNCHANGED — a dragged page has no
+                                    // original on disk, so the card/clipboard must point at
+                                    // a real file in the output folder
         case failed(String)
     }
 
@@ -82,22 +87,24 @@ final class PDFCompressor {
     // fully done — any outcome, including errors. batch (J15, §5.7): a member of a
     // multi-file drop never writes the clipboard itself — the drop's DropBatch makes ONE
     // write with all results when the last member finishes; the member's published copy
-    // (if any) is reported through the completion.
-    func compress(path: String, forDrop: Bool, batch: Bool = false,
+    // (if any) is reported through the completion. received (J19): the file came from a
+    // promise/raw-data drop, not from disk — "Already optimal" then PUBLISHES the unchanged
+    // bytes as a copy instead of pointing the card at a file that is about to be deleted.
+    func compress(path: String, forDrop: Bool, batch: Bool = false, received: Bool = false,
                   completion: @escaping (Outcome) -> Void) {
         queue.async {
-            completion(self.run(sourcePath: path, forDrop: forDrop, batch: batch))
+            completion(self.run(sourcePath: path, forDrop: forDrop, batch: batch, received: received))
         }
     }
 
     // One-shot entry (--compress-pdf): synchronous, no UI.
     func compressSync(path: String) -> Outcome {
-        queue.sync { run(sourcePath: path, forDrop: false, batch: false) }
+        queue.sync { run(sourcePath: path, forDrop: false, batch: false, received: false) }
     }
 
     // MARK: - the pipeline (§5.3)
 
-    private func run(sourcePath: String, forDrop: Bool, batch: Bool) -> Outcome {
+    private func run(sourcePath: String, forDrop: Bool, batch: Bool, received: Bool) -> Outcome {
         // A missing or non-executable gs is an error for this file only (PLAN.md §4).
         let gs = URL(fileURLWithPath: config.toolsDir).appendingPathComponent("gs")
         guard FileManager.default.isExecutableFile(atPath: gs.path) else {
@@ -185,8 +192,16 @@ final class PDFCompressor {
             }
 
             // 5. Not smaller → NO copy, "Already optimal", the card's file is the original
-            //    (§5.3 step 4). The render check never runs in that case.
+            //    (§5.3 step 4). The render check never runs in that case. J19: a RECEIVED
+            //    pdf (a dragged Preview page — no original on disk) is published UNCHANGED
+            //    instead, so the card and the clipboard name a real file in the output
+            //    folder (DECISIONS #38b); a dropped file keeps today's behaviour.
             guard result.count < before else {
+                if received {
+                    emitStage(sourcePath, .writing, pages: pages)
+                    return finishUnchanged(sourcePath: sourcePath, batch: batch, dpi: dpi,
+                                           before: before, result: sourceData)
+                }
                 Log.write("already optimal \(sourcePath) [pdf]")
                 emit(ResultEvent(kind: .pdf, path: sourcePath, status: "Already optimal",
                                  source: forDrop ? sourcePath : nil, original: nil, warning: nil))
@@ -301,6 +316,36 @@ final class PDFCompressor {
         }
         return .compressed(before: before, after: result.count, dpi: dpi, output: target,
                            warning: warning)
+    }
+
+    // J19 (§5.5, DECISIONS #38b): a RECEIVED pdf that cannot be made smaller is published
+    // UNCHANGED — exactly like a PNG's "Already optimal" copy: hidden temp in the output
+    // folder, marker xattr, exclusive rename; the card's file and the clipboard item are
+    // that copy. The received work file is deleted by the drop zone afterwards, so
+    // pointing anywhere else would name a file that stops existing.
+    private func finishUnchanged(sourcePath: String, batch: Bool, dpi: Int, before: Int,
+                                 result: Data) -> Outcome {
+        let written = PNGOptimizer.writeCopy(source: sourcePath, dir: pdfOutput(), data: result,
+                                             ext: "pdf")
+        guard let target = written.target else {
+            return fail(sourcePath, written.error ?? "cannot write copy")
+        }
+        Log.write("source \(sourcePath)")
+        Log.write("already optimal \(target) [pdf]")
+        emit(ResultEvent(kind: .pdf, path: target, status: "Already optimal",
+                         source: sourcePath, original: nil, warning: nil))
+        // §5.7: the published copy goes on the clipboard as a FILE item, only for single
+        // drops (a batch member's DropBatch writes it with all results) and only with the
+        // switch on.
+        if !batch, clipboardEnabled() {
+            let name = config.pasteboardName
+            DispatchQueue.main.async {
+                if !PNGOptimizer.Pasteboard.writeFileItem(path: target, name: name) {
+                    Log.write("error \(target): pasteboard write failed")
+                }
+            }
+        }
+        return .alreadyOptimalCopy(before: before, output: target, dpi: dpi)
     }
 
     private func fail(_ path: String, _ message: String) -> Outcome {
