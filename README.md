@@ -43,7 +43,18 @@ until 2026-10-18) took over its ScreenShots automation (the cut-over has run).
    exactly as a single result's). Failed, skipped and "Already optimal" PDFs are left
    out; a single-file drop is still written the moment it is done. One log line per
    batch: `clipboard: <n> results of a <m>-file drop`.
-6. The menu-bar icon (a leaf 🍃, `leaf.fill`) has **Settings…** (⌘,), **Pause automatic
+6. **Drags that carry no file** (a Preview page thumbnail, a Safari image, raw PNG/PDF
+   data): the zone appears for these too. Only the promised content type decides (a
+   Safari JPEG does not count even though it also carries a PNG rendition); during the
+   drag LitDoc reads nothing but the type list and the promised name/type — never the
+   web address or the image bytes. On drop the promised file is received into a cache
+   work folder (validated: inside it, a regular file, real PNG/PDF signature, size
+   limit), or the drag's own PNG/PDF data is used when the promise fails or never
+   arrives within 60 s, and the result is handled exactly like a dropped file of that
+   type. A received PDF that cannot be made smaller is still published unchanged into
+   the output folder (a dragged page has no original on disk). Nothing stays in the
+   cache; a failed delivery gets an error card.
+7. The menu-bar icon (a leaf 🍃, `leaf.fill`) has **Settings…** (⌘,), **Pause automatic
    optimisation** (while paused nothing new is touched, and screenshots that arrive
    during the pause stay untouched after Resume too — even when their FSEvents event is
    delivered only after the Resume, and across a restart: the pause state lives in
