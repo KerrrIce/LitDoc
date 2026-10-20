@@ -27,15 +27,58 @@
 //     the cards, directly above the top card when the card stack is on that screen, and
 //     fades in/out in ≤ 0.15 s.
 // Tests drive the very same code paths through --debug-commands (drag-moved / drag-up /
-// drop-sim / drop-hover / drop-exit — the last two call the zone view's REAL
-// draggingEntered / performDragOperation with a test NSDraggingInfo) while
-// --debug-no-drag-monitor keeps any monitor from being installed, --drag-pasteboard points
-// the monitor at a NAMED pasteboard, --debug-mouse-buttons-up fakes released buttons and
-// --debug-slow-drag-read stretches the background read. The installed app has none of
-// these and reads the real NSPasteboard(name: .drag).
+// drop-sim / drop-hover / drop-exit / promise-hover / promise-drop — the last four call
+// the zone view's REAL draggingEntered / performDragOperation with a test NSDraggingInfo;
+// promise-hover / promise-drop run them against the CURRENT contents of the named drag
+// pasteboard, which a separate test helper — tests/helpers/promisesrc.swift — loaded with
+// promise / raw-data items it owns through NSPasteboardItemDataProvider, recording every
+// data request) while --debug-no-drag-monitor keeps any monitor from being installed,
+// --drag-pasteboard points the monitor at a NAMED pasteboard, --debug-mouse-buttons-up
+// fakes released buttons and --debug-slow-drag-read stretches the background read. The
+// installed app has none of these and reads the real NSPasteboard(name: .drag).
+//
+// J19 (PLAN §5.5 "Drags that carry no file", DECISIONS #38): drags that promise a file
+// (a Preview page, a Safari image) or carry raw PNG/PDF data count too. Detection reads
+// ONLY type names, the promised content type and the promised file name — never the web
+// address or image bytes; the promised content type ALONE decides (a Safari JPEG with a
+// PNG rendition next to it does not count). On drop a promise is received
+// (NSFilePromiseReceiver, the receive starting inside performDragOperation as Apple
+// requires) into <cache>/work/received-…/, with the item's own PNG/PDF data as the
+// fallback (no promise, promise failed, or the 60 s / --debug-promise-timeout deadline);
+// what lands is validated (inside the folder, regular file, real signature, size limit)
+// and handled exactly like a dropped file of that type. A received PDF that cannot be made
+// smaller is published UNCHANGED — the card and the clipboard always point at a real file
+// in the output folder (DECISIONS #38b). The received folder is deleted once its item is
+// done; nothing stays in the cache.
 
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - what one dragged item is (J19, PLAN §5.5 "Drags that carry no file")
+
+// One counted item of a drag, in drag order. File URLs win (an item offering one is judged
+// only as a file URL); otherwise an item counts when its promise DECLARES a content type
+// conforming to public.png / com.adobe.pdf (the declared type decides — the promise's
+// NSPasteboardItem is kept for the drop-time data fallback), or, with no promise, when it
+// offers public.png / com.adobe.pdf DATA (the type alone decides during the drag; the
+// bytes are only read at drop time, for the fallback — they are private until then).
+enum DraggedKind {
+    case file(URL)                                                     // an existing regular .png/.pdf
+    case promise(isPDF: Bool, name: String?, item: NSPasteboardItem)   // declares a matching promise
+    case data(isPDF: Bool, item: NSPasteboardItem)                     // no promise; offers PNG/PDF data
+}
+
+extension NSPasteboard.PasteboardType {
+    // Apple's file-promise keys (recorded from real Preview / Safari drags,
+    // ~/Customization/cloppy-qc/dragtypes-2026-10-19b.txt). The CONTENT TYPE alone decides
+    // whether a promise counts; the NAME is read for the received file's name. Both are
+    // metadata strings — reading them never wakes an image provider (PLAN §5.5 privacy).
+    static let promisedFileContentType =
+        NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-content-type")
+    static let promisedFileName =
+        NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-name")
+}
 
 // MARK: - DragMonitor (the global-event half)
 
@@ -109,10 +152,20 @@ final class DragMonitor {
         return NSPasteboard(name: .drag)
     }
 
-    // Reads the dragged items on the background queue. Shows the zone only when at least
-    // one item is a file URL to an existing regular .png or .pdf file (case-insensitive;
-    // J06 added PDFs) — not a folder, not a .txt, not text or an image without a file.
-    // J13 (audit B08): a completed read stores a SNAPSHOT (changeCount + validated URLs);
+    // Reads the dragged items on the background queue (J19: also drags that carry no
+    // file, PLAN §5.5). Shows the zone when at least one item counts:
+    //   • a real file URL — judged exactly as today (file URLs win when both exist);
+    //   • otherwise a promise whose DECLARED content type conforms to public.png or
+    //     com.adobe.pdf — the declared type alone decides (a Safari JPEG that also carries
+    //     a PNG rendition does not count);
+    //   • an item with no promise that offers public.png / com.adobe.pdf data (its TYPE —
+    //     the bytes are only ever read at drop time, for the fallback).
+    // Privacy (the whole point of these rules): during a drag LitDoc reads NOTHING but the
+    // type lists, the promised content type and the promised file name — never the web
+    // address, page text, web archive or the image/PDF bytes (the address of a web image
+    // is private-browsing data). The canonical NSURL read runs only when some item
+    // actually offers public.file-url, so nothing else is ever asked for data.
+    // J13 (audit B08): a completed read stores a SNAPSHOT (changeCount + classified items);
     // the destination callbacks reuse it for the same drag instead of reading again on the
     // main thread. Stale-drag rejection: the snapshot is stored (and the zone shown) only
     // when the pasteboard's changeCount still matches the count the read was dispatched
@@ -142,19 +195,14 @@ final class DragMonitor {
             }
             return
         }
-        let files = (pasteboard.readObjects(forClasses: [NSURL.self],
-                                            options: [.urlReadingFileURLsOnly: true]) as? [NSURL]) ?? []
-        var droppable: [URL] = []
-        for file in files where DragMonitor.isRegularDraggable(file.path ?? "") {
-            droppable.append(file as URL)
-        }
+        let items = DropZone.classifyDragItems(from: pasteboard, logOthers: false)
         DispatchQueue.main.async { [weak self] in
             guard pasteboard.changeCount == count else {
                 self?.logIgnoredDrag("pasteboard changed during the read")   // stale drag
                 return
             }
-            self?.dragSnapshot = DragSnapshot(count: count, urls: droppable)
-            guard !droppable.isEmpty else {
+            self?.dragSnapshot = DragSnapshot(count: count, items: items)
+            guard !items.isEmpty else {
                 self?.logIgnoredDrag("no PNG or PDF in drag")
                 return
             }
@@ -173,11 +221,16 @@ final class DragMonitor {
     }
 
     // The last completed background read: the drag pasteboard's changeCount when it was
-    // dispatched plus the URLs it validated. Main thread only (stored on the main hop in
+    // dispatched plus the items it validated. Main thread only (stored on the main hop in
     // readDraggedFiles); read by the DropZone's destination callbacks.
     struct DragSnapshot {
         let count: Int
-        let urls: [URL]
+        let items: [DraggedKind]   // J19: file URLs, promises and raw-data items, drag order
+
+        // The file URLs among them (every pre-J19 caller wanted exactly these).
+        var urls: [URL] {
+            items.compactMap { if case .file(let url) = $0 { return url } else { return nil } }
+        }
     }
 
     private var dragSnapshot: DragSnapshot?
@@ -262,6 +315,18 @@ final class DropZone {
                                             // J13 (audit B08): the drop's URL read and the
                                             // per-file validation (lstat/marker checks) run
                                             // here, never on the main thread
+    private let promiseQueue: OperationQueue = {
+        // J19: the queue NSFilePromiseReceiver writes the promised files on (the header's
+        // "reader runs on the supplied operationQueue") — off the main thread, serial.
+        let queue = OperationQueue()
+        queue.name = "com.lez.litdoc.promise.receive"
+        queue.maxConcurrentOperationCount = 1
+        return queue
+    }()
+    private let receiveQueue = DispatchQueue(label: "com.lez.litdoc.promise", qos: .userInitiated)
+                                            // J19: one promise / raw-data item at a time —
+                                            // a slow promise must never block the drop queue
+                                            // (or the main thread) while it is being waited for
 
     init(config: Config, optimizer: PNGOptimizer, pdfCompressor: PDFCompressor,
          cards: ResultCards, settings: Settings) {
@@ -387,7 +452,7 @@ final class DropZone {
         if let decided = enteredDrag, decided.sequence == sequence {
             accepts = decided.accepts
         } else if let snapshot = monitor?.snapshotFor(currentCount: sender.draggingPasteboard.changeCount) {
-            accepts = !snapshot.urls.isEmpty   // reused: no read, no filesystem checks
+            accepts = !snapshot.items.isEmpty    // reused: no read, no filesystem checks
             enteredDrag = (sequence, accepts)
         } else {
             // No snapshot for this drag (the monitor's read has not completed — or this is
@@ -398,12 +463,12 @@ final class DropZone {
             destReads += 1
             let pasteboard = sender.draggingPasteboard
             let count = pasteboard.changeCount
-            accepts = DropZone.typesOfferFileURL(pasteboard)
+            accepts = DropZone.typesOfferDroppable(pasteboard)
             enteredDrag = (sequence, accepts)
             dropQueue.async { [weak self] in
                 guard let self else { return }
                 guard pasteboard.changeCount == count else { return }   // a newer drag won
-                let urls = self.destinationRead(from: pasteboard, logOthers: false)
+                let items = self.destinationRead(from: pasteboard, logOthers: false)
                 DispatchQueue.main.async {
                     guard pasteboard.changeCount == count,               // still the same drag
                           let decided = self.enteredDrag, decided.sequence == sequence
@@ -413,7 +478,7 @@ final class DropZone {
                     // corrects away must release the mouse-up again, or a plain mouse-up
                     // after hovering a non-PNG/PDF file no longer hides the zone (it
                     // lingered until the 2 s safety net).
-                    let accepts = !urls.isEmpty
+                    let accepts = !items.isEmpty
                     self.enteredDrag = (sequence, accepts)
                     self.model.highlighted = accepts
                     self.dropInProgress = accepts
@@ -445,12 +510,19 @@ final class DropZone {
         model.highlighted = false
         dropInProgress = false
         hide(reason: "drop")
+        let pasteboard = sender.draggingPasteboard
+        let count = pasteboard.changeCount
         // J13 (audit B08): reuse the monitor's snapshot when it covers this drag — then the
         // drop performs NO pasteboard read and NO per-file filesystem check on the main
         // thread at all (a marker or non-file drag is rejected from the same snapshot).
-        if let snapshot = monitor?.snapshotFor(currentCount: sender.draggingPasteboard.changeCount) {
-            guard !snapshot.urls.isEmpty else { return false }
-            handleDroppedFiles(snapshot.urls)
+        // J19: a test drag (the --debug-commands channel, TestDraggingInfo) must not start
+        // an NSFilePromiseReceiver receive — AppKit allows that only inside a real drag
+        // session's callbacks (it raises NSInternalInconsistencyException otherwise); the
+        // test helper delivers the promised file into the folder the app logs instead.
+        if let snapshot = monitor?.snapshotFor(currentCount: count) {
+            guard !snapshot.items.isEmpty else { return false }
+            beginDrop(snapshot.items, pasteboard: pasteboard, count: count,
+                      realSession: !(sender is TestDraggingInfo))
             return true
         }
         // No snapshot for this drag: ONE read (AppKit hands the data at drop time) — but
@@ -460,68 +532,112 @@ final class DropZone {
         // pasteboard changed before the read began or while it ran, what it holds now
         // belongs to a DIFFERENT drag — the result is discarded (one log line, no files
         // processed): a pending read can never optimise a file that was never dropped.
+        // J19: this fallback path classifies promises too, but can no longer START their
+        // receives (that must happen during performDragOperation) — such items fall back
+        // to their own dragged data, or fail after the timeout.
         destReads += 1
-        let pasteboard = sender.draggingPasteboard
-        let count = pasteboard.changeCount
         dropQueue.async { [weak self] in
             guard let self else { return }
             guard pasteboard.changeCount == count else {
                 Log.write("drop ignored (pasteboard changed before the drop read)")
                 return
             }
-            let urls = self.destinationRead(from: pasteboard, logOthers: true)
+            let items = self.destinationRead(from: pasteboard, logOthers: true)
             guard pasteboard.changeCount == count else {
                 Log.write("drop ignored (pasteboard changed during the drop read)")
                 return
             }
-            self.processDroppedFiles(urls)
+            self.processDropItems(items, receiveFolder: nil, boxes: [:])
         }
         return accepted
     }
 
-    // The drag's PNG/PDF file URLs, in order. Anything else is ignored — one log line each
-    // when this is the actual drop (§5.5: folders, .txt files, items without a file URL).
-    // Read via readObjects(NSURL) — the canonical file-URL read; fetching raw .fileURL
-    // strings made the pasteboard server emit "sandbox_extension_consume failed" on stderr
-    // for every read.
-    static func droppableURLs(from pasteboard: NSPasteboard, logOthers: Bool) -> [URL] {
-        let files = (pasteboard.readObjects(forClasses: [NSURL.self],
-                                            options: [.urlReadingFileURLsOnly: true]) as? [NSURL]) ?? []
-        var urls: [URL] = []
-        for file in files {
-            let path = file.path ?? ""
-            if DropZone.isDroppablePath(path) {
-                urls.append(file as URL)
-            } else if logOthers {
-                Log.write("ignored \(path): not a PNG or PDF")
+    // The drag's counted items, in drag order (J19, PLAN §5.5). File URLs win as today: an
+    // item offering public.file-url is judged ONLY by its URL — right extension, existing
+    // regular file (a folder, a .txt or a symlink is ignored, one log line each when this
+    // is the actual drop). An item with no file URL counts when its promise DECLARES a
+    // content type conforming to public.png / com.adobe.pdf (the declared type decides —
+    // a Safari JPEG that also carries a PNG rendition does not count), or, without a
+    // promise, when it offers public.png / com.adobe.pdf DATA (the type alone; the bytes
+    // are read only at drop time, for the fallback — during the drag they are private).
+    // The file URLs are read the canonical way (readObjects(NSURL) at the PASTEBOARD level
+    // — per-item .fileURL string reads made the pasteboard server emit
+    // "sandbox_extension_consume failed" on stderr; the level read returns the URLs in
+    // item order, so each item offering one consumes the next) and only when some item
+    // actually offers public.file-url at all.
+    static func classifyDragItems(from pasteboard: NSPasteboard, logOthers: Bool) -> [DraggedKind] {
+        let items = pasteboard.pasteboardItems ?? []
+        var fileURLs: [NSURL] = []
+        if items.contains(where: { $0.types.contains(.fileURL) }) {
+            fileURLs = (pasteboard.readObjects(forClasses: [NSURL.self],
+                                               options: [.urlReadingFileURLsOnly: true]) as? [NSURL]) ?? []
+        }
+        var nextURL = 0
+        var result: [DraggedKind] = []
+        for item in items {
+            let types = item.types
+            if types.contains(.fileURL) {
+                if nextURL < fileURLs.count {
+                    let url = fileURLs[nextURL]
+                    nextURL += 1
+                    if DragMonitor.isRegularDraggable(url.path ?? "") {
+                        result.append(.file(url as URL))
+                    } else if logOthers {
+                        Log.write("ignored \(url.path ?? ""): not a PNG or PDF")
+                    }
+                }
+                continue   // a file URL is judged only as a file URL (§5.5: file URLs win)
+            }
+            if types.contains(.promisedFileContentType) {
+                let declared = item.string(forType: .promisedFileContentType) ?? ""
+                if let type = UTType(declared), type.conforms(to: .png) || type.conforms(to: .pdf) {
+                    result.append(.promise(isPDF: type.conforms(to: .pdf),
+                                           name: item.string(forType: .promisedFileName), item: item))
+                } else if logOthers {
+                    let name = ((item.string(forType: .promisedFileName) ?? "?") as NSString)
+                        .lastPathComponent
+                    Log.write("ignored promised file \(name): not a PNG or PDF")
+                }
+                continue
+            }
+            if types.contains(.png) {
+                result.append(.data(isPDF: false, item: item))
+                continue
+            }
+            if types.contains(.pdf) {
+                result.append(.data(isPDF: true, item: item))
+                continue
+            }
+            if logOthers {
+                Log.write("ignored non-file item: not a PNG or PDF")
             }
         }
-        if logOthers {
-            let items = pasteboard.pasteboardItems?.count ?? 0
-            if items > files.count {
-                Log.write("ignored non-file item: not a PNG or PDF")   // text and other drags
-            }
-        }
-        return urls
+        return result
     }
 
-    // A destination-side read (audit B08's fallback paths only): the same droppableURLs
-    // read with the --debug-slow-dest-read test hook in front, so a test can prove the
+    // A destination-side read (audit B08's fallback paths only): the same classification
+    // with the --debug-slow-dest-read test hook in front, so a test can prove the
     // snapshot path (which never calls this) is what keeps the main thread responsive.
-    private func destinationRead(from pasteboard: NSPasteboard, logOthers: Bool) -> [URL] {
+    private func destinationRead(from pasteboard: NSPasteboard, logOthers: Bool) -> [DraggedKind] {
         if config.debugSlowDestRead > 0 {
             Thread.sleep(forTimeInterval: config.debugSlowDestRead)
         }
-        return DropZone.droppableURLs(from: pasteboard, logOthers: logOthers)
+        return DropZone.classifyDragItems(from: pasteboard, logOthers: logOthers)
     }
 
-    // TYPES only (J14, audit C03): whether the drag offers a file URL ANYWHERE — metadata
+    // TYPES only (J14, audit C03 + J19): whether the drag provisionally counts — a file
+    // URL, a file PROMISE, or public.png / com.adobe.pdf data offered anywhere. Metadata
     // the pasteboard serves without fetching data (no providers wake up) and without any
-    // filesystem access. The main thread answers hovering from this alone; the real
-    // filtering (extension, regular file, marker) happens on the drop queue.
-    static func typesOfferFileURL(_ pasteboard: NSPasteboard) -> Bool {
-        if pasteboard.types?.contains(.fileURL) == true { return true }
-        for item in pasteboard.pasteboardItems ?? [] where item.types.contains(.fileURL) {
+    // filesystem access; the main thread answers hovering from this alone, and the real
+    // validation (a JPEG promise, a .txt file URL) runs on the drop queue and corrects
+    // the cached decision — exactly as before.
+    static func typesOfferDroppable(_ pasteboard: NSPasteboard) -> Bool {
+        func offers(_ types: [NSPasteboard.PasteboardType]) -> Bool {
+            types.contains(.fileURL) || types.contains(.promisedFileContentType)
+                || types.contains(.png) || types.contains(.pdf)
+        }
+        if offers(pasteboard.types ?? []) { return true }
+        for item in pasteboard.pasteboardItems ?? [] where offers(item.types) {
             return true
         }
         return false
@@ -543,89 +659,492 @@ final class DropZone {
 
     // MARK: - the drop
 
-    // What a drop does (§5.2 "Dropped on the drop zone" + §5.3): one card per file AT ONCE —
-    // the running card with the progress ring, exactly like a screenshot (J03d) — then, per
-    // type and in drag order: each PNG through the optimiser's existing .copy(to:) mode, each
-    // PDF through PDFCompressor (its OWN serial queue — a long gs run never holds the PNGs
-    // up), so every §5.1/§5.3 safety rule applies unchanged: symlinks are refused with an
-    // error card, the name is claimed exclusively ("<name> 2.pdf" on a clash), nothing is
-    // left behind on failure. The original is never modified and gets NO marker xattr
-    // (unlike screenshots). Pause does NOT gate drops — a drop is a manual action, not
-    // automatic optimisation (§5.5).
+    // What a drop does (§5.2 "Dropped on the drop zone" + §5.3 + §5.5's no-file items):
+    // one card per file AT ONCE — the running card with the progress ring, exactly like a
+    // screenshot (J03d) — then, per type and in drag order: each PNG through the optimiser's
+    // existing .copy(to:) mode, each PDF through PDFCompressor (its OWN serial queue — a
+    // long gs run never holds the PNGs up), so every §5.1/§5.3 safety rule applies
+    // unchanged: symlinks are refused with an error card, the name is claimed exclusively
+    // ("<name> 2.pdf" on a clash), nothing is left behind on failure. The original is never
+    // modified and gets NO marker xattr (unlike screenshots). Pause does NOT gate drops —
+    // a drop is a manual action, not automatic optimisation (§5.5).
+    // J19: items that carry no file (promises, raw PNG/PDF data) are received into a fresh
+    // <cache>/work/received-<UUID>/ folder first (beginDrop below), and the file that lands
+    // there is handled by exactly this code — card only once the file exists, output
+    // folder from Settings, clipboard, batch.
     // The clipboard (J15, §5.7, user 2026-10-17 "All results together"): a batch of 1 keeps
     // today's behaviour — its copy goes on the clipboard the moment it is done. A batch of
-    // ≥ 2 accepted files NEVER writes per file: each member reports its outcome to a
-    // DropBatch, and when the LAST member has finished — optimised, already optimal, error
-    // or skipped — ONE write puts every successful result there together, in drop order.
+    // ≥ 2 accepted items NEVER writes per file: each member reports its outcome to a
+    // DropBatch, and when the LAST member has finished — optimised, already optimal, error,
+    // skipped, or a promise that failed — ONE write puts every successful result there
+    // together, in drop order.
     // J06 re-drop skip (§5.5, user 2026-10-14 "Skip it"): a dropped file that already carries
     // LitDoc's marker xattr (one of LitDoc's own results, e.g. from the output folder) is
     // skipped entirely — nothing is written, a short "Already optimised by LitDoc" card
     // (Close, Show in Finder), one log line, and it contributes nothing to the batch write.
     // J13 (audit B08): the per-file filesystem checks (the marker xattr) run on the drop
     // queue, never on the main thread; only the cards hop back to main.
-    func handleDroppedFiles(_ urls: [URL]) {
-        dropQueue.async { [weak self] in self?.processDroppedFiles(urls) }
+
+    // The snapshot path's drop entry (MAIN thread — called from performDragOperation):
+    // the promise receives MUST start here, everything else runs off the main thread.
+    private func beginDrop(_ items: [DraggedKind], pasteboard: NSPasteboard, count: Int,
+                           realSession: Bool) {
+        // J19: Apple requires the receive to be started DURING performDragOperation —
+        // NSFilePromiseReceiver.receivePromisedFiles raises NSInternalInconsistencyException
+        // outside the drag callbacks (verified on this machine) — and every receiver of one
+        // drag must name the SAME destination folder, so one fresh received-… folder is
+        // created per drop and shared by its promise items. That makes the receiver read +
+        // the receive calls the ONE unavoidable piece of main-thread pasteboard work at drop
+        // time; NO image/PDF data is ever read here (that happens off main, at fallback
+        // time only, see receiveItem). Test drags (TestDraggingInfo, the --debug-commands
+        // channel) skip the receive on purpose — they drive no real drag session, so the
+        // call would raise; their promised file is written into the logged folder by the
+        // test helper instead, and the app validates it like any other.
+        var receiveFolder: URL?
+        var boxes: [Int: PromiseReaderBox] = [:]
+        let hasPromise = items.contains { item in
+            if case .promise = item { return true } else { return false }
+        }
+        let needsFolder = items.contains { item in
+            if case .file = item { return false } else { return true }
+        }
+        if needsFolder {
+            let folder = URL(fileURLWithPath: config.cacheDir)
+                .appendingPathComponent("work/received-\(UUID().uuidString)")
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            receiveFolder = folder
+            Log.write("promise receive \(folder.path)")   // the test helper's delivery target
+        }
+        if hasPromise, realSession, pasteboard.changeCount == count {
+            let receivers = (pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self],
+                                                    options: nil) as? [NSFilePromiseReceiver]) ?? []
+            var next = 0
+            for (index, item) in items.enumerated() {
+                guard case .promise = item else { continue }
+                guard next < receivers.count else { break }   // extra promises: data fallback
+                let box = PromiseReaderBox()
+                boxes[index] = box
+                // The reader block runs on the promise queue (off the main thread) when the
+                // source wrote the file — or failed (then errorOrNil is set and the URL is
+                // to be ignored, per the header docs).
+                receivers[next].receivePromisedFiles(
+                    atDestination: receiveFolder ?? FileManager.default.temporaryDirectory,
+                    options: [:], operationQueue: promiseQueue
+                ) { url, error in
+                    box.set(fileURL: url, problem: error.map { "\($0)" })
+                }
+                next += 1
+            }
+        }
+        dropQueue.async { [weak self, items, pasteboard, count, receiveFolder, boxes] in
+            guard pasteboard.changeCount == count else {
+                Log.write("drop ignored (pasteboard changed before the drop's items ran)")
+                return
+            }
+            self?.processDropItems(items, receiveFolder: receiveFolder, boxes: boxes)
+        }
     }
 
     // The drop queue's half: validate + enqueue; cards hop to the main thread.
-    private func processDroppedFiles(_ urls: [URL]) {
-        Log.write("dropped \(urls.count) file(s)")
-        // J15 (§5.7): ≥ 2 accepted files → one batch, ONE clipboard write at the end. The
-        // batch's members report here from three queues (the PNG queue, the PDF queue, and
-        // this one for skipped files); DropBatch is lock-guarded, so the order of the
-        // reports does not matter — only the last one triggers the write.
+    private func processDropItems(_ items: [DraggedKind], receiveFolder: URL?,
+                                  boxes: [Int: PromiseReaderBox]) {
+        let fileCount = items.reduce(0) { total, item in
+            if case .file = item { return total + 1 } else { return total }
+        }
+        if fileCount == items.count {
+            Log.write("dropped \(fileCount) file(s)")
+        } else {
+            Log.write("dropped \(items.count) item(s): \(fileCount) file(s), "
+                      + "\(items.count - fileCount) without a file")
+        }
+        var folder = receiveFolder
+        let needsFolder = items.contains { item in
+            if case .file = item { return false } else { return true }
+        }
+        if needsFolder, folder == nil {
+            // The no-snapshot path (no receive could be started there): the folder is made
+            // here, on the drop queue, and the promise items fall back to their own data.
+            let dir = URL(fileURLWithPath: config.cacheDir)
+                .appendingPathComponent("work/received-\(UUID().uuidString)")
+            if (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil {
+                folder = dir
+                Log.write("promise receive \(dir.path) (not started: no snapshot for this drag)")
+            }
+        }
+        // J15 (§5.7): ≥ 2 accepted items → one batch, ONE clipboard write at the end. The
+        // batch's members report from four places now (the PNG queue, the PDF queue, the
+        // drop queue for skipped files, the receive queue for promise/data items);
+        // DropBatch is lock-guarded, so the order of the reports does not matter — only
+        // the last one triggers the write. A promise that fails counts as a finished
+        // member (§5.5: the batch is never held hostage by it).
+        var keys: [String] = []
+        for (index, item) in items.enumerated() {
+            switch item {
+            case .file(let url): keys.append(url.path)
+            case .promise, .data: keys.append("item-\(index)")
+            }
+        }
         let batch: DropBatch?
-        if urls.count >= 2 {
+        if items.count >= 2 {
             let settings = self.settings
-            batch = DropBatch(order: urls.map(\.path), pasteboardName: config.pasteboardName,
+            batch = DropBatch(order: keys, pasteboardName: config.pasteboardName,
                               clipboardEnabled: { settings.copyToClipboard })
         } else {
             batch = nil
         }
-        for url in urls {
-            let path = url.path
-            if PNGOptimizer.carriesMarker(path) {
-                Log.write("skipped \(path): already optimised by LitDoc")
-                DispatchQueue.main.async { [weak self] in
-                    self?.cards.show(ResultEvent(kind: .skipped, path: path,
-                                                 status: "Already optimised by LitDoc",
-                                                 source: nil, original: nil))
+        var group: ReceiveGroup?
+        if let folder, needsFolder {
+            group = ReceiveGroup(folder: folder,
+                                 pending: items.count - fileCount)
+        }
+        for (index, item) in items.enumerated() {
+            switch item {
+            case .file(let url):
+                handleDroppedFile(url, batch: batch)
+            case .promise(let isPDF, let name, let pasteboardItem):
+                let box = boxes[index]
+                let key = keys[index]
+                let groupRef = group
+                let batchRef = batch
+                receiveQueue.async { [weak self] in
+                    self?.receiveItem(.promise(isPDF: isPDF, name: name, item: pasteboardItem),
+                                      key: key, box: box, group: groupRef, batch: batchRef,
+                                      folder: folder)
                 }
-                batch?.memberFinished(source: path, output: nil, pdf: false)   // done, left out
-                continue
+            case .data(let isPDF, let pasteboardItem):
+                let key = keys[index]
+                let groupRef = group
+                let batchRef = batch
+                receiveQueue.async { [weak self] in
+                    self?.receiveItem(.data(isPDF: isPDF, item: pasteboardItem),
+                                      key: key, box: nil, group: groupRef, batch: batchRef,
+                                      folder: folder)
+                }
             }
-            let isPDF = (path as NSString).pathExtension.lowercased() == "pdf"
+        }
+    }
+
+    // One dropped FILE (today's path, unchanged): marker skip, running card, per-type
+    // pipeline, batch report.
+    private func handleDroppedFile(_ url: URL, batch: DropBatch?) {
+        let path = url.path
+        if PNGOptimizer.carriesMarker(path) {
+            Log.write("skipped \(path): already optimised by LitDoc")
             DispatchQueue.main.async { [weak self] in
-                self?.cards.showRunning(path: path, pdf: isPDF)
+                self?.cards.show(ResultEvent(kind: .skipped, path: path,
+                                             status: "Already optimised by LitDoc",
+                                             source: nil, original: nil))
             }
-            if isPDF {
-                // The PDF output folder comes from the Settings store at drop time (J11/J06).
-                pdfCompressor.compress(path: path, forDrop: true, batch: batch != nil) { outcome in
-                    // A compressed copy joins the batch write; everything else (error,
-                    // "Already optimal" — no copy) is left out.
-                    if case .compressed(_, _, _, let output, _) = outcome {
-                        batch?.memberFinished(source: path, output: output, pdf: true)
-                    } else {
-                        batch?.memberFinished(source: path, output: nil, pdf: false)
-                    }
-                }
-            } else {
-                // J11: the PNG output folder comes from the Settings store at drop time.
-                // Batch members run .batchCopy — the same pipeline without the per-file
-                // clipboard write (§5.7); their result reaches the batch through the
-                // completion below (both .optimised and .alreadyOptimal publish a copy).
-                let mode: PNGOptimizer.Mode = batch != nil
-                    ? .batchCopy(to: settings.pngOutput)
-                    : .copy(to: settings.pngOutput, forDrop: true)
-                optimizer.optimise(path: path, mode: mode) { outcome in
-                    switch outcome {
-                    case .optimised(_, _, let output), .alreadyOptimal(let output, _):
-                        batch?.memberFinished(source: path, output: output, pdf: false)
-                    default:
-                        batch?.memberFinished(source: path, output: nil, pdf: false)
-                    }
+            batch?.memberFinished(source: path, output: nil, pdf: false)   // done, left out
+            return
+        }
+        let isPDF = (path as NSString).pathExtension.lowercased() == "pdf"
+        DispatchQueue.main.async { [weak self] in
+            self?.cards.showRunning(path: path, pdf: isPDF)
+        }
+        if isPDF {
+            // The PDF output folder comes from the Settings store at drop time (J11/J06).
+            pdfCompressor.compress(path: path, forDrop: true, batch: batch != nil) { outcome in
+                // A compressed copy joins the batch write; everything else (error,
+                // "Already optimal" — no copy) is left out.
+                if case .compressed(_, _, _, let output, _) = outcome {
+                    batch?.memberFinished(source: path, output: output, pdf: true)
+                } else {
+                    batch?.memberFinished(source: path, output: nil, pdf: false)
                 }
             }
+        } else {
+            // J11: the PNG output folder comes from the Settings store at drop time.
+            // Batch members run .batchCopy — the same pipeline without the per-file
+            // clipboard write (§5.7); their result reaches the batch through the
+            // completion below (both .optimised and .alreadyOptimal publish a copy).
+            let mode: PNGOptimizer.Mode = batch != nil
+                ? .batchCopy(to: settings.pngOutput)
+                : .copy(to: settings.pngOutput, forDrop: true)
+            optimizer.optimise(path: path, mode: mode) { outcome in
+                switch outcome {
+                case .optimised(_, _, let output), .alreadyOptimal(let output, _):
+                    batch?.memberFinished(source: path, output: output, pdf: false)
+                default:
+                    batch?.memberFinished(source: path, output: nil, pdf: false)
+                }
+            }
+        }
+    }
+
+    // One promise / raw-data item of a drop (the receive queue, off the main thread; one at
+    // a time so a slow promise never piles work onto the drop queue). §5.5: wait for the
+    // promised file — real drags: the NSFilePromiseReceiver reader callback fired; test
+    // drags: the helper writes the file straight into the logged folder — and fall back to
+    // the item's OWN public.png / com.adobe.pdf data when the promise does not arrive
+    // within --debug-promise-timeout seconds (default 60) or fails, or when the item never
+    // promised a file at all. The data is read NOW, at drop time, and only here (during
+    // the drag it would be a privacy violation). Whatever landed is validated and then
+    // handled exactly like a dropped file of that type; the received-… folder goes when
+    // the item is finished, however it finished.
+    private func receiveItem(_ kind: DraggedKind, key: String, box: PromiseReaderBox?,
+                             group: ReceiveGroup?, batch: DropBatch?, folder: URL?) {
+        let isPDF: Bool
+        let promisedName: String?
+        let pasteboardItem: NSPasteboardItem
+        let isPromise: Bool
+        switch kind {
+        case .promise(let pdf, let name, let item):
+            isPDF = pdf; promisedName = name; pasteboardItem = item; isPromise = true
+        case .data(let pdf, let item):
+            isPDF = pdf; promisedName = nil; pasteboardItem = item; isPromise = false
+        case .file:
+            return
+        }
+        let sanitised = DropZone.sanitisedReceivedName(promised: promisedName, isPDF: isPDF)
+        let displayName = promisedName.map { ($0 as NSString).lastPathComponent } ?? sanitised
+        let app = dragSourceAppName()
+        // No promise and no data, a promise that never arrives, or a file that fails
+        // validation: ONE error card (§5.5) + one log line; the batch member is finished.
+        func giveUp(_ reason: String) {
+            Log.write("error \(displayName): could not receive the file from \(app) (\(reason))")
+            DispatchQueue.main.async { [weak self] in
+                self?.cards.show(ResultEvent(kind: .error, path: displayName,
+                                             status: "Could not receive the file from \(app)",
+                                             source: nil, original: nil))
+            }
+            batch?.memberFinished(source: key, output: nil, pdf: false)
+            group?.finish()
+        }
+        guard let folder else {
+            giveUp("cannot create the receive folder")
+            return
+        }
+        var received: String?
+        if isPromise {
+            let deadline = Date().addingTimeInterval(max(config.debugPromiseTimeout, 0.1))
+            var sizes: [String: (size: Int, rounds: Int)] = [:]
+            while Date() < deadline {
+                if let box {
+                    let outcome = box.outcome
+                    if let url = outcome.fileURL {
+                        received = url.path   // coordinated: ready to read (header docs)
+                        break
+                    }
+                    if let problem = outcome.problem {
+                        Log.write("promise failed: \(problem)")
+                        break   // the data fallback decides below
+                    }
+                }
+                // Files the source (a real promise mid-write) or the test helper put into
+                // the folder: count one once its size has been stable for two polls.
+                if let found = stableReceivedFile(in: folder, names: [promisedName, sanitised],
+                                                  sizes: &sizes) {
+                    received = found
+                    break
+                }
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+        }
+        if let received {
+            Log.write("promise received \(received)")
+        } else {
+            // The fallback: the item's own public.png / com.adobe.pdf data (drop time only).
+            let type: NSPasteboard.PasteboardType = isPDF ? .pdf : .png
+            guard let data = pasteboardItem.data(forType: type), !data.isEmpty else {
+                giveUp(isPromise
+                       ? "promise not delivered within "
+                           + "\(PNGOptimizer.secondsText(config.debugPromiseTimeout)) s "
+                           + "and no data in the drag"
+                       : "no data in the drag")
+                return
+            }
+            let path = folder.appendingPathComponent(sanitised).path
+            if let problem = PNGOptimizer.writeNewFile(at: path, data: data, mode: 0o600) {
+                giveUp("cannot write \(sanitised): \(problem)")
+                return
+            }
+            Log.write("promise fell back to dragged data \(path)")
+            received = path
+        }
+        if let problem = DropZone.validateReceivedFile(received!, in: folder, isPDF: isPDF) {
+            giveUp(problem)
+            return
+        }
+        handleReceivedFile(received!, isPDF: isPDF, key: key, batch: batch, group: group)
+    }
+
+    // A file that appeared in the receive folder and whose size has been stable across two
+    // polls (the source may still be writing). Only names this item could own match — its
+    // promised name (raw or sanitised); another item of the same drop may own the rest. A
+    // SYMLINK is reported like any other entry ("stable"): the validation refuses it.
+    private func stableReceivedFile(in folder: URL, names: [String?],
+                                    sizes: inout [String: (size: Int, rounds: Int)]) -> String? {
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(atPath: folder.path) else { return nil }
+        for name in entries.sorted() where names.contains(name) {
+            let path = folder.appendingPathComponent(name).path
+            var st = stat()
+            guard lstat(path, &st) == 0,
+                  (st.st_mode & S_IFMT) == S_IFREG || (st.st_mode & S_IFMT) == S_IFLNK else { continue }
+            let size = Int(clamping: st.st_size)
+            let rounds = sizes[name]?.size == size ? (sizes[name]?.rounds ?? 0) + 1 : 1
+            sizes[name] = (size, rounds)
+            if rounds >= 2 { return path }
+        }
+        return nil
+    }
+
+    // A validated received file is handled EXACTLY like a dropped file of its type (§5.5,
+    // DECISIONS #38): the marker re-drop skip, the running card (only NOW — the file has
+    // just arrived, never before), the per-type pipeline with the output folder from
+    // Settings, the batch report, and the received-… folder goes once the item is done.
+    private func handleReceivedFile(_ path: String, isPDF: Bool, key: String,
+                                    batch: DropBatch?, group: ReceiveGroup?) {
+        if PNGOptimizer.carriesMarker(path) {
+            Log.write("skipped \(path): already optimised by LitDoc")
+            DispatchQueue.main.async { [weak self] in
+                self?.cards.show(ResultEvent(kind: .skipped, path: path,
+                                             status: "Already optimised by LitDoc",
+                                             source: nil, original: nil))
+            }
+            batch?.memberFinished(source: key, output: nil, pdf: false)
+            group?.finish()
+            return
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.cards.showRunning(path: path, pdf: isPDF)
+        }
+        if isPDF {
+            // received: true — a received PDF that cannot be made smaller is published
+            // UNCHANGED (DECISIONS #38b): unlike a dropped file, a dragged page has no
+            // original on disk, so the card and the clipboard must point at a real file.
+            pdfCompressor.compress(path: path, forDrop: true, batch: batch != nil, received: true) {
+                outcome in
+                switch outcome {
+                case .compressed(_, _, _, let output, _), .alreadyOptimalCopy(_, let output, _):
+                    batch?.memberFinished(source: key, output: output, pdf: true)
+                default:
+                    batch?.memberFinished(source: key, output: nil, pdf: false)
+                }
+                group?.finish()
+            }
+        } else {
+            let mode: PNGOptimizer.Mode = batch != nil
+                ? .batchCopy(to: settings.pngOutput)
+                : .copy(to: settings.pngOutput, forDrop: true)
+            optimizer.optimise(path: path, mode: mode) { outcome in
+                switch outcome {
+                case .optimised(_, _, let output), .alreadyOptimal(let output, _):
+                    batch?.memberFinished(source: key, output: output, pdf: false)
+                default:
+                    batch?.memberFinished(source: key, output: nil, pdf: false)
+                }
+                group?.finish()
+            }
+        }
+    }
+
+    // The name of a file LitDoc writes into the receive folder itself (the data fallback):
+    // the promised file name — sanitised: no "/" (only the last path component), no ":",
+    // no leading ".", at most 200 bytes, the extension matching the type — or, without one,
+    // "Dragged image <yyyy-MM-dd> at <HH.mm.ss>.png" / "Dragged PDF <…>.pdf" (§5.5).
+    static func sanitisedReceivedName(promised: String?, isPDF: Bool, at date: Date = Date()) -> String {
+        let ext = isPDF ? "pdf" : "png"
+        var base = ((promised ?? "") as NSString).lastPathComponent
+        base = base.replacingOccurrences(of: ":", with: "-")
+        while base.hasPrefix(".") { base = String(base.dropFirst()) }
+        base = (base as NSString).deletingPathExtension   // the extension is re-added right
+        while (base + "." + ext).utf8.count > 200, !base.isEmpty {
+            base = String(base.dropLast())
+        }
+        if base.isEmpty {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+            base = (isPDF ? "Dragged PDF " : "Dragged image ") + formatter.string(from: date)
+        }
+        return "\(base).\(ext)"
+    }
+
+    // The received file must pass the same source checks a dropped file faces (§5.5):
+    // DIRECTLY inside its received-… folder (resolved and compared — anything that resolves
+    // outside is refused), a regular file (lstat, so a symlink is refused), starting with
+    // the PNG signature / %PDF-, and (PNGs only) within FolderWatcher's size limit.
+    static func validateReceivedFile(_ path: String, in folder: URL, isPDF: Bool) -> String? {
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return "the received file is gone" }
+        guard (st.st_mode & S_IFMT) == S_IFREG else {
+            return "the received file is not a regular file (\(PNGOptimizer.fileKindName(st.st_mode)))"
+        }
+        guard let resolvedFolder = realpath(folder.path, nil) else {
+            return "cannot resolve the receive folder"
+        }
+        let folderReal = String(cString: resolvedFolder)
+        free(resolvedFolder)
+        guard let resolvedFile = realpath(path, nil) else { return "cannot resolve the received file" }
+        let fileReal = String(cString: resolvedFile)
+        free(resolvedFile)
+        guard fileReal.hasPrefix(folderReal + "/"),
+              !fileReal.dropFirst(folderReal.count + 1).contains("/") else {
+            return "the received file is outside the receive folder"
+        }
+        if !isPDF, Int(clamping: st.st_size) > FolderWatcher.maxBytes {
+            return "too large (\(st.st_size) bytes)"
+        }
+        // The signature: PNGs start with 89 50 4E 47 0D 0A 1A 0A, PDFs with %PDF-.
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return "cannot read the received file" }
+        defer { close(fd) }
+        var head = [UInt8](repeating: 0, count: 8)
+        var got = 0
+        let wanted = head.count
+        while got < wanted {
+            let readCount = head.withUnsafeMutableBytes { buffer -> Int in
+                guard let base = buffer.baseAddress else { return 0 }
+                return read(fd, base + got, wanted - got)
+            }
+            if readCount <= 0 {
+                if readCount < 0 && errno == EINTR { continue }
+                break   // too short: the signature check below refuses it
+            }
+            got += readCount
+        }
+        if isPDF {
+            guard Array("%PDF-".utf8).prefix(5) == head.prefix(5) else {
+                return "not a PDF (wrong signature)"
+            }
+        } else {
+            let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+            guard head == pngSignature else { return "not a PNG (wrong signature)" }
+        }
+        return nil
+    }
+
+    // The error card names the app the drag came from: NSDraggingInfo.draggingSource is
+    // always nil across processes; during a REAL drag the source app is the frontmost one
+    // (you drag out of the app you are working in). Debug-channel drags (tests) stay
+    // deterministic: "the other app".
+    private func dragSourceAppName() -> String {
+        if config.debugCommands { return "the other app" }
+        return NSWorkspace.shared.frontmostApplication?.localizedName ?? "the other app"
+    }
+
+    // Startup sweep (J19): remove received-… folders an interrupted run left under
+    // <cache>/work/ — a crash or SIGTERM mid-receive would otherwise keep them forever
+    // (§5.5: nothing stays in the cache). ONLY folders older than ten minutes: a fresh one
+    // belongs to a drop in progress (this instance's or — impossible per the single-instance
+    // lock, but harmless — another's).
+    static let staleReceiveAge: TimeInterval = 10 * 60
+
+    static func removeStaleReceiveFolders(in cacheDir: String) {
+        let workDir = (cacheDir as NSString).appendingPathComponent("work")
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: workDir) else { return }
+        for name in names.sorted() where name.hasPrefix("received-") {
+            let path = (workDir as NSString).appendingPathComponent(name)
+            var isDirectory: ObjCBool = false
+            guard fm.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue,
+                  let attributes = try? fm.attributesOfItem(atPath: path),
+                  let modified = attributes[.modificationDate] as? Date,
+                  Date().timeIntervalSince(modified) > DropZone.staleReceiveAge else { continue }
+            try? fm.removeItem(atPath: path)
+            Log.write("removed leftover receive folder \(path)")
         }
     }
 
@@ -633,14 +1152,33 @@ final class DropZone {
 
     // `drop-sim <path>…`: writes the file URLs to the NAMED test pasteboard, then calls the
     // zone view's REAL draggingEntered(_:) and performDragOperation(_:) with a test
-    // NSDraggingInfo — the same reading and filtering a real drop takes, never
-    // handleDroppedFiles directly. Paths must not contain spaces (the command is
-    // space-split); tests drop space-free copies.
+    // NSDraggingInfo — the same reading and filtering a real drop takes, never the drop
+    // handling directly. Paths must not contain spaces (the command is space-split); tests
+    // drop space-free copies.
     func debugDropSim(paths: [String]) {
         guard let name = testPasteboardName(what: "drop-sim") else { return }
         let info = TestDraggingInfo(paths: paths, pasteboardName: name, window: panel)
         _ = view.draggingEntered(info)
         _ = view.performDragOperation(info)
+    }
+
+    // `promise-hover` / `promise-drop` (J19): the zone view's REAL draggingEntered(_:) /
+    // performDragOperation(_:) against the --drag-pasteboard's CURRENT contents — the test
+    // helper (tests/helpers/promisesrc.swift) put promise / raw-data items there and OWNS
+    // them through NSPasteboardItemDataProvider, recording every data request. Nothing is
+    // written here, unlike drop-sim / drop-hover: rewriting would bump the changeCount
+    // (killing the snapshot reuse) and replace the helper's provider-backed items.
+    func debugPromiseDrop() {
+        guard let name = testPasteboardName(what: "promise-drop") else { return }
+        let info = TestDraggingInfo(pasteboardName: name, window: panel)
+        _ = view.draggingEntered(info)
+        _ = view.performDragOperation(info)
+    }
+
+    func debugPromiseHover() {
+        guard let name = testPasteboardName(what: "promise-hover") else { return }
+        lastTestDrag = TestDraggingInfo(pasteboardName: name, window: panel)
+        _ = view.draggingEntered(lastTestDrag!)
     }
 
     // `drop-hover <path>…` / `drop-exit`: only draggingEntered / draggingExited.
@@ -719,6 +1257,58 @@ final class DropZone {
         } catch {
             Log.write("snapshot \(path) failed: cannot write: \(error)")
         }
+    }
+}
+
+// MARK: - one drop's receive bookkeeping (J19)
+
+// The drop's shared received-… folder (Apple: every NSFilePromiseReceiver of one drag must
+// receive into the same destination) disappears when the LAST of its items has finished —
+// success or failure, §5.5: nothing stays in the cache. Reports may arrive from the PNG
+// queue, the PDF queue or the receive queue, hence the lock.
+final class ReceiveGroup {
+    let folder: URL
+    private let lock = NSLock()
+    private var pending: Int
+
+    init(folder: URL, pending: Int) {
+        self.folder = folder
+        self.pending = pending
+    }
+
+    func finish() {
+        lock.lock()
+        pending -= 1
+        let done = pending <= 0
+        lock.unlock()
+        if done {
+            try? FileManager.default.removeItem(at: folder)   // idempotent; late writes lose
+        }
+    }
+}
+
+// The reader callback NSFilePromiseReceiver fires on the promise queue when the source
+// wrote its file (or failed — then the URL is to be ignored, per the header docs). The
+// per-item wait picks the first outcome under the lock; a legacy multi-file promise simply
+// loses its extra callbacks (one item = one file in every app that matters here).
+final class PromiseReaderBox {
+    private let lock = NSLock()
+    private var fileURL: URL?
+    private var problem: String?
+
+    var outcome: (fileURL: URL?, problem: String?) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (fileURL, problem)
+    }
+
+    func set(fileURL: URL?, problem: String?) {
+        lock.lock()
+        if self.fileURL == nil, self.problem == nil {
+            self.fileURL = fileURL
+            self.problem = problem
+        }
+        lock.unlock()
     }
 }
 
@@ -824,7 +1414,13 @@ final class DropZoneView: NSView {
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: DropZone.width, height: DropZone.height))
-        registerForDraggedTypes([.fileURL])
+        // J19: besides file URLs the zone accepts drags that carry no file — file promises
+        // (Apple's readable drag types for NSFilePromiseReceiver) and raw public.png /
+        // com.adobe.pdf data. Registration only tells AppKit which drags to DELIVER to the
+        // view; nothing is read, and the acceptance rules stay in the zone.
+        var types: [NSPasteboard.PasteboardType] = [.fileURL, .png, .pdf]
+        types += NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+        registerForDraggedTypes(types)
     }
 
     required init?(coder: NSCoder) {
@@ -910,12 +1506,19 @@ final class TestDraggingInfo: NSObject, NSDraggingInfo {
     var usesDraggingFormation = false
     var springLoadingHighlight: NSSpringLoadingHighlight = .none
 
-    init(paths: [String], pasteboardName: NSPasteboard.Name, window: NSWindow?) {
+    // J19: the bare drag — the NAMED pasteboard's CURRENT contents, untouched. The test
+    // helper wrote promise / raw-data items there; rewriting them would bump the
+    // changeCount (killing the snapshot reuse) and replace its provider-backed items.
+    init(pasteboardName: NSPasteboard.Name, window: NSWindow?) {
         pasteboard = NSPasteboard(name: pasteboardName)
         self.window = window
         TestDraggingInfo.nextSequence += 1
         sequence = TestDraggingInfo.nextSequence
         super.init()
+    }
+
+    convenience init(paths: [String], pasteboardName: NSPasteboard.Name, window: NSWindow?) {
+        self.init(pasteboardName: pasteboardName, window: window)
         // J13 (audit B08): when the named pasteboard already holds EXACTLY these file URLs
         // (the test wrote them with pbwrite and the monitor read them — a snapshot now
         // exists for that changeCount), do NOT rewrite it: the write would bump the

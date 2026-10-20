@@ -78,6 +78,11 @@
 //                                 same reading/filtering a real drop takes (paths must not
 //                                 contain spaces; the command is space-split); PNGs and PDFs
 //                                 are handled by type, in order (J05, J06)
+//   promise-hover / promise-drop   J19: the same real draggingEntered / performDragOperation
+//                                 over the --drag-pasteboard's CURRENT contents — nothing is
+//                                 written; the test helper (tests/helpers/promisesrc.swift)
+//                                 put promise / raw-data items there and records every data
+//                                 request (the privacy proof)
 //   drop-hover <path>…            only draggingEntered — the zone highlights when the drag
 //                                 holds a PNG (J05)
 //   drop-exit                     only draggingExited — the highlight goes off (J05)
@@ -138,6 +143,14 @@ final class DebugCommands {
                 dragMonitor?.handleMouseUp()
             } else if command == "drop-exit" {
                 dropZone?.debugDropExit()
+            } else if command == "promise-hover" {
+                // J19: the zone's real draggingEntered over the named drag pasteboard's
+                // CURRENT contents (the test helper wrote promise/raw-data items there).
+                dropZone?.debugPromiseHover()
+            } else if command == "promise-drop" {
+                // J19: draggingEntered + performDragOperation over the current contents —
+                // the full drop path for a drag that carries no file.
+                dropZone?.debugPromiseDrop()
             } else if command.hasPrefix("drop-sim ") || command.hasPrefix("drop-hover ") {
                 let paths = command.split(separator: " ", omittingEmptySubsequences: true)
                     .dropFirst().map(String.init)
