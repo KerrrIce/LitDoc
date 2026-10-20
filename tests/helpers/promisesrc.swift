@@ -218,6 +218,11 @@ if args.first == "writeinto" {
         exit(64)
     }
     let folder = args[1]
+    guard !folder.isEmpty, folder.hasPrefix("/") else {
+        // A missing receive folder must fail loudly, never write into the caller's CWD.
+        FileHandle.standardError.write("promisesrc: writeinto needs an absolute folder\n".data(using: .utf8)!)
+        exit(64)
+    }
     let name = (args[2] as NSString).lastPathComponent   // the folder decides; no escapes
     let what = args[3]
     try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)

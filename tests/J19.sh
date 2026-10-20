@@ -253,6 +253,13 @@ wait_receive_folder() {  # sets RFOLDER; fails after <timeout> s
   done
   return 1
 }
+deliver_into() {  # deliver_into <name> <what> — only with a known receive folder
+  if [[ -z $RFOLDER ]]; then
+    print "info: no receive folder logged — helper delivery skipped"
+    return 1
+  fi
+  "$HELPER" writeinto "$RFOLDER" "$1" "$2" > /dev/null
+}
 
 # ---------------------------------------------------------------- setup
 
@@ -481,7 +488,7 @@ if wait_receive_folder 10; then
 else
   check P9-folder-logged 0 "no 'promise receive <folder>' line within 10 s"
 fi
-"$HELPER" writeinto "$RFOLDER" "Promised shot.png" "file:$S/drop/p4raw.png" > /dev/null
+deliver_into "Promised shot.png" "file:$S/drop/p4raw.png" > /dev/null
 if wait_for "promise received $RFOLDER/Promised shot.png" 10; then
   check P9-received 1 "log: promise received <folder>/Promised shot.png"
 else
@@ -516,7 +523,7 @@ helper_put "$S/rec/p10.txt" preview --name "TNG page.pdf" --pdf "$S/drop/tng-1p.
 sleep 0.6
 "$S/postdebug" promise-drop
 wait_receive_folder 10
-"$HELPER" writeinto "$RFOLDER" "TNG page.pdf" "file:$S/drop/tng-1p.pdf" > /dev/null
+deliver_into "TNG page.pdf" "file:$S/drop/tng-1p.pdf" > /dev/null
 if wait_for "compressed $PDFF/TNG page.pdf " 90; then
   check P10-compressed 1 "compressed copy: $(grep -F "compressed $PDFF/TNG page.pdf" "$LOG" | tail -1 | sed 's/^[^ ]* //' | cut -c1-90)"
 else
@@ -534,7 +541,7 @@ helper_put "$S/rec/p11.txt" preview --name "Blank.pdf" --pdf "$S/drop/blank-q9.p
 sleep 0.6
 "$S/postdebug" promise-drop
 wait_receive_folder 10
-"$HELPER" writeinto "$RFOLDER" "Blank.pdf" "file:$S/drop/blank-q9.pdf" > /dev/null
+deliver_into "Blank.pdf" "file:$S/drop/blank-q9.pdf" > /dev/null
 if wait_for "already optimal $PDFF/Blank.pdf [pdf]" 90; then
   check P11-published-unchanged 1 "the RECEIVED pdf was published unchanged: $(grep -F "already optimal $PDFF/Blank.pdf" "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 else
@@ -582,7 +589,7 @@ wait_for "dropped 2 item(s): 1 file(s), 1 without a file" 10
 check P15-dropped-line $(( $? == 0 )) \
   "log: $(grep -F 'dropped 2 item(s)' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 wait_receive_folder 10
-"$HELPER" writeinto "$RFOLDER" "P15 promise.png" "file:$S/drop/p4raw.png" > /dev/null
+deliver_into "P15 promise.png" "file:$S/drop/p4raw.png" > /dev/null
 if wait_for "clipboard: 2 results of a 2-file drop" 60; then
   check P15-one-write 1 "ONE batch write: $(grep -F 'clipboard: 2 results of a 2-file drop' "$LOG" | tail -1 | sed 's/^[^ ]* //')"
 else
@@ -610,7 +617,7 @@ helper_put "$S/rec/p17a.txt" safari --name "Bad link.png" --png "$S/drop/p4raw.p
 sleep 0.6
 "$S/postdebug" promise-drop
 wait_receive_folder 10
-"$HELPER" writeinto "$RFOLDER" "Bad link.png" "symlink:$S/drop/p4raw.png" > /dev/null
+deliver_into "Bad link.png" "symlink:$S/drop/p4raw.png" > /dev/null
 if wait_for "error Bad link.png: could not receive the file from the other app" 20; then
   check P17-symlink-refused 1 "a received SYMLINK is refused: $(grep -F 'error Bad link.png' "$LOG" | tail -1 | sed 's/^[^ ]* //' | cut -c1-110)"
 else
@@ -623,7 +630,7 @@ helper_put "$S/rec/p17b.txt" safari --name "Bad data.png" --png "$S/drop/p4raw.p
 sleep 0.6
 "$S/postdebug" promise-drop
 wait_receive_folder 10
-"$HELPER" writeinto "$RFOLDER" "Bad data.png" "garbage:8192" > /dev/null
+deliver_into "Bad data.png" "garbage:8192" > /dev/null
 if wait_for "error Bad data.png: could not receive the file from the other app" 20; then
   check P17-signature-refused 1 "a received file with a WRONG SIGNATURE is refused: $(grep -F 'error Bad data.png' "$LOG" | tail -1 | sed 's/^[^ ]* //' | cut -c1-110)"
 else
