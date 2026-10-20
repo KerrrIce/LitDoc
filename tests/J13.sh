@@ -409,20 +409,29 @@ check R1-single-extras-ok $(( R1I_RC == 0 && R1I_ARGS )) \
 # settings.json as --settings-file. Nothing is installed.
 R1J_OK=1; R1J_DETAIL=""
 # Since the 2026-10-19 install the NEW set (LitDoc) is live and its alias resolves. The
-# OLD app folder still exists (emptied by the migration), so its alias resolves too and
-# stays refused; the old settings.json is gone, but naming it directly is still refused
-# (resolve_existing compares the lexical spelling through the deepest existing ancestor).
+# OLD app folder was deleted after that install (observed 2026-10-20; DECISIONS #37:
+# links to deleted old Cloppy paths no longer resolve and pass by design), so its alias
+# case runs only while the target exists; the old settings.json is gone, but naming it
+# directly is still refused (resolve_existing compares the lexical spelling through the
+# deepest existing ancestor).
 ln -sfn "$REAL_APP_SUPPORT" "$S/r1/realalias-new"
 ln -sfn "$REAL_OLD_APP_SUPPORT" "$S/r1/realalias"
-for spec in \
-  "real-prefix|$REAL_APP_SUPPORT|" \
-  "real-inside|$REAL_APP_SUPPORT/sub|" \
-  "real-launchagents|$REAL_LAUNCHAGENTS|" \
-  "real-alias-new|$S/r1/realalias-new|" \
-  "real-alias|$S/r1/realalias|" \
-  "real-settings|$S/r1/inst-realsettings|$REAL_SETTINGS" \
-  "real-old-prefix|$REAL_OLD_APP_SUPPORT|" \
-  "real-old-settings|$S/r1/inst-realoldsettings|$REAL_OLD_SETTINGS"; do
+typeset -a R1J_SPECS
+R1J_SPECS=(
+  "real-prefix|$REAL_APP_SUPPORT|"
+  "real-inside|$REAL_APP_SUPPORT/sub|"
+  "real-launchagents|$REAL_LAUNCHAGENTS|"
+  "real-alias-new|$S/r1/realalias-new|"
+  "real-settings|$S/r1/inst-realsettings|$REAL_SETTINGS"
+  "real-old-prefix|$REAL_OLD_APP_SUPPORT|"
+  "real-old-settings|$S/r1/inst-realoldsettings|$REAL_OLD_SETTINGS"
+)
+if [[ -d $REAL_OLD_APP_SUPPORT ]]; then
+  R1J_SPECS+=("real-alias|$S/r1/realalias|")
+else
+  print "info: J13 R1: $REAL_OLD_APP_SUPPORT no longer exists (deleted after the 2026-10-19 install; DECISIONS #37) — its symlink-alias refusal case is skipped"
+fi
+for spec in "${R1J_SPECS[@]}"; do
   R1G_PARTS=("${(s:|:)spec}")
   DESC=${R1G_PARTS[1]}
   FLAGVAL=${R1G_PARTS[2]}
