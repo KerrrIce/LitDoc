@@ -409,15 +409,26 @@ fi
 # touches it, and it holds the single-instance lock on the cache, so the freshly
 # bootstrapped agent exits 75 every 10 s (KeepAlive restarting it) while the user keeps
 # using the OLD code — exactly what happened on 2026-10-21. Before bootstrapping, every
-# process whose EXECUTABLE PATH is exactly the installed binary (own uid only, never
-# matched by name) is printed, sent SIGTERM (LitDoc logs "stopped (signal 15)") and waited
+# process whose EXECUTABLE PATH is exactly the installed binary AND whose uid is the
+# invoking user's is printed, sent SIGTERM (LitDoc logs "stopped (signal 15)") and waited
 # for up to 5 s; one still alive stops the install with a clear message. --print only
 # lists what would be stopped. Test layouts do the same for THEIR prefix's binary only;
 # the Cloppy → LitDoc migration below also stops (or, in --print, lists) a hand-started
 # copy of the OLD Cloppy binary while it still exists.
 
+# The uid "own" means here: the invoking user's — or, ONLY in a test layout, the value of
+# $LITDOC_J20_UID_OVERRIDE, so tests can prove the uid filter without a second user (a
+# process of any other uid is never listed or signalled). A real install ignores the
+# override entirely and always compares against $(id -u).
+if (( TEST_LAYOUT )) && [[ -n ${LITDOC_J20_UID_OVERRIDE:-} ]]; then
+  OWN_UID=$LITDOC_J20_UID_OVERRIDE
+else
+  OWN_UID=$(id -u)
+fi
+
 # pids (own uid) whose executable path is EXACTLY <bin> — ps "comm" is the full path of
-# the binary (spaces included); the match is string equality, never a pattern.
+# the binary (spaces included); the match is string equality on BOTH the uid and the
+# path, never a pattern. The uid to compare against is computed ONCE above (OWN_UID).
 running_pids_of() {  # running_pids_of <absolute executable path>
   local bin=$1 line pid uid comm
   typeset -a found
@@ -425,7 +436,7 @@ running_pids_of() {  # running_pids_of <absolute executable path>
   while IFS= read -r line; do
     [[ -z $line ]] && continue
     read -r pid uid comm <<< "$line"
-    [[ $comm == "$bin" ]] && found+=($pid)
+    [[ $uid == "$OWN_UID" && $comm == "$bin" ]] && found+=($pid)
   done < <(ps -axo pid=,uid=,comm= 2>/dev/null)
   if (( ${#found[@]} )); then printf '%s\n' "${found[@]}"; fi
   return 0

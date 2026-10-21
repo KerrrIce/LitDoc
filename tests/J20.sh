@@ -29,6 +29,8 @@
 #   I1  a scratch install whose INSTALLED binary is then started BY HAND (no launchd):
 #       running install.sh again prints the pid, stops it (SIGTERM, "stopped (signal 15)"),
 #       and the new agent is bootstrapped (shim)
+#   I1b the own-uid filter: with a test-only override of the expected uid (honoured ONLY
+#       in a test layout), the same hand-started copy is neither listed nor signalled
 #   I2  a process running a DIFFERENT path with the same name (the repo build binary) is
 #       NOT touched by the install
 #   I3  --print lists what it would stop (the pid) and stops nothing; no launchctl call
@@ -515,6 +517,34 @@ check I1-stopped-line $(( I1_GONE && STOPPED_AFTER > STOPPED_BEFORE )) \
 I1_BOOT=$(grep 'bootstrap' "$SHIMLOG" | head -1)
 check I1-agent-bootstrapped $(( $(grep -c 'plist=yes' <<< "$I1_BOOT") == 1 )) \
   "the new agent was bootstrapped after the stop (shim: '$I1_BOOT')"
+
+# I1b: the OWN-UID filter. install.sh must compare the process's uid against the invoking
+# user's (never just read it): with a test-only override of that expected uid — honoured
+# ONLY in a test layout — the very same hand-started copy (running as THIS user) must be
+# neither listed nor signalled, and the install must still succeed. Proves the filter
+# without needing a second user: a wrong-uid process is invisible to the stop.
+STARTED_AT_COUNT=$(grep -c 'started LitDoc' "$LOG")
+"$PREFIXI/LitDoc.app/Contents/MacOS/LitDoc" --watch "$WATCHI" --cache-dir "$S/hcache" \
+  --log "$LOG" --optimized-dir "$S/hopt" --pdf-dir "$S/hpdf" --settings-file "$S/hsettings.json" \
+  --pasteboard "$PBNAME" --rescan-interval 30 --debug-no-drag-monitor --debug-no-activate \
+  >> "$S/app-stdout.log" 2>> "$S/app-stderr.log" &
+HAND1B=$!
+APP_PIDS+=($HAND1B)
+for i in {1..60}; do
+  (( $(grep -c 'started LitDoc' "$LOG") > STARTED_AT_COUNT )) && break
+  sleep 0.25
+done
+export LITDOC_J20_UID_OVERRIDE=424242   # a uid nobody here runs as — must not match
+I1B_REINSTALL=$(run_install "$PREFIXI/$LABELI.plist" --label "$LABELI" --prefix "$PREFIXI" --watch "$WATCHI" \
+                 -- --cache-dir "$S/icache" --log "$LOG" --pasteboard "$PBNAME" \
+                 --debug-no-drag-monitor --rescan-interval 30 2>&1)
+I1B_RC=$?
+unset LITDOC_J20_UID_OVERRIDE
+I1B_ALIVE=0; kill -0 $HAND1B 2>/dev/null && I1B_ALIVE=1
+check I1b-other-uid-untouched \
+  $(( I1B_RC == 0 && I1B_ALIVE && $(grep -c 'stopping a hand-started' <<< "$I1B_REINSTALL") == 0 )) \
+  "with the expected uid overridden, the copy (pid $HAND1B) is neither listed nor signalled (alive=$I1B_ALIVE, rc=$I1B_RC)"
+kill -TERM $HAND1B 2>/dev/null; wait $HAND1B 2>/dev/null
 
 # I2: a process running a DIFFERENT path with the same name (the repo build binary) is
 # untouched by the install.
