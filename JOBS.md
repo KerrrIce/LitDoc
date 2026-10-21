@@ -725,3 +725,15 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Academía and the user's Blip downloads — user activity, before the run). Live LitDoc (hand-started pid 38822 since
   2026-10-19 19:26; the launchd job is idle — the user quit and reopened it) untouched.
 - Merged (dfc1eba). Workspace archived, worktree + branch removed, Paseo project prj_d775e526421f3b1c deleted.
+
+## 2026-10-21 — J19 hand check failed → J20
+
+- User installed J19 (12:22) but kept testing the OLD hand-started LitDoc (pid 38822 since 2026-10-19 19:26; the new
+  agent exited 75 every 10 s, 64 times). After Quit: zone appears for Preview/Safari drags, but the drop shows
+  "Could not receive the file". Log: "promise received" with an EMPTY path → "the received file is gone".
+  Cause found in review: PromiseReaderBox keeps the reader URL even when errorOrNil is set and receiveItem checks
+  the URL first → a failed promise looks like a success; the error is never logged and the data fallback never runs.
+  The promised name read during the drag was "". Why the promise itself fails is still unknown.
+- J20 dispatched (brief ~/Customization/cloppy-qc/briefs/J20.md): error wins + logged + data fallback; diagnose the
+  real failure (panel hidden before the receive? destination URL?) with enough logging for the next hand try;
+  install.sh stops a hand-started LitDoc (exact installed path, SIGTERM) before bootstrapping.
