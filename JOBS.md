@@ -747,3 +747,8 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   changeCount moved — the user copied during the run) → re-run 123/0. Build zero warnings. Side effects: only the
   user's own downloads (Blip, Browser/IOPEXPORT_BIB.bib) and Finder .DS_Store; live pid 67496 unchanged.
 - Merged (f084314); worktree, branch, Paseo project prj_c857bcb5b8c4672a removed. Live: the user runs install.sh.
+- Hand check after the J20 install (user 2026-10-21: "It works well"). Log: Safari PNG and Preview page — the receiver
+  is read (fileTypes public.png / com.adobe.pdf, fileNames empty), the reader reports NSCocoaErrorDomain 3072 "The
+  operation was cancelled" within a second, the data fallback publishes the result ("Dragged image … .png" 7.06 MB →
+  1.49 MB; "Dragged PDF … .pdf" 2.38 MB → 405 KB, gs warning as with the same PDF dropped from Finder on 2026-10-19).
+  Open (optional): why both sources cancel the promise — only cost is the generic file names.

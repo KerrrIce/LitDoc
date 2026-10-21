@@ -204,6 +204,8 @@ From J17 + J09d (LitDoc — run both install scripts):
 - [ ] Alfred finds "LitDoc" (add `~/Library/Application Support/LitDoc` to Alfred's search scope, replacing the
       Cloppy entry), with the green icon.
 From J19 (after the next `./install.sh`):
-- [ ] Preview: drag a page thumbnail → the zone appears → drop → a card, `<name>.pdf` in LitDocBk, ⌘V in Finder pastes it.
-- [ ] Safari: drag a PNG image → zone → drop → card, PNG in LitDocBk. A JPEG image → no zone.
+- [x] Preview page and Safari PNG drops work (user, 2026-10-21, after J20: "It works well"). The log shows both apps
+      still CANCEL the file promise (NSCocoaErrorDomain 3072); the dragged data is used instead, so the files are named
+      "Dragged PDF/image <date> at <time>" rather than the original name.
+- [ ] Safari: a JPEG image → no zone.
 - [ ] Finder drops still work as before.
