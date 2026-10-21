@@ -18,6 +18,7 @@ Cloppy is a small macOS menu-bar app that replaces part of Clop (whose free plan
 - Clop stays installed for videos only; Cloppy takes over its image, clipboard and drop-zone work.
 
 **Renamed to LitDoc on 2026-10-18 (PLAN §0; jobs J17 + J09d)** — the repo folder stays `~/Customization/cloppy`.
+**GitHub (2026-10-21):** private repo https://github.com/KerrrIce/LitDoc, remote `origin`, `main` only. Pushing still needs the user's OK each time.
 **Status (2026-10-19):** screenshots, drop zone (PNG + PDF), settings window, three audit rounds and the rename are
 built and merged (J01–J20; audits in notes/). **LitDoc is installed live** since 2026-10-19 (LaunchAgent `com.lez.litdoc`,
 output `~/Documents/LitDocBk`; the old Cloppy install of 2026-10-13 was migrated and removed by install.sh). Clop's
