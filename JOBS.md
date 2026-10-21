@@ -752,3 +752,10 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   operation was cancelled" within a second, the data fallback publishes the result ("Dragged image … .png" 7.06 MB →
   1.49 MB; "Dragged PDF … .pdf" 2.38 MB → 405 KB, gs warning as with the same PDF dropped from Finder on 2026-10-19).
   Open (optional): why both sources cancel the promise — only cost is the generic file names.
+
+## 2026-10-21 — GitHub
+
+- User: "Make it a git repo before pushing to github" (it already was, since 2026-10-12). Checked before pushing: all
+  260 commits by the noreply identity, no secrets, no large blobs, builds ignored. Asked: Private / LitDoc / supervisor
+  pushes. Created https://github.com/KerrrIce/LitDoc (PRIVATE), remote `origin`, pushed `main` only (old job/*
+  branches stay local).
