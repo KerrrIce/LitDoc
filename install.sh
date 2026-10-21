@@ -6,6 +6,12 @@
 # renamed to ~/Documents/LitDocBk (only if LitDocBk does not exist yet), the old cache is
 # removed; the old log ~/Library/Logs/cloppy.log stays. Idempotent: running it again finds
 # nothing left to migrate. --print shows the migration without doing anything.
+# (J20) Before the new agent is bootstrapped, any LitDoc started BY HAND from the exact
+# installed binary (Finder/Alfred/Spotlight — it runs under a launchd label like
+# application.com.lez.litdoc.<n>.<n>, so the bootout never touches it) is stopped: printed,
+# SIGTERMed, waited for up to 5 s; one still alive stops the install (exit 67). Exact
+# executable path and own uid only — never a match by name. --print lists instead, and the
+# migration does the same for a hand-started copy of the old Cloppy binary.
 #
 #   ./install.sh              real install: app in ~/Library/Application Support/LitDoc/,
 #                             agent com.lez.litdoc in ~/Library/LaunchAgents, no --watch:
@@ -397,6 +403,76 @@ if (( TEST_LAYOUT )); then
   done
 fi
 
+# ------------------------------------------------------------------ (J20) hand-started copies
+# A LitDoc started BY HAND (Finder, Alfred, Spotlight) runs the INSTALLED binary under a
+# launchd label like application.com.lez.litdoc.<n>.<n> — booting out com.lez.litdoc never
+# touches it, and it holds the single-instance lock on the cache, so the freshly
+# bootstrapped agent exits 75 every 10 s (KeepAlive restarting it) while the user keeps
+# using the OLD code — exactly what happened on 2026-10-21. Before bootstrapping, every
+# process whose EXECUTABLE PATH is exactly the installed binary AND whose uid is the
+# invoking user's is printed, sent SIGTERM (LitDoc logs "stopped (signal 15)") and waited
+# for up to 5 s; one still alive stops the install with a clear message. --print only
+# lists what would be stopped. Test layouts do the same for THEIR prefix's binary only;
+# the Cloppy → LitDoc migration below also stops (or, in --print, lists) a hand-started
+# copy of the OLD Cloppy binary while it still exists.
+
+# The uid "own" means here: the invoking user's — or, ONLY in a test layout, the value of
+# $LITDOC_J20_UID_OVERRIDE, so tests can prove the uid filter without a second user (a
+# process of any other uid is never listed or signalled). A real install ignores the
+# override entirely and always compares against $(id -u).
+if (( TEST_LAYOUT )) && [[ -n ${LITDOC_J20_UID_OVERRIDE:-} ]]; then
+  OWN_UID=$LITDOC_J20_UID_OVERRIDE
+else
+  OWN_UID=$(id -u)
+fi
+
+# pids (own uid) whose executable path is EXACTLY <bin> — ps "comm" is the full path of
+# the binary (spaces included); the match is string equality on BOTH the uid and the
+# path, never a pattern. The uid to compare against is computed ONCE above (OWN_UID).
+running_pids_of() {  # running_pids_of <absolute executable path>
+  local bin=$1 line pid uid comm
+  typeset -a found
+  found=()
+  while IFS= read -r line; do
+    [[ -z $line ]] && continue
+    read -r pid uid comm <<< "$line"
+    [[ $uid == "$OWN_UID" && $comm == "$bin" ]] && found+=($pid)
+  done < <(ps -axo pid=,uid=,comm= 2>/dev/null)
+  if (( ${#found[@]} )); then printf '%s\n' "${found[@]}"; fi
+  return 0
+}
+
+list_would_stop_at() {  # list_would_stop_at <executable path> <description> (--print only)
+  local bin=$1 what=$2 pid
+  for pid in ${(f)"$(running_pids_of "$bin")"}; do
+    [[ -n $pid ]] || continue
+    print "  would stop a hand-started $what: pid $pid ($bin)"
+  done
+}
+
+stop_running_at() {  # stop_running_at <executable path> <description>
+  local bin=$1 what=$2 pid alive waited=0
+  local -a pids
+  pids=(${(f)"$(running_pids_of "$bin")"})
+  (( ${#pids[@]} )) || return 0
+  for pid in "${pids[@]}"; do
+    print "stopping a hand-started $what: pid $pid ($bin)"
+  done
+  for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+  while (( waited < 5 )); do
+    alive=0
+    for pid in "${pids[@]}"; do
+      if kill -0 "$pid" 2>/dev/null; then alive=$(( alive + 1 )); fi
+    done
+    (( alive == 0 )) && return 0
+    sleep 1
+    waited=$(( waited + 1 ))
+  done
+  echo "install.sh: a process running $bin is still alive after 5 s (SIGTERM ignored) —" >&2
+  echo "  stop it yourself and re-run ./install.sh, or the new agent cannot start" >&2
+  exit 67
+}
+
 # ------------------------------------------------------------------ the Cloppy → LitDoc migration
 # One-time, REAL layout only, idempotent, every step printed (PLAN.md §0, DECISIONS #35).
 # Runs in install mode and does the work; --print mode shows the same steps WITHOUT doing
@@ -418,6 +494,18 @@ mig_die() {  # a failed step: stop before anything else changes
 }
 
 migrate_from_cloppy() {
+  # ---- a0. (J20) a hand-started copy of the OLD app: exact executable path, own uid,
+  # SIGTERM + wait — it survives the bootout below (its label is application.*), would
+  # keep running off an app folder this migration deletes, and would hold the old cache's
+  # single-instance lock while it is removed. --print only lists it.
+  if [[ -d $OLD_APP ]]; then
+    if (( MIG_RUN )); then
+      stop_running_at "$OLD_APP/Contents/MacOS/Cloppy" "old Cloppy"
+    else
+      list_would_stop_at "$OLD_APP/Contents/MacOS/Cloppy" "old Cloppy"
+    fi
+  fi
+
   # ---- a. the old agent and app
   if (( MIG_RUN )); then
     if launchctl print "$GUI/$OLD_LABEL" >/dev/null 2>&1; then
@@ -531,6 +619,13 @@ if [[ $MODE == print ]]; then
   if (( ! TEST_LAYOUT )); then
     print "  Cloppy → LitDoc migration (real layout only; nothing is done by --print):"
     migrate_from_cloppy
+  fi
+  print "  hand-started copies of the installed app are stopped before the agent starts"
+  print "  (--print stops nothing; exact executable path, own uid, SIGTERM + ≤5 s wait):"
+  if [[ -n $(running_pids_of "$BIN") ]]; then
+    list_would_stop_at "$BIN" "LitDoc"
+  else
+    print "  none — $BIN is not running by hand"
   fi
   exit 0
 fi
@@ -663,6 +758,12 @@ ditto "$BUILD_APP" "$APP"
 mv -f "$TMP_PLIST" "$PLIST"
 
 print "Installing LaunchAgent: $PLIST"
+# (J20) A hand-started copy of the INSTALLED binary (Finder/Alfred/Spotlight — a label
+# like application.com.lez.litdoc.<n>.<n>, untouched by the bootout above) holds the
+# single-instance lock: stop it — exact executable path, own uid, printed, SIGTERM,
+# ≤ 5 s wait — BEFORE the new agent starts, or the agent exits 75 every 10 s while the
+# user keeps being served by the old code.
+stop_running_at "$BIN" "LitDoc"
 launchctl bootstrap "$GUI" "$PLIST"
 print "Installed and started:"
 print "  label:          $LABEL (RunAtLoad; KeepAlive restarts crashes, Quit stays quit)"

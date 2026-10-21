@@ -83,6 +83,11 @@
 //                                 written; the test helper (tests/helpers/promisesrc.swift)
 //                                 put promise / raw-data items there and records every data
 //                                 request (the privacy proof)
+//   promise-outcome <what>         J20: seed the NEXT promise-drop's reader boxes with an
+//                                 outcome — error-url (an error plus a URL that must lose,
+//                                 the 2026-10-21 live shape), error, or url-outside — so
+//                                 the SAME receiveItem outcome logic runs headlessly (the
+//                                 real receive needs a live drag session)
 //   drop-hover <path>…            only draggingEntered — the zone highlights when the drag
 //                                 holds a PNG (J05)
 //   drop-exit                     only draggingExited — the highlight goes off (J05)
@@ -151,6 +156,11 @@ final class DebugCommands {
                 // J19: draggingEntered + performDragOperation over the current contents —
                 // the full drop path for a drag that carries no file.
                 dropZone?.debugPromiseDrop()
+            } else if command.hasPrefix("promise-outcome ") {
+                // J20: the reader outcome (error-url / error / url-outside) the NEXT
+                // promise-drop's boxes are seeded with — the real receive cannot run
+                // outside a drag session, but receiveItem's outcome logic runs unchanged.
+                dropZone?.debugSetPromiseOutcome(String(command.dropFirst("promise-outcome ".count)))
             } else if command.hasPrefix("drop-sim ") || command.hasPrefix("drop-hover ") {
                 let paths = command.split(separator: " ", omittingEmptySubsequences: true)
                     .dropFirst().map(String.init)

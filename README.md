@@ -144,7 +144,7 @@ everything (the window then shows the folders read-only, "set by the command lin
 | `Sources/SingleInstance.swift` | `flock` on `<cache>/litdoc.lock`; a second instance on the same cache exits 75 — a by-hand one first asks the running instance (distributed notification `com.lez.litdoc.open-settings`) to open its Settings window. |
 | `build.sh` → `LitDoc.app` | Swift/AppKit, `LSUIElement` (no Dock icon), ad-hoc signed (`com.lez.litdoc`), version 0.2.0, with the app icon (`Resources/AppIcon.icns`, re-rendered by `design/litdoc-icon.swift`). Built into `build.noindex/` (Spotlight ignores `*.noindex` folders, so searching "LitDoc" finds only the installed app); `build` is a symlink to it, so every `build/LitDoc.app` path keeps working. |
 | LaunchAgent `com.lez.litdoc` | Runs the app at login; `KeepAlive {SuccessfulExit: false}` restarts crashes but not Quit. |
-| `tests/J02.sh` … `tests/J17.sh` | The PNG/folder tests, the card tests, the drop-zone tests, the PDF tests, the menu-bar/install tests, the audit-fix tests, the settings tests, the pause/failure-memory tests, the drop-queue/dest-read tests, the audit-C tests, the multi-file-drop clipboard tests, the reopen/Pause-switch/build.noindex tests and the LitDoc-rename/migration tests (all against scratch folders under `/tmp`). |
+| `tests/J02.sh` … `tests/J20.sh` | The PNG/folder tests, the card tests, the drop-zone tests, the PDF tests, the menu-bar/install tests, the audit-fix tests, the settings tests, the pause/failure-memory tests, the drop-queue/dest-read tests, the audit-C tests, the multi-file-drop clipboard tests, the reopen/Pause-switch/build.noindex tests, the LitDoc-rename/migration tests, the promised-drop tests and the promise-failure/installer-stop tests (all against scratch folders under `/tmp`). |
 
 `~/Customization/screenshot-cleanup` trashes ScreenShots and LitDocBk files older than
 30 days at every login and empties LitDoc's caches.
@@ -154,9 +154,13 @@ everything (the window then shows the folders read-only, "set by the command lin
 ```sh
 ./install.sh              # build, install the app + LaunchAgent, start it
                           # (a real install first performs the one-time Cloppy→LitDoc
-                          #  migration — see "Coming from Cloppy"; every step printed)
+                          #  migration — see "Coming from Cloppy"; every step printed).
+                          #  A LitDoc started by hand from the installed binary is
+                          #  stopped first (exact path, own uid, SIGTERM + ≤ 5 s wait) —
+                          #  it would hold the single-instance lock and the new agent
+                          #  could not start
 ./install.sh --print      # show the resolved paths, arguments AND the migration steps,
-                          # install nothing
+                          # list the hand-started copies it would stop, install nothing
 ./install.sh --uninstall  # unload the agent; remove the app, the plist and the cache
 ```
 
