@@ -467,6 +467,7 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J17 | 5 | Rename to LitDoc (§0): identity, paths, markers, debug names, icon, menu-bar leaf, install.sh migration | failing-first tests; all suites pass | **merged 2026-10-18**; live install + migration: **the user runs install.sh** |
 | J18 | 5 | Test suites guard the live LitDoc agent (after the user's install) | all suites pass | **merged 2026-10-19** (test-only) |
 | J19 | 5 | Drop zone for drags without a file: file promises (Preview pages, Safari images) and raw PNG/PDF data (§5.5) | failing-first tests with the recorded type lists; promise end-to-end via a helper if possible; all suites pass | **merged 2026-10-20**; live: the user runs install.sh; hand check: Preview page + Safari PNG |
+| J20 | 5 | J19 real-drag fix: promise errors win + data fallback + diagnostics; zone hides after the receive starts; install.sh stops a hand-started LitDoc (exact path, own uid) | failing-first; all suites pass | **merged 2026-10-21**; hand check: Preview page + Safari PNG drop |
 | J09d | 5 | screenshot-cleanup: LitDocBk + Caches/LitDoc (§0, §8) | cleanup tests | **merged 2026-10-18**; reinstall: user (after LitDoc) |
 
 Jobs may be split further if a worker struggles; record that in `JOBS.md`. Pushing / creating the GitHub

@@ -737,3 +737,13 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - J20 dispatched (brief ~/Customization/cloppy-qc/briefs/J20.md): error wins + logged + data fallback; diagnose the
   real failure (panel hidden before the receive? destination URL?) with enough logging for the next hand try;
   install.sh stops a hand-started LitDoc (exact installed path, SIGTERM) before bootstrapping.
+- J20 round 1 (c673518, cb4961e, fcfacec): reader error wins (URL dropped), `promise failed: <domain> <code>` logged,
+  data fallback, empty name = no name, zone hidden only after the receives start, destination isDirectory URL,
+  receivers matched by declared type, per-promise diagnostics; install.sh stops hand-started copies (exact path) before
+  bootstrap. Failing first J20 33/12. QC: running_pids_of read the uid but never compared it → sent back.
+- J20 round 2 (4458daf): uid compared (test-only override LITDOC_J20_UID_OVERRIDE honoured only in a test layout);
+  I1b failing first. Supervisor runs (caffeinate): J20 46/0, J19 67/0, J05 87/0, J06 107/0, J13 80/0, J14 48/0,
+  J15 46/0, J16 46/0, J17 49/0, J10 86/0, J11 105/0, J12 61/0, J07 65/0, J02 76/0; J03 121/2 (general-pasteboard
+  changeCount moved — the user copied during the run) → re-run 123/0. Build zero warnings. Side effects: only the
+  user's own downloads (Blip, Browser/IOPEXPORT_BIB.bib) and Finder .DS_Store; live pid 67496 unchanged.
+- Merged (f084314); worktree, branch, Paseo project prj_c857bcb5b8c4672a removed. Live: the user runs install.sh.
