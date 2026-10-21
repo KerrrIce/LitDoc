@@ -50,6 +50,24 @@
 // smaller is published UNCHANGED — the card and the clipboard always point at a real file
 // in the output folder (DECISIONS #38b). The received folder is deleted once its item is
 // done; nothing stays in the cache.
+//
+// J20 (the 2026-10-21 live failure): a real Preview page and a real Safari image BOTH
+// failed — the reader fired at once with an error AND a URL, PromiseReaderBox stored both,
+// and receiveItem checked the URL first, so the failed promise was taken as a success with
+// a meaningless (empty) URL: the error was never logged and the data fallback never ran.
+// Now the error ALWAYS wins (the header: "When NSError is non-nil, fileURL should be
+// ignored"), a success URL that is empty, not a file URL or outside the receive folder is a
+// failure too, every failure is logged once as "promise failed: <domain> <code>: <desc>"
+// (paths and web addresses redacted — never leak where a file came from), and an empty or
+// whitespace-only promised name counts as no name (the sanitised fallback name; the error
+// card and the log never show an empty one). The zone also hides only AFTER the promise
+// receives have been started (Apple's drop-target samples keep the destination view alive
+// through performDragOperation), the destination URL is built isDirectory: true like
+// Apple's samples, receivers are matched to promise items by DECLARED CONTENT TYPE (a drag
+// may carry promises LitDoc refused), and each drop logs its receivers' fileTypes/fileNames
+// and destination so the next real attempt can be diagnosed from the log alone. Tests feed
+// reader outcomes through --debug-commands "promise-outcome <what>" (the real receive
+// cannot run outside a drag session — the J19 finding).
 
 import AppKit
 import SwiftUI
@@ -509,7 +527,6 @@ final class DropZone {
         enteredDrag = nil
         model.highlighted = false
         dropInProgress = false
-        hide(reason: "drop")
         let pasteboard = sender.draggingPasteboard
         let count = pasteboard.changeCount
         // J13 (audit B08): reuse the monitor's snapshot when it covers this drag — then the
@@ -519,12 +536,24 @@ final class DropZone {
         // an NSFilePromiseReceiver receive — AppKit allows that only inside a real drag
         // session's callbacks (it raises NSInternalInconsistencyException otherwise); the
         // test helper delivers the promised file into the folder the app logs instead.
+        // J20: the zone hides only AFTER the receives have been STARTED (the hide() calls
+        // below). Apple's drop-target samples keep the destination view — and its window —
+        // alive through performDragOperation while receivePromisedFiles runs; ordering the
+        // panel out first was the one structural difference at the 2026-10-21 failed real
+        // drops (unverifiable headlessly — no real drag can be simulated — so the hide now
+        // matches the samples: a few statements later, same main-thread turn, no mouse-up
+        // can slip in between; the "zone hidden (drop)" line is unchanged).
         if let snapshot = monitor?.snapshotFor(currentCount: count) {
-            guard !snapshot.items.isEmpty else { return false }
+            guard !snapshot.items.isEmpty else {
+                hide(reason: "drop")
+                return false
+            }
             beginDrop(snapshot.items, pasteboard: pasteboard, count: count,
                       realSession: !(sender is TestDraggingInfo))
+            hide(reason: "drop")
             return true
         }
+        hide(reason: "drop")
         // No snapshot for this drag: ONE read (AppKit hands the data at drop time) — but
         // off the main thread, with the validation, so a slow pasteboard server cannot
         // stall menus, cards and Pause. J14 (audit C02): the read is tied to THIS drop by
@@ -591,8 +620,14 @@ final class DropZone {
             if types.contains(.promisedFileContentType) {
                 let declared = item.string(forType: .promisedFileContentType) ?? ""
                 if let type = UTType(declared), type.conforms(to: .png) || type.conforms(to: .pdf) {
-                    result.append(.promise(isPDF: type.conforms(to: .pdf),
-                                           name: item.string(forType: .promisedFileName), item: item))
+                    // J20: an empty or whitespace-only promised name is NO name (the live
+                    // 2026-10-21 drops promised ""; the sanitised fallback name takes over
+                    // and no log line or card ever shows an empty name).
+                    let rawName = item.string(forType: .promisedFileName)
+                    let name = rawName.flatMap {
+                        $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+                    }
+                    result.append(.promise(isPDF: type.conforms(to: .pdf), name: name, item: item))
                 } else if logOthers {
                     let name = ((item.string(forType: .promisedFileName) ?? "?") as NSString)
                         .lastPathComponent
@@ -709,31 +744,96 @@ final class DropZone {
             if case .file = item { return false } else { return true }
         }
         if needsFolder {
-            let folder = URL(fileURLWithPath: config.cacheDir)
-                .appendingPathComponent("work/received-\(UUID().uuidString)")
+            // J20: the receive destination must be an EXISTING DIRECTORY and the URL must
+            // SAY so — isDirectory: true on every component, exactly how Apple's drop-target
+            // sample code builds it (FileManager.default.temporaryDirectory
+            // .appendingPathComponent(…, isDirectory: true); the header names the parameter
+            // destinationDir). A file-style URL (no trailing slash, hasDirectoryPath=false)
+            // leaves the (sandboxed) source to guess whether the URL is the file or the
+            // folder it must be granted and written into.
+            let folder = URL(fileURLWithPath: config.cacheDir, isDirectory: true)
+                .appendingPathComponent("work/received-\(UUID().uuidString)", isDirectory: true)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             receiveFolder = folder
             Log.write("promise receive \(folder.path)")   // the test helper's delivery target
         }
-        if hasPromise, realSession, pasteboard.changeCount == count {
-            let receivers = (pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self],
-                                                    options: nil) as? [NSFilePromiseReceiver]) ?? []
-            var next = 0
-            for (index, item) in items.enumerated() {
-                guard case .promise = item else { continue }
-                guard next < receivers.count else { break }   // extra promises: data fallback
-                let box = PromiseReaderBox()
-                boxes[index] = box
-                // The reader block runs on the promise queue (off the main thread) when the
-                // source wrote the file — or failed (then errorOrNil is set and the URL is
-                // to be ignored, per the header docs).
-                receivers[next].receivePromisedFiles(
-                    atDestination: receiveFolder ?? FileManager.default.temporaryDirectory,
-                    options: [:], operationQueue: promiseQueue
-                ) { url, error in
-                    box.set(fileURL: url, problem: error.map { "\($0)" })
+        // J20 tests ("promise-outcome <what>"): the outcome the NEXT promise-drop's boxes
+        // are seeded with, as if the reader callback had fired — the real receive cannot
+        // run outside a drag session, but receiveItem's outcome logic runs UNCHANGED on a
+        // seeded box. Main thread only (the debug channel and beginDrop both run there);
+        // one-shot — consumed by the first drop that has a promise item.
+        let seededOutcome = debugPromiseOutcome
+        debugPromiseOutcome = nil
+        if hasPromise {
+            let destination = receiveFolder ?? FileManager.default.temporaryDirectory
+            if realSession, pasteboard.changeCount == count {
+                // J20: the receivers are read from the dragging pasteboard of THIS drop
+                // (sender.draggingPasteboard, handed in above) — never from a cached or
+                // snapshot pasteboard: the promises must be called in on the very drag the
+                // user released. readObjects returns them in item order, but items are
+                // matched by DECLARED CONTENT TYPE, not position — a drag may also carry
+                // promises LitDoc refused (e.g. a Safari JPEG rendition) whose receivers
+                // must not be paired with a PNG/PDF item.
+                let receivers = (pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self],
+                                                        options: nil) as? [NSFilePromiseReceiver]) ?? []
+                if receivers.isEmpty {
+                    Log.write("promise drag without a readable NSFilePromiseReceiver "
+                            + "(the items fall back to their dragged data)")
                 }
-                next += 1
+                var unused = Set(receivers.indices)
+                for (index, item) in items.enumerated() {
+                    guard case .promise(let isPDF, _, _) = item else { continue }
+                    guard let match = unused.first(where: { position in
+                        receivers[position].fileTypes.contains { type in
+                            guard let uti = UTType(type) else { return false }
+                            return isPDF ? uti.conforms(to: .pdf) : uti.conforms(to: .png)
+                        }
+                    }) else {
+                        // A promise item with no receiver of its own declared type — the
+                        // data fallback decides (J20 diagnostics: names and types only).
+                        let offered = receivers.map { $0.fileTypes.joined(separator: ",") }
+                            .joined(separator: ";")
+                        Log.write("promise item \(index) has no receiver of its type "
+                                + "(fileTypes=\(offered)); using the dragged data")
+                        continue
+                    }
+                    unused.remove(match)
+                    let receiver = receivers[match]
+                    let box = PromiseReaderBox()
+                    boxes[index] = box
+                    // J20 diagnostics — one line per promise (names and types only, plus
+                    // the receive folder itself): enough to diagnose the next real attempt.
+                    Log.write("promise receiver fileTypes=\(receiver.fileTypes.joined(separator: ",")) "
+                            + "fileNames=\(receiver.fileNames.joined(separator: ",")) "
+                            + "destination=\(destination.path)")
+                    // The reader block runs on the promise queue (off the main thread) once
+                    // per promised file when the source wrote it — or failed; the header:
+                    // "When NSError is non-nil, fileURL should be ignored", so the box keeps
+                    // the ERROR and drops the URL (first callback wins — a legacy
+                    // multi-file promise fires the reader per file, one item = one file in
+                    // every app that matters here).
+                    receiver.receivePromisedFiles(
+                        atDestination: destination, options: [:], operationQueue: promiseQueue
+                    ) { url, error in
+                        box.set(fileURL: url, error: error as NSError?)
+                    }
+                }
+            } else {
+                // A test drag (the --debug-commands channel) or a pasteboard that changed
+                // mid-drop: no receive can be started (AppKit requires a real drag
+                // session) — the seeded outcome below (J20 tests) or the test helper's
+                // folder delivery (J19) stands in for the source.
+                Log.write("promise drop without a real drag session "
+                        + "(no receive started; the test channel delivers instead)")
+            }
+            if let what = seededOutcome {   // tests only (see promise-outcome above)
+                for (index, item) in items.enumerated() {
+                    guard case .promise = item else { continue }
+                    let box = boxes[index] ?? PromiseReaderBox()
+                    DropZone.seed(box, debugOutcome: what)
+                    boxes[index] = box
+                }
+                Log.write("debug: promise outcome '\(what)' fed to \(boxes.count) promise item(s)")
             }
         }
         dropQueue.async { [weak self, items, pasteboard, count, receiveFolder, boxes] in
@@ -764,8 +864,9 @@ final class DropZone {
         if needsFolder, folder == nil {
             // The no-snapshot path (no receive could be started there): the folder is made
             // here, on the drop queue, and the promise items fall back to their own data.
-            let dir = URL(fileURLWithPath: config.cacheDir)
-                .appendingPathComponent("work/received-\(UUID().uuidString)")
+            // J20: isDirectory: true, like the receive destination in beginDrop.
+            let dir = URL(fileURLWithPath: config.cacheDir, isDirectory: true)
+                .appendingPathComponent("work/received-\(UUID().uuidString)", isDirectory: true)
             if (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil {
                 folder = dir
                 Log.write("promise receive \(dir.path) (not started: no snapshot for this drag)")
@@ -897,7 +998,11 @@ final class DropZone {
             return
         }
         let sanitised = DropZone.sanitisedReceivedName(promised: promisedName, isPDF: isPDF)
-        let displayName = promisedName.map { ($0 as NSString).lastPathComponent } ?? sanitised
+        // J20: the name shown in the log and on the error card is NEVER empty — an empty
+        // or whitespace-only promised name counts as no name and the sanitised fallback
+        // name ("Dragged image <date> at <time>.png" / "Dragged PDF …") takes over.
+        let displayName = (promisedName?.trimmingCharacters(in: .whitespacesAndNewlines))
+            .flatMap { $0.isEmpty ? nil : ($0 as NSString).lastPathComponent } ?? sanitised
         let app = dragSourceAppName()
         // No promise and no data, a promise that never arrives, or a file that fails
         // validation: ONE error card (§5.5) + one log line; the batch member is finished.
@@ -916,19 +1021,34 @@ final class DropZone {
             return
         }
         var received: String?
+        var promiseFailed = false   // a reader outcome said the promise FAILED (J20)
         if isPromise {
             let deadline = Date().addingTimeInterval(max(config.debugPromiseTimeout, 0.1))
             var sizes: [String: (size: Int, rounds: Int)] = [:]
             while Date() < deadline {
                 if let box {
                     let outcome = box.outcome
+                    // J20: the ERROR always wins — the header: "When NSError is non-nil,
+                    // fileURL should be ignored". J19 checked the URL first, so a failed
+                    // promise (the 2026-10-21 live drops: the reader fired at once with an
+                    // error AND a URL) was taken as a success with a meaningless URL and
+                    // the error was never logged. Logged exactly once, with paths and web
+                    // addresses redacted; then the DATA FALLBACK decides below.
+                    if let error = outcome.problem {
+                        Log.write("promise failed: \(DropZone.promiseFailureText(error))")
+                        promiseFailed = true
+                        break   // the data fallback decides below
+                    }
                     if let url = outcome.fileURL {
+                        // A success URL must name a file DIRECTLY inside the receive folder —
+                        // empty, not a file URL or outside is a logged failure too (J20).
+                        if let problem = DropZone.readerURLProblem(url, in: folder) {
+                            Log.write("promise failed: \(problem)")
+                            promiseFailed = true
+                            break   // the data fallback decides below
+                        }
                         received = url.path   // coordinated: ready to read (header docs)
                         break
-                    }
-                    if let problem = outcome.problem {
-                        Log.write("promise failed: \(problem)")
-                        break   // the data fallback decides below
                     }
                 }
                 // Files the source (a real promise mid-write) or the test helper put into
@@ -947,7 +1067,9 @@ final class DropZone {
             // The fallback: the item's own public.png / com.adobe.pdf data (drop time only).
             let type: NSPasteboard.PasteboardType = isPDF ? .pdf : .png
             guard let data = pasteboardItem.data(forType: type), !data.isEmpty else {
-                giveUp(isPromise
+                giveUp(promiseFailed
+                       ? "the promise failed and the drag carried no data"
+                       : isPromise
                        ? "promise not delivered within "
                            + "\(PNGOptimizer.secondsText(config.debugPromiseTimeout)) s "
                            + "and no data in the drag"
@@ -1116,6 +1238,83 @@ final class DropZone {
         return nil
     }
 
+    // The reader outcome's error text (J20): "<domain> <code>: <localizedDescription>" —
+    // logged once per failed promise. Anything that looks like a path or a web address is
+    // REDACTED first: the log never leaks where a dragged file came from or a browsing
+    // address (the receive folder's own path is already public in the "promise receive"
+    // line and never appears in an error description).
+    static func promiseFailureText(_ error: NSError) -> String {
+        let redacted = error.localizedDescription
+            .components(separatedBy: .whitespacesAndNewlines)
+            .map { token -> String in
+                if token.contains("://") || token.hasPrefix("www.") { return "<address>" }
+                if token.hasPrefix("/") { return "<path>" }
+                return token
+            }
+            .joined(separator: " ")
+        return "\(error.domain) \(error.code): \(redacted)"
+    }
+
+    // A successful reader URL must name a file DIRECTLY inside the receive folder (J20):
+    // empty, not a file URL, or resolving elsewhere is a logged FAILURE, and the data
+    // fallback decides — never an error card straight away, never a file outside the
+    // folder. Resolution like validateReceivedFile (realpath both sides); a file the
+    // reader hands over exists, but a realpath failure still gets the lexical check.
+    static func readerURLProblem(_ url: URL, in folder: URL) -> String? {
+        guard url.isFileURL else { return "the reader returned a URL that is not a file URL" }
+        let path = url.path
+        guard !path.isEmpty else { return "the reader returned an empty URL" }
+        var fileReal: String?
+        if let resolved = realpath(path, nil) {
+            fileReal = String(cString: resolved)
+            free(resolved)
+        }
+        var folderReal: String?
+        if let resolved = realpath(folder.path, nil) {
+            folderReal = String(cString: resolved)
+            free(resolved)
+        }
+        if let file = fileReal, let dir = folderReal {
+            guard file.hasPrefix(dir + "/"), !file.dropFirst(dir.count + 1).contains("/") else {
+                return "the reader returned a URL outside the receive folder"
+            }
+        } else {
+            let file = url.standardizedFileURL.path
+            let dir = folder.standardizedFileURL.path
+            guard file.hasPrefix(dir + "/"), !file.dropFirst(dir.count + 1).contains("/") else {
+                return "the reader returned a URL outside the receive folder"
+            }
+        }
+        return nil
+    }
+
+    // The error fed to a box by the `promise-outcome` debug hook (tests only): its
+    // description deliberately carries a fake path and a fake web address, so the suite
+    // proves the "promise failed:" line redacts both.
+    private static let debugPromiseError = NSError(
+        domain: "com.lez.litdoc.debug", code: 1,
+        userInfo: [NSLocalizedDescriptionKey:
+            "the promise source failed (tried /Users/secret/plan.pdf from https://tracking.example/leak)"]
+    )
+
+    // `promise-outcome <error-url|error|url-outside>` (tests only): seed a box with the
+    // outcome a real reader callback would have delivered — receiveItem then runs its
+    // UNCHANGED outcome logic on it (J20; the receive itself needs a live drag session,
+    // which no test can drive — the J19 finding).
+    static func seed(_ box: PromiseReaderBox, debugOutcome what: String) {
+        switch what {
+        case "error-url":   // the live 2026-10-21 shape: an error AND a URL that must lose
+            box.set(fileURL: URL(fileURLWithPath: "received-but-failed.pdf"),
+                    error: DropZone.debugPromiseError)
+        case "error":
+            box.set(fileURL: nil, error: DropZone.debugPromiseError)
+        case "url-outside":   // a "success" pointing outside the receive folder
+            box.set(fileURL: URL(fileURLWithPath: "/var/tmp/litdoc-promise-outside.png"), error: nil)
+        default:
+            break
+        }
+    }
+
     // The error card names the app the drag came from: NSDraggingInfo.draggingSource is
     // always nil across processes; during a REAL drag the source app is the frontmost one
     // (you drag out of the app you are working in). Debug-channel drags (tests) stay
@@ -1168,6 +1367,24 @@ final class DropZone {
     // them through NSPasteboardItemDataProvider, recording every data request. Nothing is
     // written here, unlike drop-sim / drop-hover: rewriting would bump the changeCount
     // (killing the snapshot reuse) and replace the helper's provider-backed items.
+    //
+    // `promise-outcome <what>` (J20): the reader outcome the NEXT promise-drop's boxes are
+    // seeded with — error-url (an error plus a URL that must lose, the live 2026-10-21
+    // shape), error, or url-outside (a "success" outside the receive folder). The real
+    // receive cannot run outside a drag session; this feeds the SAME receiveItem code a
+    // reader outcome. Main thread only (the debug channel and beginDrop both run there).
+    var debugPromiseOutcome: String?
+
+    func debugSetPromiseOutcome(_ what: String) {
+        switch what {
+        case "error-url", "error", "url-outside":
+            debugPromiseOutcome = what
+            Log.write("debug: the next promise-drop's reader outcome is '\(what)'")
+        default:
+            Log.write("debug: promise-outcome needs error-url, error or url-outside (got: \(what))")
+        }
+    }
+
     func debugPromiseDrop() {
         guard let name = testPasteboardName(what: "promise-drop") else { return }
         let info = TestDraggingInfo(pasteboardName: name, window: panel)
@@ -1288,25 +1505,32 @@ final class ReceiveGroup {
 }
 
 // The reader callback NSFilePromiseReceiver fires on the promise queue when the source
-// wrote its file (or failed — then the URL is to be ignored, per the header docs). The
-// per-item wait picks the first outcome under the lock; a legacy multi-file promise simply
-// loses its extra callbacks (one item = one file in every app that matters here).
+// wrote its file (or failed). J20: the header is explicit — "When NSError is non-nil,
+// fileURL should be ignored" — so a FAILED receive keeps ONLY the NSError and drops the
+// URL. J19 stored both and the wait loop checked the URL first, which turned the failed
+// 2026-10-21 live promises into "successes" with meaningless URLs and hid the errors. The
+// per-item wait picks the first outcome under the lock; a legacy multi-file promise fires
+// the reader once PER FILE and simply loses its extra callbacks (one item = one file in
+// every app that matters here).
 final class PromiseReaderBox {
     private let lock = NSLock()
     private var fileURL: URL?
-    private var problem: String?
+    private var problem: NSError?   // the reader's error — it ALWAYS wins over the URL
 
-    var outcome: (fileURL: URL?, problem: String?) {
+    var outcome: (fileURL: URL?, problem: NSError?) {
         lock.lock()
         defer { lock.unlock() }
         return (fileURL, problem)
     }
 
-    func set(fileURL: URL?, problem: String?) {
+    func set(fileURL: URL?, error: NSError?) {
         lock.lock()
-        if self.fileURL == nil, self.problem == nil {
-            self.fileURL = fileURL
-            self.problem = problem
+        if self.fileURL == nil, self.problem == nil {   // first callback wins
+            if let error {
+                self.problem = error   // the URL is IGNORED on error (header docs, J20)
+            } else {
+                self.fileURL = fileURL
+            }
         }
         lock.unlock()
     }
