@@ -38,6 +38,16 @@ cd LitDoc
 
 The installer places LitDoc in `~/Library/Application Support/LitDoc/` and installs a LaunchAgent so it starts at login. If you previously installed Cloppy, the installer also migrates its app, settings, pause state and, when possible, its output folder. Review `--print` before installing.
 
+### First launch of a downloaded copy
+
+Downloaded LitDoc builds are distributed without Apple notarization. If macOS blocks the first launch, try opening LitDoc once, then go to **System Settings → Privacy & Security** and click **Open Anyway** for LitDoc. Only do this for a copy you trust. See [Apple's instructions for opening an app safely](https://support.apple.com/en-us/102445).
+
+If you copied the app to `/Applications` from a DMG and prefer Terminal, you can remove quarantine from that app bundle before opening it again.
+
+```sh
+xattr -dr com.apple.quarantine /Applications/LitDoc.app
+```
+
 ## Use LitDoc
 
 Open **Settings** from the leaf icon in the menu bar. If the icon is hidden, open LitDoc again from Finder or Spotlight to show Settings.
