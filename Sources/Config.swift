@@ -13,7 +13,7 @@ struct Config {
                                 // in-place writes, J02b: the original itself is the backup now)
     let logFile: String
     let showInScreenshots: Bool  // debug flag: let cards appear in screenshots (job J03)
-    let toolsDir: String          // pngquant/oxipng live here; absolute paths only (PLAN.md §4)
+    let toolsDir: String?         // explicit override; nil uses bundle and Homebrew paths (PLAN.md §4)
     let pasteboardName: String?   // nil = the general pasteboard (job J02: --pasteboard)
     let rescanInterval: Double    // seconds between safety rescans (PLAN.md §4, job J02)
     let debugNoFSEvents: Bool     // tests: no FSEvents stream, rescans only (simulates a missed event)
@@ -80,8 +80,8 @@ struct Config {
         "  --cache-dir <folder>        cache root with clipboard/ and work/ inside",
         "                              (default: ~/Library/Caches/LitDoc)",
         "  --log <file>                log file (default: ~/Library/Logs/litdoc.log)",
-        "  --tools-dir <folder>        directory holding pngquant and oxipng",
-        "                              (default: /opt/homebrew/bin)",
+        "  --tools-dir <folder>        use only this directory for pngquant, oxipng, and gs",
+        "                              (default: bundled tools, then standard Homebrew paths)",
         "  --pasteboard <name>         write results to NSPasteboard(name:) instead of the general",
         "                              pasteboard (tests use this to leave the real clipboard alone)",
         "  --drag-pasteboard <name>    the DragMonitor reads this named pasteboard instead of the real",
@@ -319,7 +319,7 @@ struct Config {
             cacheDir: cacheDir ?? expand("~/Library/Caches/LitDoc"),
             logFile: logFile ?? expand("~/Library/Logs/litdoc.log"),
             showInScreenshots: showInScreenshots,
-            toolsDir: toolsDir ?? "/opt/homebrew/bin",
+            toolsDir: toolsDir,
             pasteboardName: pasteboardName,
             rescanInterval: rescanInterval ?? 60,
             debugNoFSEvents: debugNoFSEvents,
@@ -365,7 +365,10 @@ struct Config {
             print("cacheDir: \(config.cacheDir)")
             print("logFile: \(config.logFile)")
             print("showInScreenshots: \(showInScreenshots)")
-            print("toolsDir: \(config.toolsDir)")
+            print("toolsDir: \(config.toolsDir ?? "automatic")")
+            for name in ["pngquant", "oxipng", "gs"] {
+                print("tool.\(name): \(config.toolURL(name).path)")
+            }
             print("pasteboard: \(pasteboardName ?? "general")")
             print("rescanInterval: \(config.rescanInterval)")
             print("debugNoFSEvents: \(debugNoFSEvents)")
@@ -411,6 +414,29 @@ struct Config {
         let logDir = (logFile as NSString).deletingLastPathComponent
         do { try fm.createDirectory(atPath: logDir, withIntermediateDirectories: true) }
         catch { creationError(logDir) }
+    }
+
+    func toolURL(_ name: String) -> URL {
+        if let toolsDir {
+            return URL(fileURLWithPath: toolsDir, isDirectory: true).appendingPathComponent(name)
+        }
+
+        #if arch(x86_64)
+        let architecture = "x86_64"
+        let prefixes = ["/usr/local/bin", "/opt/homebrew/bin"]
+        #else
+        let architecture = "arm64"
+        let prefixes = ["/opt/homebrew/bin", "/usr/local/bin"]
+        #endif
+        let homebrew = prefixes.map { URL(fileURLWithPath: $0, isDirectory: true).appendingPathComponent(name) }
+        let bundled = Bundle.main.resourceURL?.appendingPathComponent("Tools/\(architecture)/bin/\(name)")
+        let candidates = [bundled].compactMap { $0 } + homebrew
+        let files = FileManager.default
+        return candidates.first { candidate in
+            var isDirectory: ObjCBool = false
+            return files.fileExists(atPath: candidate.path, isDirectory: &isDirectory)
+                && !isDirectory.boolValue && files.isExecutableFile(atPath: candidate.path)
+        } ?? homebrew[0]
     }
 
     // "~" and relative paths become absolute. No symlink resolution (that's resolveWatchFolder's

@@ -15,8 +15,8 @@ PNG optimisation uses pngquant and oxipng; PDF compression uses Ghostscript. Res
 
 ## Requirements
 
-- macOS on Apple silicon, with the Xcode Command Line Tools (`swiftc`).
-- [Homebrew](https://brew.sh/) and `pngquant`, `oxipng`, and `ghostscript` installed in `/opt/homebrew/bin`.
+- macOS on Apple silicon or Intel. Building from source also requires the Xcode Command Line Tools (`swiftc`).
+- For source builds and downloads without bundled tools, [Homebrew](https://brew.sh/) with `pngquant`, `oxipng`, and `ghostscript`.
 
 For example, if you already have Homebrew:
 
@@ -25,6 +25,8 @@ brew install pngquant oxipng ghostscript
 ```
 
 The app is built locally and ad-hoc signed. You may need to allow macOS access to the folders you choose, including Documents for the default folders.
+
+LitDoc checks for bundled tools first and finds tools installed at either standard Homebrew location automatically. If you use a custom installation path, launch LitDoc with `--tools-dir` followed by the path to the directory containing the tools.
 
 ## Install
 
@@ -70,7 +72,7 @@ Uninstall removes the app, LaunchAgent and cache, while keeping your settings, l
 
 ## Troubleshooting
 
-- **No result:** Check that the source folder is enabled in Settings, LitDoc is not paused, and the required command-line tools are installed in `/opt/homebrew/bin`. Automatic folder processing accepts PNGs from 50 KB to 50 MB.
+- **No result:** Check that the source folder is enabled in Settings and LitDoc is not paused. If your build needs Homebrew, check that the required tools are installed. Automatic folder processing accepts PNGs from 50 KB to 50 MB.
 - **Folder access denied:** Allow LitDoc access to the relevant folders in macOS privacy settings.
 - **PDF warning:** Open the output and compare the named pages with the original. The check is a warning aid, not a guarantee that every change is detected.
 - **Need details:** Select **Open log** from the menu bar. The log is at `~/Library/Logs/litdoc.log`.
@@ -79,7 +81,7 @@ Uninstall removes the app, LaunchAgent and cache, while keeping your settings, l
 
 Run `./build.sh` to build `build/LitDoc.app`. The source is in `Sources/`, and the shell-based test suites are in `tests/`. See `PLAN.md` and `notes/` for implementation and test details.
 
-Run the **Intel release smoke test** in GitHub Actions with the release tag once the workflow is on the default branch. It checks the SHA-256 manifest and runs PNG and PDF compression from the Intel and Universal DMGs on an Intel runner. For a draft, if the workflow token cannot access the assets, set the `LITDOC_RELEASE_READ_TOKEN` Actions secret to a repo-scoped token that can read the draft.
+Run the **Intel release smoke test** in GitHub Actions with the release tag once the workflow is on the default branch. It checks the SHA-256 manifest and runs PNG and PDF compression from the Intel and Universal DMGs on an Intel runner. Select **Require bundled tools** for a bundle that includes the tools. For a draft, if the workflow token cannot access the assets, set the `LITDOC_RELEASE_READ_TOKEN` Actions secret to a repo-scoped token that can read the draft.
 
 To run the same test on a Mac with Homebrew and the compression tools installed:
 

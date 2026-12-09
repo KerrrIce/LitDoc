@@ -8,6 +8,10 @@ name: Intel release smoke test
         required: true
         type: string
         default: v0.2.0
+      bundled:
+        description: Require bundled tools instead of installing Homebrew dependencies
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,9 +35,15 @@ jobs:
           cd "$RUNNER_TEMP/litdoc-assets"
           shasum -a 256 -c SHA256SUMS.txt
       - name: Test the Intel and Universal DMGs
+        env:
+          BUNDLED: ${{ inputs.bundled }}
         run: |
           test "$(uname -m)" = x86_64
-          brew install pngquant oxipng ghostscript
-          export LITDOC_TEST_TOOLS_DIR="$(brew --prefix)/bin"
+          if [[ "$BUNDLED" == true ]]; then
+            export LITDOC_TEST_REQUIRE_BUNDLED=1
+          else
+            brew install pngquant oxipng ghostscript
+            export LITDOC_TEST_TOOLS_DIR="$(brew --prefix)/bin"
+          fi
           assets="$RUNNER_TEMP/litdoc-assets"
           bash tests/release-smoke.sh "$assets"/*-Intel.dmg "$assets"/*-Universal.dmg

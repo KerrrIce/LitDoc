@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   + " settings=\(settings.modeDescription)"
                   + " cache=\(config.cacheDir)"
                   + " showInScreenshots=\(config.showInScreenshots)"
-                  + " tools=\(config.toolsDir)"
+                  + " tools=\(config.toolsDir ?? "automatic")"
                   + " pasteboard=\(config.pasteboardName ?? "general")"
                   + " rescan=\(config.rescanInterval)s"
                   + " noFSEvents=\(config.debugNoFSEvents)"

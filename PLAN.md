@@ -106,8 +106,12 @@ menu-bar icon, started at login by a LaunchAgent. Same build/install pattern as
 | Single instance | (2026-10-13) One Cloppy per cache folder: a lock in the cache dir; a second instance on the same cache refuses to start (exit 75, logged). The demo and tests use their own cache dirs. |
 | `Log` | One line per event to `~/Library/Logs/cloppy.log`, ISO-8601 UTC like the sibling projects. |
 
-Tool paths are absolute (`/opt/homebrew/bin/pngquant`, `oxipng`, `gs`); a missing tool shows an error
-card instead of failing silently.
+LitDoc resolves each compression tool (`pngquant`, `oxipng`, and `gs`) to an absolute path.
+`--tools-dir` is an exclusive override. Otherwise LitDoc checks the app's
+`Contents/Resources/Tools/<architecture>/bin` first, then the standard Homebrew paths
+(`/opt/homebrew/bin` on Apple silicon, `/usr/local/bin` on Intel, with the other path as a fallback).
+A missing tool shows an error card. Release bundles that include tools must carry the appropriate
+binaries, dependent libraries, and resources for every advertised architecture and macOS version.
 
 ## 5. Behaviour spec
 

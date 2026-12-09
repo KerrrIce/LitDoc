@@ -179,8 +179,8 @@ final class PNGOptimizer {
     private func pipeline(sourcePath: String, mode: Mode) -> Outcome {
         // A missing or non-executable tool is an error for this file only: log it, keep running,
         // leave the source untouched (PLAN.md §4). Checked per run so --tools-dir tests work.
-        let pngquant = URL(fileURLWithPath: config.toolsDir).appendingPathComponent("pngquant")
-        let oxipng = URL(fileURLWithPath: config.toolsDir).appendingPathComponent("oxipng")
+        let pngquant = config.toolURL("pngquant")
+        let oxipng = config.toolURL("oxipng")
         for tool in [pngquant, oxipng] {
             guard FileManager.default.isExecutableFile(atPath: tool.path) else {
                 return fail(sourcePath, "tool not found or not executable: \(tool.path)")

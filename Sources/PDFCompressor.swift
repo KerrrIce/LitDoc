@@ -106,7 +106,7 @@ final class PDFCompressor {
 
     private func run(sourcePath: String, forDrop: Bool, batch: Bool, received: Bool) -> Outcome {
         // A missing or non-executable gs is an error for this file only (PLAN.md §4).
-        let gs = URL(fileURLWithPath: config.toolsDir).appendingPathComponent("gs")
+        let gs = config.toolURL("gs")
         guard FileManager.default.isExecutableFile(atPath: gs.path) else {
             return fail(sourcePath, "tool not found or not executable: \(gs.path)")
         }
