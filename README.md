@@ -88,3 +88,7 @@ To run the same test on a Mac with Homebrew and the compression tools installed:
 ```sh
 LITDOC_TEST_TOOLS_DIR="$(brew --prefix)/bin" bash tests/release-smoke.sh /path/to/LitDoc.dmg
 ```
+
+## License
+
+LitDoc's own code is licensed under the [GNU Affero General Public License, version 3 or later](LICENSE). The tools included in bundled downloads keep their own licenses. See [Third-party notices](THIRD_PARTY_NOTICES.md) for the tool versions, notices, and source archive.
