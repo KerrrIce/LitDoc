@@ -69,7 +69,7 @@ for dmg in "$@"; do
     app="$mount_point/LitDoc.app"
     bin="$app/Contents/MacOS/LitDoc"
     codesign --verify --deep --strict "$app"
-    lipo -verify_arch "$(uname -m)" "$bin"
+    lipo "$bin" -verify_arch "$(uname -m)"
 
     run=$(mktemp -d "$scratch/run.XXXXXX")
     mkdir "$run/output"
