@@ -1,0 +1,38 @@
+name: Intel release smoke test
+
+'on':
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        required: true
+        type: string
+        default: v0.2.0
+
+permissions:
+  contents: read
+
+jobs:
+  intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Download and verify release assets
+        env:
+          GH_TOKEN: ${{ secrets.LITDOC_RELEASE_READ_TOKEN || github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern '*.dmg' \
+            --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/litdoc-assets" -- "$RELEASE_TAG"
+          cd "$RUNNER_TEMP/litdoc-assets"
+          shasum -a 256 -c SHA256SUMS.txt
+      - name: Test the Intel and Universal DMGs
+        run: |
+          test "$(uname -m)" = x86_64
+          brew install pngquant oxipng ghostscript
+          export LITDOC_TEST_TOOLS_DIR="$(brew --prefix)/bin"
+          assets="$RUNNER_TEMP/litdoc-assets"
+          bash tests/release-smoke.sh "$assets"/*-Intel.dmg "$assets"/*-Universal.dmg

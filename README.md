@@ -78,3 +78,11 @@ Uninstall removes the app, LaunchAgent and cache, while keeping your settings, l
 ## Development
 
 Run `./build.sh` to build `build/LitDoc.app`. The source is in `Sources/`, and the shell-based test suites are in `tests/`. See `PLAN.md` and `notes/` for implementation and test details.
+
+Run the **Intel release smoke test** in GitHub Actions with the release tag once the workflow is on the default branch. It checks the SHA-256 manifest and runs PNG and PDF compression from the Intel and Universal DMGs on an Intel runner. For a draft, if the workflow token cannot access the assets, set the `LITDOC_RELEASE_READ_TOKEN` Actions secret to a repo-scoped token that can read the draft.
+
+To run the same test on a Mac with Homebrew and the compression tools installed:
+
+```sh
+LITDOC_TEST_TOOLS_DIR="$(brew --prefix)/bin" bash tests/release-smoke.sh /path/to/LitDoc.dmg
+```
