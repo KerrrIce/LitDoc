@@ -1,7 +1,7 @@
 #!/bin/zsh
 # J16 — reach LitDoc without its menu-bar icon (PLAN.md §5.6 "Reaching LitDoc without the
 # menu-bar icon" + §4 Single-instance row, DECISIONS #30; brief
-# ~/Customization/cloppy-qc/briefs/J16.md; user 2026-10-17: "Yes, add both"). Scratch
+# path/to/qc-workspace/briefs/J16.md; user 2026-10-17: "Yes, add both"). Scratch
 # folder /tmp/cloppy-J16 only; the named pasteboard com.lez.litdoc.test-J16 keeps
 # everything off the real clipboard. Every instance runs in COMMAND-LINE mode
 # (--watch/--optimized-dir — which proves the new Pause switch works there too) with its

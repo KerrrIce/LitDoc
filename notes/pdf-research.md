@@ -2,14 +2,19 @@
 
 Why PDFs are handled manually, into a copy, with Clop's Ghostscript recipe.
 
-## Test set (user's files, always tested on copies)
+## Test set (private fixtures, always tested on copies)
 
-| Key | Path | Pages | Size |
+The PDFs are supplied locally and are not included in the repository. Put copies
+in `/tmp/cloppy-fixtures/pdf`, or set `LITDOC_PDF_FIXTURES` to a scratch directory
+containing them. The historical compression expectations in J06 depend on the
+same inputs. J15 and J19 only use `tng.pdf`.
+
+| Key | Fixture filename | Pages | Size |
 |---|---|---|---|
-| paper | `~/Academía/paper/manuscript.pdf` (moved there from `submission_final/` on 2026-10-10) | 41 | 23.30 MB |
-| tng | `~/Academía/TNG.pdf` | 17 | 13.12 MB |
-| thesis | `~/Academía/Thesis/manuscript.pdf` | 128 | 7.65 MB |
-| manual | `~/Academía/graduation/国科大论文格式检测-学生操作手册 2023.pdf` | 33 | 3.93 MB |
+| paper | `paper.pdf` | 41 | 23.30 MB |
+| tng | `tng.pdf` | 17 | 13.12 MB |
+| thesis | `thesis.pdf` | 128 | 7.65 MB |
+| manual | `manual.pdf` | 33 | 3.93 MB |
 
 ## Failures found
 

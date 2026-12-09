@@ -48,9 +48,9 @@ PBNAME=com.lez.litdoc.test-J20
 DRAGPB=com.lez.litdoc.test-J20-drag
 LOG=$S/litdoc.log
 REAL_LABEL=com.lez.litdoc          # the live agent since the 2026-10-19 install
-REAL_BIN="/Users/lez/Library/Application Support/LitDoc/LitDoc.app/Contents/MacOS/LitDoc"
-REAL_SETTINGS="/Users/lez/Library/Application Support/LitDoc/settings.json"
-REAL_BK="/Users/lez/Documents/LitDocBk"
+REAL_BIN="$HOME/Library/Application Support/LitDoc/LitDoc.app/Contents/MacOS/LitDoc"
+REAL_SETTINGS="$HOME/Library/Application Support/LitDoc/settings.json"
+REAL_BK="$HOME/Documents/LitDocBk"
 
 PASS=0
 FAIL=0

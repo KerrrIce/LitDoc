@@ -89,7 +89,7 @@ enum DraggedKind {
 
 extension NSPasteboard.PasteboardType {
     // Apple's file-promise keys (recorded from real Preview / Safari drags,
-    // ~/Customization/cloppy-qc/dragtypes-2026-10-19b.txt). The CONTENT TYPE alone decides
+    // path/to/qc-workspace/dragtypes-2026-10-19b.txt). The CONTENT TYPE alone decides
     // whether a promise counts; the NAME is read for the received file's name. Both are
     // metadata strings — reading them never wakes an image provider (PLAN §5.5 privacy).
     static let promisedFileContentType =

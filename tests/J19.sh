@@ -10,7 +10,7 @@
 # settings.json, the REAL cache and the REAL LitDoc (LaunchAgent com.lez.litdoc) stay
 # untouched: its pid is recorded read-only at the start (launchctl print) and verified at
 # the end; the retired com.lez.cloppy agent must stay unloaded (checked too). The test PDF
-# (TNG.pdf) is copied READ-ONLY out of ~/Academía (notes/pdf-research.md) and its sha256
+# (TNG.pdf) is copied READ-ONLY from the configured fixture directory (notes/pdf-research.md) and its sha256
 # verified unchanged at the end. The drag SOURCE is the separate helper
 # tests/helpers/promisesrc.swift (built by this suite, never part of the app): it writes
 # items with EXACTLY the recorded Preview/Safari type lists onto the NAMED drag pasteboard,
@@ -80,7 +80,9 @@ LOG=$S/litdoc.log
 QPDF=/opt/homebrew/bin/qpdf
 REAL_LABEL=com.lez.litdoc          # the live agent since the 2026-10-19 install
 REAL_OLD_LABEL=com.lez.cloppy      # retired with that install — must stay unloaded
-ACAD_TNG="/Users/lez/Academía/TNG.pdf"
+REAL_BIN="$HOME/Library/Application Support/LitDoc/LitDoc.app/Contents/MacOS/LitDoc"
+ACAD_TNG="${LITDOC_PDF_FIXTURES:-/tmp/cloppy-fixtures/pdf}/tng.pdf"
+[[ -f $ACAD_TNG ]] || { print -u2 "FAIL setup — test PDF missing: $ACAD_TNG (see notes/pdf-research.md)"; exit 1 }
 
 PASS=0
 FAIL=0
@@ -271,7 +273,7 @@ REAL_OLD_AGENT_PID=$(agent_pid_of "$REAL_OLD_LABEL")
 # The installed app may ALSO be running as a plain process (launchd says "not running"
 # while a hand-started copy holds the single-instance lock — J16's reopen design). Record
 # its pid read-only too; it must be unchanged at the end.
-REAL_PROCESS_PID=$(ps ax -o pid=,command= | grep -F '/Users/lez/Library/Application Support/LitDoc/LitDoc.app/Contents/MacOS/LitDoc' | grep -v grep | awk '{print $1}' | head -1)
+REAL_PROCESS_PID=$(ps ax -o pid=,command= | grep -F -- "$REAL_BIN" | grep -v grep | awk '{print $1}' | head -1)
 if [[ -n $REAL_AGENT_PID ]]; then
   print "info: real agent com.lez.litdoc pid=$REAL_AGENT_PID (must be unchanged at the end)"
 else
@@ -320,7 +322,7 @@ cp -- "$F2" "$S/drop/p15file.png"
 cp -- "$REF" "$S/drop/p18file.png"
 chmod u+w "$S/drop"/*.png
 
-# The PDFs: TNG.pdf read-only out of ~/Academía (never modified), a 1-page copy for P10,
+# The PDFs: TNG.pdf read-only from the configured fixture directory (never modified), a 1-page copy for P10,
 # and J06's "cannot be made smaller" fixture (a blank page maximally flate-compressed —
 # gs's output would be LARGER, so the pipeline says "Already optimal").
 cp -- "$ACAD_TNG" "$S/drop/tng.pdf" || { print "FAIL setup — test PDF missing: $ACAD_TNG"; exit 1 }
@@ -793,9 +795,9 @@ else
 fi
 
 if [[ $(sha "$ACAD_TNG") == "$TNG_SHA" ]]; then
-  check P18-academia 1 "~/Academía/TNG.pdf unchanged (sha256 ${TNG_SHA:0:12}…)"
+  check P18-academia 1 "the tng.pdf fixture unchanged (sha256 ${TNG_SHA:0:12}…)"
 else
-  check P18-academia 0 "~/Academía/TNG.pdf CHANGED — must never be touched"
+  check P18-academia 0 "the tng.pdf fixture CHANGED — must never be touched"
 fi
 
 REAL_AGENT_AFTER=$(agent_pid_of "$REAL_LABEL")
@@ -809,7 +811,7 @@ fi
 REAL_OLD_AGENT_AFTER=$(agent_pid_of "$REAL_OLD_LABEL")
 check P18-real-old-agent $(( REAL_OLD_AGENT_AFTER == REAL_OLD_AGENT_PID )) \
   "the old agent com.lez.cloppy: ${REAL_OLD_AGENT_PID:-not loaded} → ${REAL_OLD_AGENT_AFTER:-not loaded} (must stay not loaded)"
-REAL_PROCESS_AFTER=$(ps ax -o pid=,command= | grep -F '/Users/lez/Library/Application Support/LitDoc/LitDoc.app/Contents/MacOS/LitDoc' | grep -v grep | awk '{print $1}' | head -1)
+REAL_PROCESS_AFTER=$(ps ax -o pid=,command= | grep -F -- "$REAL_BIN" | grep -v grep | awk '{print $1}' | head -1)
 check P18-real-process $(( REAL_PROCESS_AFTER == REAL_PROCESS_PID )) \
   "the installed LitDoc process: ${REAL_PROCESS_PID:-none} → ${REAL_PROCESS_AFTER:-none} (must be unchanged)"
 

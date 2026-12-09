@@ -33,17 +33,41 @@ jobs:
           gh release download --repo "$GITHUB_REPOSITORY" --pattern '*.dmg' \
             --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/litdoc-assets" -- "$RELEASE_TAG"
           cd "$RUNNER_TEMP/litdoc-assets"
-          shasum -a 256 -c SHA256SUMS.txt
+          shopt -s nullglob
+          dmgs=(*.dmg)
+          if [[ ${#dmgs[@]} -eq 0 ]]; then
+            echo "No DMG assets downloaded for $RELEASE_TAG" >&2
+            exit 1
+          fi
+          shasum -a 256 -c --ignore-missing --strict SHA256SUMS.txt
+          for dmg in "${dmgs[@]}"; do
+            if ! awk '{print $2}' SHA256SUMS.txt | sed 's/^\*//' | grep -Fxq "$dmg"; then
+              echo "Missing SHA256SUMS.txt entry for $dmg" >&2
+              exit 1
+            fi
+          done
       - name: Test the Intel and Universal DMGs
         env:
           BUNDLED: ${{ inputs.bundled }}
         run: |
           test "$(uname -m)" = x86_64
+          assets="$RUNNER_TEMP/litdoc-assets"
+          shopt -s nullglob
           if [[ "$BUNDLED" == true ]]; then
             export LITDOC_TEST_REQUIRE_BUNDLED=1
+            intel=("$assets"/*-Intel-bundled.dmg)
+            [[ ${#intel[@]} -gt 0 ]] || intel=("$assets"/*-Intel.dmg)
+            universal=("$assets"/*-Universal-bundled.dmg)
+            [[ ${#universal[@]} -gt 0 ]] || universal=("$assets"/*-Universal.dmg)
+            dmgs=("${intel[@]}" "${universal[@]}")
           else
             brew install pngquant oxipng ghostscript
             export LITDOC_TEST_TOOLS_DIR="$(brew --prefix)/bin"
+            dmgs=("$assets"/*-Intel.dmg "$assets"/*-Universal.dmg)
           fi
-          assets="$RUNNER_TEMP/litdoc-assets"
-          bash tests/release-smoke.sh "$assets"/*-Intel.dmg "$assets"/*-Universal.dmg
+          if [[ ${#dmgs[@]} -ne 2 ]]; then
+            echo "Expected 2 DMGs (Intel and Universal), found ${#dmgs[@]}: ${dmgs[*]}" >&2
+            ls -la "$assets" >&2
+            exit 1
+          fi
+          bash tests/release-smoke.sh "${dmgs[@]}"

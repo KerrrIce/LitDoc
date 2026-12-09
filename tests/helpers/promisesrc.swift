@@ -8,7 +8,7 @@
 // Modes:
 //   put <pb> <scenario> [flags]    one item with EXACTLY the recorded type list of a real
 //                                  Preview page / Safari image drag (PLAN §5.5, recorded in
-//                                  ~/Customization/cloppy-qc/dragtypes-2026-10-19b.txt):
+//                                  path/to/qc-workspace/dragtypes-2026-10-19b.txt):
 //                                    preview  — Preview's page drag (a com.adobe.pdf promise)
 //                                    safari   — Safari's image drag (a public.png promise;
 //                                               --ct overrides, e.g. public.jpeg for a JPEG)

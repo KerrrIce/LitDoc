@@ -31,7 +31,7 @@ All directly launched Cloppy processes used `--debug-no-drag-monitor`, private c
 The live process, observed through process listings rather than launchctl, remained:
 
 ```text
-12394 /Users/lez/Library/Application Support/Cloppy/Cloppy.app/Contents/MacOS/Cloppy
+12394 ~/Library/Application Support/Cloppy/Cloppy.app/Contents/MacOS/Cloppy
 ```
 
 This was recorded before the first runtime batch and after each completed runtime group, including the final batch. The live settings/cache/log were not opened for inspection or changed. No production install plan was applied. Scratch symlinks used for print-only installer checks were never passed to a running Cloppy. The four allowed originals were read only to create initial and verification copies in scratch; original hashes and mtimes matched afterward. No writes occurred in `/tmp/cloppy-audit2/` or the J13 worktree.
@@ -56,8 +56,8 @@ python3 /tmp/cloppy-audit3/finish-runtime.py
 Build first failed in the sandbox at the Swift/Clang module cache (`Operation not permitted`); the cascading SDK diagnostic is not treated as a product failure. The permitted escalated `./build.sh` exited 0 with no compiler warnings:
 
 ```text
-/Users/lez/Customization/cloppy-worktrees/audit-3/build/Cloppy.app: replacing existing signature
-Built /Users/lez/Customization/cloppy-worktrees/audit-3/build/Cloppy.app
+path/to/worktrees/audit-3/build/Cloppy.app: replacing existing signature
+Built path/to/worktrees/audit-3/build/Cloppy.app
 ```
 
 Shell syntax checking exited 0 with no output. Scratch runtime batches used the permitted escalation. No network, installs/upgrades, disk image or Git escalation was used.
@@ -232,11 +232,11 @@ Each command used a paired scratch label/prefix. For example:
 ./install.sh --print --label com.lez.cloppy.audit3 \
   --prefix /tmp/cloppy-audit3/install --watch /tmp/cloppy-audit3/watch -- \
   --cache-dir /tmp/cloppy-audit3/alias-cache-dir
-# alias-cache-dir -> /Users/lez/Library/Caches/Cloppy
+# alias-cache-dir -> ~/Library/Caches/Cloppy
 
 ./install.sh --print --label com.lez.cloppy.audit3 \
   --prefix /tmp/cloppy-audit3/install --watch /tmp/cloppy-audit3/watch -- \
-  --pdf-dir /Users/lez/Documents/CloppyBk
+  --pdf-dir ~/Documents/CloppyBk
 ```
 
 Full accepted argument vectors/output: `/tmp/cloppy-audit3/installer-bypasses.json`. Existing literal production prefix, duplicate cache, extra watch, settings and symlink-prefix refusals are in `installer-results.json`.
@@ -390,7 +390,7 @@ git add notes/audit-2026-10-15-gpt-6-astra-part2.md && git diff --cached --check
 ```
 
 ```text
-fatal: Unable to create '/Users/lez/Customization/cloppy/.git/worktrees/audit-3/index.lock': Operation not permitted
+fatal: Unable to create 'path/to/litdoc-checkout/.git/worktrees/audit-3/index.lock': Operation not permitted
 ```
 
 No commit was created. Per the brief, no Git escalation was requested; the note remains untracked for the supervisor to commit. `git diff --no-index --check /dev/null notes/audit-2026-10-15-gpt-6-astra-part2.md` emitted no whitespace diagnostics (exit 1 denotes the new-file difference in no-index mode).
