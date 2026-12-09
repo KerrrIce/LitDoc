@@ -9,7 +9,7 @@
 # settings.json is never touched. The REAL LitDoc (LaunchAgent com.lez.litdoc since the
 # 2026-10-19 install) stays untouched: its pid is recorded read-only at the start and
 # verified at the end; the retired com.lez.cloppy agent must stay unloaded (checked too).
-# The test PDF (TNG.pdf) is copied READ-ONLY out of ~/Academía (notes/pdf-research.md) and
+# The test PDF (TNG.pdf) is copied READ-ONLY from the configured fixture directory (notes/pdf-research.md) and
 # its sha256 verified unchanged at the end. Cards really appear on the user's screen while this runs;
 # nothing is ever opened or shared (--debug-dry-open throughout). Drop paths are space-free
 # copies — the debug command channel splits on spaces.
@@ -46,7 +46,8 @@ DRAGPB=com.lez.litdoc.test-J15-drag
 LOG=$S/litdoc.log
 REAL_LABEL=com.lez.litdoc          # the live agent since the 2026-10-19 install
 REAL_OLD_LABEL=com.lez.cloppy      # retired with that install — must stay unloaded
-ACAD_TNG="/Users/lez/Academía/TNG.pdf"
+ACAD_TNG="${LITDOC_PDF_FIXTURES:-/tmp/cloppy-fixtures/pdf}/tng.pdf"
+[[ -f $ACAD_TNG ]] || { print -u2 "FAIL setup — test PDF missing: $ACAD_TNG (see notes/pdf-research.md)"; exit 1 }
 
 PASS=0
 FAIL=0
@@ -509,9 +510,9 @@ else
 fi
 
 if [[ $(sha "$ACAD_TNG") == "$TNG_SHA" ]]; then
-  check Z-academia 1 "~/Academía/TNG.pdf unchanged (sha256 ${TNG_SHA:0:12}…)"
+  check Z-academia 1 "the tng.pdf fixture unchanged (sha256 ${TNG_SHA:0:12}…)"
 else
-  check Z-academia 0 "~/Academía/TNG.pdf CHANGED — must never be touched"
+  check Z-academia 0 "the tng.pdf fixture CHANGED — must never be touched"
 fi
 
 WORK_LEFT=$(ls -A "$S/cache/work" 2>/dev/null | wc -l | tr -d ' ')

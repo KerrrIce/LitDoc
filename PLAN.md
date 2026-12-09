@@ -18,9 +18,9 @@ in this plan, the job log and the audits says Cloppy / CloppyBk / com.lez.cloppy
 | File marker (xattr) | `com.lez.cloppy.optimised` | `com.lez.litdoc.optimised` — the old one is still **recognised** on existing files (never re-processed, re-drops skipped) |
 | Clipboard types | `com.lez.cloppy.optimised` / `.restored` | `com.lez.litdoc.optimised` / `.restored` (the user updates the Alfred panel) |
 | Debug / IPC notifications | `com.lez.cloppy.debug`, `….open-settings` | `com.lez.litdoc.debug`, `….open-settings` |
-| App icon | none | "Light doc" (green squircle, white page with a photo, white leaf): `Resources/AppIcon.icns`, made by the supervisor (`~/Customization/cloppy-qc/icons/litdoc-icon.swift`) |
+| App icon | none | "Light doc" (green squircle, white page with a photo, white leaf): `Resources/AppIcon.icns`, made by the supervisor (`path/to/qc-workspace/icons/litdoc-icon.swift`) |
 | Menu-bar icon | SF Symbol `photo` / `pause.circle` | `leaf.fill` / `pause.circle` (template) |
-| Repo folder, Paseo project | `~/Customization/cloppy` | unchanged for now (renaming would break the supervisor's Paseo workspace) |
+| Repo folder, Paseo project | `path/to/litdoc-checkout` | unchanged for now (renaming would break the supervisor's Paseo workspace) |
 
 Migration happens in `./install.sh` (the user runs it): the old agent and app are removed, settings.json and
 pause.json move over (paths inside settings that point at CloppyBk are rewritten to LitDocBk), CloppyBk is renamed
@@ -70,7 +70,7 @@ optimises other videos by hand with Clop's CLI. Clop's own drop zone and clipboa
 | Card actions | (2026-10-13) **Clop-like** card: picture as background, buttons float on it on hover — red ⓧ close (top-left), Restore original, Show in Finder, Share (AirDrop, Mail, Blip, LocalSend); **click = open** in the default app; drag = file drag-out. Removed: ⌘C, Space/Quick Look, double-click, selection, Open button, drag-right-to-close. "Already optimal" keeps a greyed-out Restore; error cards keep the technical message. |
 | Full-screen screenshots | (2026-10-12) ⌘⇧3 saves one file per display (macOS behaviour; no setting limits it to the pointer's display). **Left as is**: Cloppy optimises every file macOS saves; for one display use ⌘⇧5 → Capture Entire Screen → click the display, or ⌘⇧4. |
 | Drop zone | Appears while a **PNG or PDF** file is being dragged, showing "Drag to optimize". |
-| Dropped PNG | Optimised **copy** in **`/Users/lez/Documents/CloppyBk`**; original untouched; result on the clipboard; name clash → `<name> 2.png`. |
+| Dropped PNG | Optimised **copy** in **`~/Documents/CloppyBk`**; original untouched; result on the clipboard; name clash → `<name> 2.png`. |
 | CloppyBk cleanup | **Yes**: the login cleanup trashes files there older than 30 days, same rule as ScreenShots (§8) — **PDFs included** (user, 2026-10-14: "Everything after 30 days"). |
 | PDF trigger | **Drag-and-drop onto the drop zone only.** No PDF automation, no menu item, no Finder action. |
 | PDF engine | **Clop's Ghostscript settings** (`notes/clop-ghostscript-recipe.md`). |
@@ -91,7 +91,7 @@ All settled on 2026-10-11. New questions that come up while building go here.
 
 One signed app bundle, Swift + AppKit (SwiftUI inside the panels), no Dock icon (`LSUIElement`), small
 menu-bar icon, started at login by a LaunchAgent. Same build/install pattern as
-`~/Customization/dmg-installer`.
+`dmg-installer`.
 
 | Component | Responsibility |
 |---|---|
@@ -264,7 +264,7 @@ writing the same name at the same moment; when anything fails, nothing is left i
     Cloppy" (Close, Show in Finder), one log line. Applies to PNGs and PDFs.
 - **Drags that carry no file — file promises and raw data (2026-10-19, J19; user: "I want the drop zone to appear as
   long as i drag a pdf or png").** Preview (a page thumbnail) and Safari (an image) put no `public.file-url` on the drag
-  pasteboard. Recorded by the supervisor (types only, `~/Customization/cloppy-qc/dragtypes-2026-10-19b.txt`):
+  pasteboard. Recorded by the supervisor (types only, `path/to/qc-workspace/dragtypes-2026-10-19b.txt`):
   - Preview page: 1 item — `com.apple.NSFilePromiseItemMetaData`, `com.apple.pasteboard.promised-file-name`,
     `…promised-suggested-file-name`, `…promised-file-content-type` = `com.adobe.pdf`, `…NSFilePromiseID`, two `dyn.…`
     types, `…promised-file-url`, `com.adobe.pdf`, `public.tiff`.
@@ -360,7 +360,7 @@ file marker — Cloppy never talks to it and works the same whether cbp runs or 
 
 | Thing | Value |
 |---|---|
-| Source | `~/Customization/cloppy` — `Sources/*.swift`, `build.sh`, `install.sh`, README, PLAN, notes |
+| Source | `path/to/litdoc-checkout` — `Sources/*.swift`, `build.sh`, `install.sh`, README, PLAN, notes |
 | App | `~/Library/Application Support/Cloppy/Cloppy.app` (same convention as the sibling projects) |
 | LaunchAgent | `~/Library/LaunchAgents/com.lez.cloppy.plist`, `RunAtLoad`, `KeepAlive {SuccessfulExit: false}` so "Quit" stays quit but crashes restart |
 | Installer safety | (2026-10-13, audit A03/A10) test overrides `--label` and `--prefix` only together (a test install never shares the real app, plist, cache or log); every value XML-escaped; the new plist is written and validated before the old job is booted out |
@@ -396,7 +396,7 @@ must not both handle the ScreenShots folder or the clipboard, or both pop up a d
 5. Rollback (if needed): `$C pipeline attach 'optimise -> copyToClipboard(format: imageData)' --source '~/Documents/ScreenShots' --type image --skip-optimisation`,
    `settings set enableClipboardOptimiser true`, `settings set enableDragAndDrop true`, unload `com.lez.cloppy`.
 
-## 8. Changes to `~/Customization/screenshot-cleanup`
+## 8. Changes to `screenshot-cleanup`
 
 - Clear `~/Library/Caches/Cloppy/backups` and `~/Library/Caches/Cloppy/clipboard` at login (keep clearing
   Clop's backups too — Clop still makes them for videos). A missing folder is not an error. **Done early, on the
@@ -445,7 +445,7 @@ The code is written by Pi worker agents (`pi/zai/glm-5.3`, thinking max) dispatc
 supervises, checks and merges (see `CLAUDE.md`, worker rules in `AGENTS.md`, log in `JOBS.md`). Each job
 runs in its own worktree branch `job/NN-…`, and its acceptance criteria come from §9.
 
-**Phase 0 — supervisor only** (folder already moved to `~/Customization/cloppy` on 2026-10-11):
+**Phase 0 — supervisor only** (folder already moved to `path/to/litdoc-checkout` on 2026-10-11):
 `git init -b main`, per-repo identity (see `AGENTS.md`), `.gitignore` (`.DS_Store`, build output), commit
 the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 0).
 
@@ -459,8 +459,8 @@ the docs, then the smoke-test job **J00** (`CLAUDE.md` → Dispatch recipe step 
 | J06 | 4 | `PDFCompressor` (Clop adaptive DPI + recipe) + `RenderCheck` (§5.3) | PDF tests incl. the known-bad warning | **merged 2026-10-15** (`c30d3e8`; + re-drop skip, clipboard switch, §5.7 contract, readable cards); **show user** |
 | J07 | 5 | `MenuBar` + `install.sh` (`--uninstall`) + LaunchAgent plist + README | install/uninstall into a **test** label and scratch folder first (plist and app under /tmp; `launchctl bootstrap` of the test label only) | — (user chose "install screenshots first", 2026-10-13) |
 | J08 | 5 | Live install (§6 paths) + Clop cut-over (§7) | §7 verification steps | **done 2026-10-13/14 (user OK)**; reinstalled with J10 2026-10-14 |
-| J09 | 5 | `~/Customization/screenshot-cleanup` changes (§8), in that repo | cleanup tests | **done early 2026-10-13 (user OK); installed** |
-| J09b | 5 | `~/Customization/screenshot-cleanup`: OptimizedPics → `~/Documents/CloppyBk` (2026-10-14; PDFs included, same 30-day rule) | cleanup tests | reinstall: **user OK first** |
+| J09 | 5 | `screenshot-cleanup` changes (§8), in that repo | cleanup tests | **done early 2026-10-13 (user OK); installed** |
+| J09b | 5 | `screenshot-cleanup`: OptimizedPics → `~/Documents/CloppyBk` (2026-10-14; PDFs included, same 30-day rule) | cleanup tests | reinstall: **user OK first** |
 | J10 | 5 | Audit fixes (AUDIT-1: A01–A06, A09, A10; §5.1 Safety rules, §6 installer row) before J05 | failing-first tests per finding; J02/J03/J07 all pass | **merged 2026-10-14**; reinstalling the live app: **user OK first** |
 | J11 | 5 | Settings window (§5.6): monitored folders, PNG/PDF output folders, settings.json, LaunchAgent without --watch; default output ~/Documents/CloppyBk | settings tests; all suites pass | **merged 2026-10-14** (`c7867fc`); live install: **user OK first** |
 | J12 | 5 | Audit leftovers: A07 (pause: event path + survives restart), A12 (failure memory pruned); A08 in screenshot-cleanup as J09c; A11 mitigated by J10 (install.sh pairing/isolation) | failing-first tests; all suites pass | **merged 2026-10-15** (`02ce8bb`); live install: user |

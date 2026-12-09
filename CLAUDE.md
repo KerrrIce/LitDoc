@@ -17,7 +17,7 @@ Cloppy is a small macOS menu-bar app that replaces part of Clop (whose free plan
   copy next to the original (the only way PDFs are handled).
 - Clop stays installed for videos only; Cloppy takes over its image, clipboard and drop-zone work.
 
-**Renamed to LitDoc on 2026-10-18 (PLAN §0; jobs J17 + J09d)** — the repo folder stays `~/Customization/cloppy`.
+**Renamed to LitDoc on 2026-10-18 (PLAN §0; jobs J17 + J09d)** — the existing checkout folder stays in place.
 **GitHub (2026-10-21):** private repo https://github.com/KerrrIce/LitDoc, remote `origin`, `main` only. Pushing still needs the user's OK each time.
 **Status (2026-10-19):** screenshots, drop zone (PNG + PDF), settings window, three audit rounds and the rename are
 built and merged (J01–J20; audits in notes/). **LitDoc is installed live** since 2026-10-19 (LaunchAgent `com.lez.litdoc`,
@@ -75,7 +75,7 @@ user how to proceed (switch model, split the job, or let you fix it).
    keeps `isGit: false` in memory ("Create worktree requires a git repository"; `paseo reload` and
    `project create` don't fix it; `~/.paseo/projects/*.json` already say `git`). Only a daemon restart
    clears it, and that would interrupt the supervisor's own Paseo session, so ask the user first. Until
-   then, use the workaround: `git worktree add -b job/NN-… ~/Customization/cloppy-worktrees/job-NN-… main`,
+   then, use the workaround: `git worktree add -b job/NN-… path/to/worktrees/job-NN-… main`,
    then `create_workspace { isolation: "local", path: <that folder>, title }` (Paseo lists it as kind
    `worktree`). Step 5 then also needs `git worktree remove <folder>` (`archive_workspace` won't delete a
    worktree Paseo didn't create). Each such folder becomes its own Paseo project (`job-NN-…`).
@@ -112,9 +112,9 @@ End with the Report section from AGENTS.md.
 2. Build it yourself from the worktree; run every acceptance test yourself — don't trust pasted output.
 3. Side effects: nothing changed outside the repo and `/tmp/cloppy-*` — e.g. `ClopCLI pipeline list`
    unchanged, `launchctl list | grep -i cloppy` shows only the live `com.lez.cloppy` with the same pid as
-   before the job, no new files in `~/Documents/ScreenShots`, `~/Documents/CloppyBk` (was OptimizedPics), `~/Academía`,
+   before the job, no new files in `~/Documents/ScreenShots`, `~/Documents/CloppyBk` (was OptimizedPics), personal document folders,
    `~/Library/LaunchAgents` (apart from the user's own screenshots and what the live Cloppy writes for them).
-4. Visual parts (cards, drop zone): capture with `screencapture -x ~/Customization/cloppy-qc/<name>.png` and look at
+4. Visual parts (cards, drop zone): capture with `screencapture -x path/to/qc-workspace/<name>.png` and look at
    it; Cloppy's panels are hidden from screenshots by design, so check them with that turned off in a
    debug build, or ask the user to look. Show the user after Phase 2 and Phase 4 (`PLAN.md` §10).
 5. Record the verdict, commands and numbers in `JOBS.md`.
@@ -122,7 +122,7 @@ End with the Report section from AGENTS.md.
 ## Gates — ask the user before dispatching any job that
 
 - installs anything to live paths (`~/Library/Application Support`, `~/Library/LaunchAgents`, `launchctl`);
-- changes Clop's settings (the cut-over, `PLAN.md` §7) or reinstalls `~/Customization/screenshot-cleanup`;
+- changes Clop's settings (the cut-over, `PLAN.md` §7) or reinstalls `screenshot-cleanup`;
 - touches the user's real folders; pushes, or creates a GitHub repo.
 Explain exactly what will change and how to roll back.
 
@@ -132,7 +132,7 @@ Explain exactly what will change and how to roll back.
 - Ghostscript failures are silent; any PDF result must pass `notes/pdf-render-check.swift`, which was
   validated against known-bad files (broken 22–86 % ink lost per page, good ≤ 2.5 %).
 - Compare PNG results as 1:1 crops, not just file sizes (`notes/png-research.md`). Supervisor tools in
-  `~/Customization/cloppy-qc/tools/`: `cropcmp` (orig/opt crops stacked + diff stats), `pbdump` (named pasteboard dump;
+  `path/to/qc-workspace/tools/`: `cropcmp` (orig/opt crops stacked + diff stats), `pbdump` (named pasteboard dump;
   for `general` it prints only the changeCount — never read the user's clipboard contents).
 - `screencapture` fails from the Paseo session ("could not create image from display": no Screen Recording
   permission). Check panels with the app's own debug snapshot command (J03 `--debug-commands`), or ask the
@@ -144,7 +144,7 @@ Explain exactly what will change and how to roll back.
 - macOS privacy prompts (Documents, clipboard, possibly drag monitoring) will appear on the user's
   screen when the app first runs — warn the user before tests that trigger them.
 - **Never keep supervisor files in /tmp.** macOS's periodic cleanup deleted `/tmp/cloppy-qc` (tools, baselines, briefs,
-  rollback copies) and `/tmp/cloppy-fixtures` on 2026-10-17. The QC workspace is now `~/Customization/cloppy-qc/`
+  rollback copies) and `/tmp/cloppy-fixtures` on 2026-10-17. The separate QC workspace contains
   (`side-effects.sh [baseline]`, `run-suites.sh <worktree> <outdir> <suites…>` — run it under `caffeinate -i`,
-  `briefs/`); fixture backup `~/Customization/cloppy-qc-fixtures/png` (restore with `cp -Rp … /tmp/cloppy-fixtures/`).
+  `briefs/`); fixture backup `path/to/fixture-backup/png` (restore with `cp -Rp … /tmp/cloppy-fixtures/`).
   The tools cropcmp/pbdump/montage were lost with it — rebuild them there when needed.

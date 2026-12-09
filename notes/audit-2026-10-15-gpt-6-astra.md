@@ -27,12 +27,12 @@ Executed:
 zsh -n build.sh install.sh tests/*.sh
 ./install.sh --print
 ./install.sh --print --label com.lez.cloppy.audit2 \
-  --prefix '/Users/lez/Library/Application Support/Cloppy' \
+  --prefix "$HOME/Library/Application Support/Cloppy" \
   --watch /tmp/cloppy-audit2/nested/parent
 ./install.sh --print --label com.lez.cloppy.audit2 \
   --prefix /tmp/cloppy-audit2/install --watch /tmp/cloppy-audit2/nested/parent -- \
-  --watch /Users/lez/Documents/ScreenShots \
-  --cache-dir /tmp/cloppy-audit2/cache --cache-dir /Users/lez/Library/Caches/Cloppy
+  --watch ~/Documents/ScreenShots \
+  --cache-dir /tmp/cloppy-audit2/cache --cache-dir ~/Library/Caches/Cloppy
 python3 /tmp/cloppy-audit2/probe.py nested
 python3 /tmp/cloppy-audit2/probe.py fifo
 python3 /tmp/cloppy-audit2/pdf-fixtures.py
@@ -51,7 +51,7 @@ No repository test suite was executed. In particular, no J07, launchctl, install
 The UI harness's before/after process lists both contained:
 
 ```text
-12394 /Users/lez/Library/Application Support/Cloppy/Cloppy.app/Contents/MacOS/Cloppy
+12394 ~/Library/Application Support/Cloppy/Cloppy.app/Contents/MacOS/Cloppy
 unchanged True
 ```
 
@@ -76,8 +76,8 @@ An earlier sandbox `pgrep` could not obtain the process list, so this is a basel
 
 ```text
 label:          com.lez.cloppy.audit2
-app:            /Users/lez/Library/Application Support/Cloppy/Cloppy.app
-plist:          /Users/lez/Library/Application Support/Cloppy/com.lez.cloppy.audit2.plist
+app:            ~/Library/Application Support/Cloppy/Cloppy.app
+plist:          ~/Library/Application Support/Cloppy/com.lez.cloppy.audit2.plist
 ```
 
 A user/worker passing that prefix to a test uninstall would execute `rm -rf "$APP"` (`install.sh:264`) against the live app. A test install similarly removes/replaces it (`:355`) after booting out only the test label (`:351`). Pairing flags does not make their values independent of production. Neither mutation was executed.
@@ -95,9 +95,9 @@ The app processes every occurrence and retains the **last** value (`Config.swift
 
 ```text
 --watch /tmp/cloppy-audit2/nested/parent
---watch /Users/lez/Documents/ScreenShots
+--watch ~/Documents/ScreenShots
 --cache-dir /tmp/cloppy-audit2/cache
---cache-dir /Users/lez/Library/Caches/Cloppy
+--cache-dir ~/Library/Caches/Cloppy
 ```
 
 These are excerpts grouping each argument with its value; the installer prints one argument per line. A scratch-looking invocation therefore produces an app command aimed at the real watch/cache. The print operation did not access or mutate those locations. Lexical normalization (`install.sh:116–132`) also does not resolve existing symlink aliases; that variant was not tested.
@@ -341,7 +341,7 @@ Statuses refer to each original failure, with remaining limits stated explicitly
 The only repository addition is this note. `git add notes/audit-2026-10-15-gpt-6-astra.md && git diff --cached --check && git commit -m 'Audit: independent code audit (gpt-6-astra)'` stopped at staging, exit 128:
 
 ```text
-fatal: Unable to create '/Users/lez/Customization/cloppy/.git/worktrees/audit-2/index.lock': Operation not permitted
+fatal: Unable to create 'path/to/litdoc-checkout/.git/worktrees/audit-2/index.lock': Operation not permitted
 ```
 
 No commit was created and no Git escalation was requested, as instructed. The note remains untracked for the supervisor to add/commit. A direct `git diff --no-index --check /dev/null notes/audit-2026-10-15-gpt-6-astra.md` checks the new file without staging. The scratch-log search for `drag monitor started (pasteboard=drag)` returned no matches.

@@ -18,7 +18,7 @@ into a copy. A supervisor gives you **one job at a time**; do that job and nothi
 - **Stay inside the repository** you were started in. Do not edit files anywhere else.
 - **Test only on copies in a scratch folder** you create under `/tmp/cloppy-<job>/`. Never write to,
   move, or delete the user's real files. In particular do **not** touch `~/Documents/ScreenShots`,
-  `~/Documents/LitDocBk` (formerly `~/Documents/CloppyBk`, before that `OptimizedPics`), `~/Academía`, the Desktop or Downloads, except **reading** the test PDFs
+  `~/Documents/LitDocBk` (formerly `~/Documents/CloppyBk`, before that `OptimizedPics`), personal document folders, the Desktop or Downloads, except **reading** the supplied fixture PDFs
   listed in `notes/pdf-research.md` (copy them to your scratch folder first).
 - **Do not change the live system** unless the job explicitly says so: no Clop settings
   (`ClopCLI settings set`, `pipeline attach/detach`), no `launchctl`, nothing under
@@ -69,10 +69,10 @@ Report real output only. Never claim a test passed that you did not run.
 
 ## Conventions (copy the sibling projects)
 
-- `~/Customization/dmg-installer` — FSEvents folder watcher in an app bundle + LaunchAgent + `install.sh`
+- `dmg-installer` — FSEvents folder watcher in an app bundle + LaunchAgent + `install.sh`
   (`--uninstall`) + README. `dmg-watch.swift` is the reference for the watcher (wait-until-size-stable,
   `realpath` vs `/private/tmp`, rename events).
-- `~/Customization/screenshot-cleanup` — at every login trashes ScreenShots files > 30 days old and
+- `screenshot-cleanup` — at every login trashes ScreenShots files > 30 days old and
   clears Clop's backups (PLAN.md §8 extends it).
 - Installed apps live in `~/Library/Application Support/<Name>/`, logs in `~/Library/Logs/`,
   LaunchAgents `com.lez.<name>`. Log lines: ISO-8601 UTC timestamp + message.
@@ -97,7 +97,7 @@ Report real output only. Never claim a test passed that you did not run.
 - **Wait for a (re)started instance's `debug commands enabled` line before posting debug commands to it**: a pid
   exists before the observer is registered, and a command posted in between is silently lost (J07 I2 flake).
 - **Test fixtures:** the PNG fixtures live in `/tmp/cloppy-fixtures/png/` (read-only). macOS's periodic /tmp cleanup can
-  delete them; if they are missing, restore them with `cp -Rp ~/Customization/cloppy-qc-fixtures/png /tmp/cloppy-fixtures/`
+  delete them; if they are missing, restore them with `cp -Rp path/to/fixture-backup/png /tmp/cloppy-fixtures/`
   — **never** rebuild them from `~/Documents/ScreenShots` or any other user folder (J15 did; the rule above forbids even
   reading there). (2026-10-17) The fixtures are ordinary writable files (0644); tests copy them and set xattrs on the
   copies — a read-only fixture makes `xattr -w` fail silently (J17 QC, 2026-10-18).

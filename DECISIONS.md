@@ -129,7 +129,7 @@ Format: **Question** → **Decision** (job, date). *Why.* — how to change it i
     — Change: "put Pause somewhere else" / "keep the build folder name".
 
 31. **Test pictures** → the PNG fixtures (copies of a few of your screenshots, made at the start of the project) are
-    now also kept in `~/Customization/cloppy-qc-fixtures/` (read-only), because macOS's /tmp cleanup deleted them
+    now also kept in `path/to/fixture-backup/` (read-only), because macOS's /tmp cleanup deleted them
     and a worker then re-copied them from your ScreenShots folder (reading only, nothing changed — I checked).
     Workers now restore from that folder instead. — Change: tell me where you'd rather keep them, or to delete them
     when the project is done.
@@ -137,7 +137,7 @@ Format: **Question** → **Decision** (job, date). *Why.* — how to change it i
 32. **Menu-bar icon while paused (LitDoc)** → the leaf (`leaf.fill`) when running, the ⏸ circle (`pause.circle`) when
     paused, as now. *A hollow leaf would be too subtle to tell apart at menu-bar size.* — Change: say which paused
     look you prefer.
-33. **The project folder `~/Customization/cloppy`** (and a future GitHub repo name) → unchanged for now; only the
+33. **The project folder and future GitHub repo name** → unchanged for now; only the
     app is LitDoc. *Renaming the folder would break my Paseo workspace mid-project; we can rename it at the end.*
 34. **Your old log `~/Library/Logs/cloppy.log`** → kept as it is; LitDoc writes `~/Library/Logs/litdoc.log`.
 35. **How the switch-over happens** → `./install.sh` does it once, when you run it: removes the old Cloppy app and
@@ -173,7 +173,7 @@ Format: **Question** → **Decision** (job, date). *Why.* — how to change it i
 ## Hand checks waiting for the user
 
 From J06 (not yet installed — needs `./install.sh`):
-- [ ] Drop a PDF (e.g. from `~/Academía`) → card with sizes + DPI, copy in CloppyBk, ⌘V in Finder pastes the file.
+- [ ] Drop a PDF (e.g. from a scratch fixture directory) → card with sizes + DPI, copy in CloppyBk, ⌘V in Finder pastes the file.
 - [ ] Mixed PNG + PDF drop → two cards; clipboard holds the last result.
 - [ ] Re-drop a CloppyBk file → "Already optimised by Cloppy", nothing new written.
 - [ ] Settings → untick "Copy results to the clipboard" → drop something → copy + card, clipboard untouched; tick back.
@@ -188,7 +188,7 @@ From J13 + J14 (with the same Cloppy install):
 - [ ] Drag a .txt (or any non-PNG/PDF file) over the zone → it may light up for a moment, then goes dark; letting go
       elsewhere hides the zone at once; dropping it there does nothing.
 - [ ] Your log (Menu → Open log) no longer gets a "drag ignored" line for every unrelated drag.
-From J09c (needs the cleanup's `./install.sh` in `~/Customization/screenshot-cleanup`):
+From J09c (needs the cleanup's `./install.sh` in `screenshot-cleanup`):
 - [ ] Nothing to see — the next login's cleanup log should look as before.
 From J16 (after the next Cloppy install):
 - [ ] Alfred Preferences → Features → Default Results → Search Scope → + `~/Library/Application Support/Cloppy`

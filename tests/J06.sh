@@ -7,8 +7,8 @@
 # (--watch/--optimized-dir/--pdf-dir), so the REAL settings.json is never touched. The REAL
 # LitDoc (LaunchAgent com.lez.litdoc since the 2026-10-19 install) stays untouched: its pid
 # is recorded read-only at the start and verified at the end; the retired com.lez.cloppy
-# agent must stay unloaded (checked too). The four test PDFs are copied READ-ONLY out of
-# ~/Academía into the scratch folder first — the originals' sha256/size/dates are verified
+# agent must stay unloaded (checked too). The four test PDFs are copied READ-ONLY from
+# the configured fixture directory into scratch first — their sha256/size/dates are verified
 # unchanged at the end. Tests stop only the instances they started (and, in P7, the fake gs it planted).
 # Cards really appear on the user's screen while this runs (like J03/J05); nothing is ever
 # opened or shared (--debug-dry-open throughout). Drop paths are space-free copies — the
@@ -76,6 +76,13 @@ SNAP=$S/snap
 REAL_LABEL=com.lez.litdoc          # the live agent since the 2026-10-19 install
 REAL_OLD_LABEL=com.lez.cloppy      # retired with that install — must stay unloaded
 QPDF=/opt/homebrew/bin/qpdf
+PDF_FIXTURES=${LITDOC_PDF_FIXTURES:-/tmp/cloppy-fixtures/pdf}
+typeset -a ACAD ACAD_KEYS
+ACAD=("$PDF_FIXTURES/paper.pdf" "$PDF_FIXTURES/tng.pdf" "$PDF_FIXTURES/thesis.pdf" "$PDF_FIXTURES/manual.pdf")
+ACAD_KEYS=(paper tng thesis 手册2023)
+for fixture in "${ACAD[@]}"; do
+  [[ -f $fixture ]] || { print -u2 "FAIL setup — test PDF missing: $fixture (see notes/pdf-research.md)"; exit 1 }
+done
 
 PASS=0
 FAIL=0
@@ -289,16 +296,9 @@ PDFMETA="$S/pdfmeta"
 CARDPIX="$S/cardpix"
 WHITEMAKE="$S/whitemake"
 
-# The four test PDFs — READ-ONLY copies out of ~/Academía (space-free names; the manual
-# keeps its CJK characters). The originals are sha'd now and re-checked at the end.
-typeset -a ACAD ACAD_KEYS
-ACAD+=("/Users/lez/Academía/paper/manuscript.pdf");                          ACAD_KEYS+=(paper)
-ACAD+=("/Users/lez/Academía/TNG.pdf");                                       ACAD_KEYS+=(tng)
-ACAD+=("/Users/lez/Academía/Thesis/manuscript.pdf");                         ACAD_KEYS+=(thesis)
-ACAD+=("/Users/lez/Academía/graduation/国科大论文格式检测-学生操作手册 2023.pdf"); ACAD_KEYS+=(手册2023)
+# Copy the test PDFs and record the fixture hashes for the hygiene check.
 typeset -a ACAD_SHA ORIG_SHA ORIG_SIZE ORIG_BIRTH ORIG_MTIME ORIG_XATTRS
 for i in 0 1 2 3; do
-  [[ -f ${ACAD[$(( i + 1 ))]} ]] || { print "FAIL setup — test PDF missing: ${ACAD[$(( i + 1 ))]}"; exit 1 }
   cp -- "${ACAD[$(( i + 1 ))]}" "$S/src/${ACAD_KEYS[$(( i + 1 ))]}.pdf"
   ACAD_SHA+=("$(sha "${ACAD[$(( i + 1 ))]}")")
   ORIG_SHA+=("$(sha "$S/src/${ACAD_KEYS[$(( i + 1 ))]}.pdf")")
@@ -914,13 +914,13 @@ for f in "$SNAP/done/card-0.png" "$SNAP/warning/card-0.png" "$SNAP/skipped/card-
 done
 check SNAP-all $SNAP_OK "snapshots in /tmp/cloppy-J06/snap (done, warning, skipped, zone)${SNAP_DETAIL:+ —$SNAP_DETAIL}"
 
-# ~/Academía untouched: the four originals still match their starting sha256
+# The PDF fixtures are untouched: all four still match their starting sha256
 ACAD_OK=1; ACAD_DETAIL=""
 for i in 0 1 2 3; do
   now=$(sha "${ACAD[$(( i + 1 ))]}")
   [[ $now == ${ACAD_SHA[$(( i + 1 ))]} ]] || { ACAD_OK=0; ACAD_DETAIL="$ACAD_DETAIL ${ACAD_KEYS[$(( i + 1 ))]}" }
 done
-check Z-academia $ACAD_OK "~/Academía originals untouched (sha256${ACAD_DETAIL:+ changed:$ACAD_DETAIL})"
+check Z-academia $ACAD_OK "PDF fixtures untouched (sha256${ACAD_DETAIL:+ changed:$ACAD_DETAIL})"
 
 GENERAL1=$($PB --general-changecount)
 if (( GENERAL0 == GENERAL1 )); then

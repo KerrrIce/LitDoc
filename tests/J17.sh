@@ -1,5 +1,5 @@
 #!/bin/zsh
-# J17 — the rename to LitDoc (PLAN.md §0, brief ~/Customization/cloppy-qc/briefs/J17.md).
+# J17 — the rename to LitDoc (PLAN.md §0, brief path/to/qc-workspace/briefs/J17.md).
 # Scratch folder /tmp/cloppy-J17 only; the named pasteboards com.lez.cloppy.test-J17 keep
 # everything off the real clipboard (pasteboard names may stay Cloppy-spelled). Every app
 # instance runs in command-line mode with its own scratch cache/log, --debug-no-drag-monitor

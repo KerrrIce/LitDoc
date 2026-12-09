@@ -34,11 +34,11 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   the protected folders); check script `/tmp/cloppy-qc/side-effects.sh`.
 - `pi --list-models glm`: newest is still `glm-5.3` (no 5.4).
 - Paseo `create_workspace` worktree mode fails for this repo (daemon cached it as non-git before `git init`);
-  workaround: manual `git worktree add` under `~/Customization/cloppy-worktrees/` + local workspace (see `CLAUDE.md`).
+  workaround: manual `git worktree add` under `path/to/worktrees/` + local workspace (see `CLAUDE.md`).
 
 ## J00 — smoke test
 - Brief: write `pi`/`swiftc`/`pngquant`/`oxipng`/`gs` versions + an `AGENTS.md` quote into `SMOKE.md`, commit.
-- Worker: pi/zai/glm-5.3 (max), agent 5d6f7df2, worktree `~/Customization/cloppy-worktrees/job-00-smoke`
+- Worker: pi/zai/glm-5.3 (max), agent 5d6f7df2, worktree `path/to/worktrees/job-00-smoke`
 - Rounds: 1. Took ~1 min. Pi starts fine through Paseo now (no `spawn pi ENOENT`), reads `AGENTS.md`, commits
   with the repo identity.
 - QC: diff = `SMOKE.md` only; versions re-run by supervisor and identical (pi 0.87.1, Swift 6.4, pngquant 3.0.3,
@@ -49,12 +49,12 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Brief: `build.sh` (swiftc → ad-hoc signed `build/Cloppy.app`, LSUIElement), `Config` (launch args `--watch`,
   `--optimized-dir`, `--cache-dir`, `--log`, `--show-in-screenshots`, `--print-config`, `--help`), `Log`, clean
   SIGTERM/SIGINT shutdown.
-- Worker: pi/zai/glm-5.3 (max), agent 7da7e797, worktree `~/Customization/cloppy-worktrees/job-01-skeleton`
+- Worker: pi/zai/glm-5.3 (max), agent 7da7e797, worktree `path/to/worktrees/job-01-skeleton`
 - Rounds: 2. Follow-up: the log was opened without O_APPEND, so another writer's line was overwritten
   (reproduced: an external `echo >>` line lost its first half). Fixed with `open(O_WRONLY|O_APPEND|O_CREAT|O_CLOEXEC)`.
 - QC (supervisor script `/tmp/cloppy-qc/J01/qc.sh`, run twice): build rc 0, no compiler warnings; Info.plist keys ok;
   `Identifier=com.lez.cloppy`, `Signature=adhoc`, `codesign --verify --strict` 0; `--print-config` prints defaults
-  under /Users/lez and creates nothing; tilde/relative paths expanded, `--watch` realpath'd to /private/tmp;
+  under the user's home folder and creates nothing; tilde/relative paths expanded, `--watch` realpath'd to /private/tmp;
   SIGTERM → exit 0 + `stopped (signal 15)`; SIGINT → `stopped (signal 2)`; `open -n -g` → `type="UIElement"`;
   errors: missing watch folder 66, unknown arg 64 (usage on stderr), missing value 64, `--help` 0; append test
   keeps the external line intact; nothing left running; side effects none.
@@ -64,7 +64,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Brief: `PNGOptimizer` (§5.1; in-place + copy modes), `FolderWatcher` (§4) on a scratch folder, results to the
   pasteboard (`--pasteboard <name>` for tests), `--tools-dir`, `--rescan-interval`, `--debug-no-fsevents`,
   one-shot `--optimise-copy`; tests in `tests/J02.sh`. Fixtures: read-only copies in `/tmp/cloppy-fixtures/png/`.
-- Worker: pi/zai/glm-5.3 (max), agent 011ba217, worktree `~/Customization/cloppy-worktrees/job-02-png`
+- Worker: pi/zai/glm-5.3 (max), agent 011ba217, worktree `path/to/worktrees/job-02-png`
 - Rounds: 2. Follow-up (8 points): IEND-gated hand-off (a half-written file gave a spurious error), failure
   memory (missing tools → an error every rescan for 10 min), changed-during-optimisation guard, restore the
   backup if the in-place write fails, single-line log, stream restart outside the FSEvents callback +
@@ -87,7 +87,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   `--show-in-screenshots`; debug channel `--debug-commands` (distributed notification `com.lez.cloppy.debug`:
   dump / snapshot / action / hover / drag) because screenshots don't work from the Paseo session. Also errno
   text in xattr errors.
-- Worker: pi/zai/glm-5.3 (max), agent 87ea65dd, worktree `~/Customization/cloppy-worktrees/job-03-cards`
+- Worker: pi/zai/glm-5.3 (max), agent 87ea65dd, worktree `path/to/worktrees/job-03-cards`
 - Rounds: 2. Follow-up: closed cards were never freed (Card ↔ hosting view ↔ CardView retain cycle, full-size
   decoded thumbnail each). Supervisor measurement (`/tmp/cloppy-qc/J03/leak.sh`, 30 results): footprint
   8.3 → 67.5 MB (5 cards) → 284.7 MB (30 results, all hidden). After the fix (weak model→card link, ImageIO
@@ -222,7 +222,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Rounds: 2 (README claimed the copies "can always be regenerated … loses nothing" — false, originals age out too).
 - QC: `tests/cleanup-test.sh` 17/17 (re-run by supervisor); real-path DRY_RUN: would delete 32 Clop backups, nothing
   old enough to trash, Cloppy caches missing (skipped).
-- Merged `612f356` in ~/Customization/screenshot-cleanup (not pushed). **Installed by the supervisor** (`./install.sh`,
+- Merged `612f356` in screenshot-cleanup (not pushed). **Installed by the supervisor** (`./install.sh`,
   2026-10-13 05:07Z): RunAtLoad run exit 0; log `deleted 32 Clop backup(s)` + 2 `skipped … missing`; ScreenShots 53 → 53
   entries, OptimizedPics 0 → 0, Clop backups 32 → 0; no Documents prompt needed (folders read fine). Rollback:
   `git revert 612f356` + `./install.sh`, or `./install.sh --uninstall`.
@@ -288,7 +288,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - J07 round 2: uninstall removes only Cloppy.app/plist/launchd.out + rmdir if empty; guard refuses /, $HOME, ~/Library,
   ~/Documents, foreign labels (I4 under a fake HOME); README cut-over = detach ScreenShots only. Worker 60/60.
   Supervisor: `./install.sh --print` shows the real plan (app ~/Library/Application Support/Cloppy/Cloppy.app, plist
-  ~/Library/LaunchAgents/com.lez.cloppy.plist, args = binary + --watch /Users/lez/Documents/ScreenShots, log
+  ~/Library/LaunchAgents/com.lez.cloppy.plist, args = binary + --watch ~/Documents/ScreenShots, log
   ~/Library/Logs/cloppy.log); `tests/J07.sh` 60/60 (M2 pause semantics, L1 lock exit 75, I2 launchd test label:
   running, kill -9 → restarted, quit → stays quit, uninstall clean; I4; J02 75/75; J03 120/120; I3 nothing left).
 - Merged: `3473388` on 2026-10-13.
@@ -297,7 +297,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 ## J08 — real install + Clop cut-over for ScreenShots (in progress, 2026-10-13)
 - User approved: "Yes, install now"; Clop clipboard optimiser: "Switch it off" (answers PLAN §3).
 - Clop before/after saved in `/tmp/cloppy-qc/J08/` (before-pipelines.txt, before-defaults.txt, after-clop-defaults.txt).
-- `ClopCLI pipeline detach --source /Users/lez/Documents/ScreenShots --type image --all` → removed 1 pipeline.
+- `ClopCLI pipeline detach --source ~/Documents/ScreenShots --type image --all` → removed 1 pipeline.
   `ClopCLI settings set enableClipboardOptimiser false` failed (Clop not running, exit 64) → key verified in Clop's
   binary, then `defaults write com.lowtechguys.Clop enableClipboardOptimiser -bool false`. Diff = exactly that plus the
   ScreenShots removals; videoDirs still `~/Desktop`.
@@ -327,7 +327,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - Brief `/tmp/cloppy-qc/briefs/J10.md`; worker `pi/zai/glm-5.3` (max), worktree `job/10-audit-fixes`. Failing-first
   tests N1–N16 in a new tests/J10.sh; the real agent's pid must be unchanged before/after the tests.
 - Not in scope: A07, A08, A11, A12 (Low), A13 (rejected).
-- J08 note: the user allowed the Documents access; the live log shows `watching /Users/lez/Documents/ScreenShots`
+- J08 note: the user allowed the Documents access; the live log shows `watching ~/Documents/ScreenShots`
   at 13:46:06Z. Still waiting for a test screenshot.
 - J10 round 1 (6 commits `3b18208`…`41d8c67`): worker J10 77/0, J02 75/0, J03 120/0, J07 61/0; failing-first output in
   `/tmp/cloppy-J10-unfixed-final.txt` (e.g. N1 target 133,748→133,724; N4 21–23 distinct/24; N9 50,990,172-char error).
@@ -376,14 +376,14 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   reinstall carries both. Until then the live app still writes to ~/Documents/OptimizedPics.
 - J09b dispatched in parallel (disjoint repo): screenshot-cleanup default path → CloppyBk, tests for PDFs and the
   old folder no longer touched. Brief `/tmp/cloppy-qc/briefs/J09b.md`, worktree
-  `~/Customization/cloppy-worktrees/job-09b-cloppybk` (screenshot-cleanup repo). Reinstall = user's OK.
+  `path/to/worktrees/job-09b-cloppybk` (screenshot-cleanup repo). Reinstall = user's OK.
 - J09b done: `5bb419f` (cleanup.sh default → `~/Documents/CloppyBk`, `CLEANUP_CLOPPYBK` with `CLEANUP_OPTIMIZED` as alias;
   README; tests T1–T7 incl. old PDF trashed, recent PDF kept, fake-HOME proof that OptimizedPics is no longer
   touched). Supervisor: diff reviewed (rule unchanged, path only); own run 24/24 PASS; T5 real-defaults dry run
   read-only. Merged in screenshot-cleanup: `867b327`. Not reinstalled yet (user runs its install.sh).
 - The user has already renamed the folder: `~/Documents/CloppyBk` exists (holds the 09.27.48 copy),
   OptimizedPics is gone. The live Cloppy still defaults to OptimizedPics → bridge until J11: the user reinstalls
-  with `./install.sh -- --optimized-dir /Users/lez/Documents/CloppyBk` (`--print` checked).
+  with `./install.sh -- --optimized-dir ~/Documents/CloppyBk` (`--print` checked).
 
 ## Settings window — J11 planned (2026-10-14)
 - User: "I want a minimalistic gui where i can configure where the optimized files go, what folder(s) to monitor.
@@ -398,7 +398,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   `pgrep -f` for the suite's own unique `--drag-pasteboard com.lez.cloppy.test-J05-drag` (can't match other
   instances; accepted). Review → round 2: the safety-net timer ran 4×/s for the app's whole life; draggingUpdated
   re-read the drag pasteboard on main ~60 Hz while hovering.
-- Side-effect checker now lists ~/Documents/CloppyBk (re-baselined 04:25Z); ~/Academía/paper mtime change = user.
+- Side-effect checker now lists ~/Documents/CloppyBk (re-baselined 04:25Z); the paper fixture mtime change = user.
 - J05 round 2 (`91b10cd`): safety-net timer only while the zone is visible (dump `safetyTimer=`), one acceptance
   read per drag keyed by draggingSequenceNumber (dump `destReads=`, debug `drop-update <n>`); D14/D15 failing first.
   Supervisor: build zero warnings; own runs J05 84/0, J10 84/0, J02 75/0, J03 120/0; J07 60/3 = its internal J03
@@ -422,7 +422,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   README). **Found: since J05 every test instance in J02/J03/J07/J10 ran the REAL global drag monitor**
   (`drag monitor started (pasteboard=drag)` in their logs) → would show a test drop zone on the user's screen
   during a drag. AGENTS.md lessons added (`a008043`). → round 2 with all of it + the three flakes.
-- Side effects during the runs: ~/Academía (Thesis, graduation) and .DS_Store = the user. New
+- Side effects during the runs: the maintainer's document folders and .DS_Store = the user. New
   `~/Library/LaunchAgents/sh.brew.autoraise.plist` (born 16:11:55, during the supervisor's own test run, no worker
   running; AutoRaise in the Cellar since 14:37; no Pi session mentions brew/autoraise) = the user's own install.
 - J11 round 2 (`91355c3`, `e23bed0` on merge `673e5fc`): fresh add time on re-add (S13 failing first), CloppyBk
@@ -456,7 +456,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Port of Clop's adaptive DPI + full gs recipe, RenderCheck (10 %/page), publishing like PNG copies to the PDF
   output folder, own PDF queue, gs time limit 10 min, PDF card with DPI and page warning, zone accepts PDFs,
   re-drop skip (marker xattr). Tests P1–P11 on copies of the four research PDFs.
-- Note: `~/Academía/TNG.pdf` is now 4,223,333 bytes (13.12 MB in the research) → its −92 % expectation dropped.
+- Note: the `tng` fixture is now 4,223,333 bytes (13.12 MB in the research) → its −92 % expectation dropped.
   sha256 of the four originals saved to `/tmp/cloppy-qc/J06/academia-before.sha` for the side-effect check.
 - User (2026-10-14), after asking whether Cloppy puts results on the clipboard by itself: "Yes, add the switch to
   the setting window but keep the current setting as default." → PLAN §5.6 checkbox "Copy results to the
@@ -472,7 +472,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Confirmed: "Restore original should stop labelling the untouched original as an optimised file" (round-2 item 6).
 - J06 round 1 (`2ba2c9b`, `d7c173a`, `72bc2f1`): worker J06 85/0 and all suites pass (J02 76, J03 121, J05 85, J07 65,
   J10 85, J11 88); DPI exactly as the research: paper 300 (−26 %), tng 150 (−74 %, file now 4.2 MB), thesis 150
-  (−51 %), manual 100 (−65 %); known-bad warns pages 9, 33; ~/Academía sha OK (supervisor re-checked). TNG.pdf was
+  (−51 %), manual 100 (−65 %); known-bad warns pages 9, 33; private document hashes unchanged (supervisor re-checked). TNG.pdf was
   rewritten by Clop's gs 10.09 (kMDItemEncodingApplications) — explains its size. Producer can't be blanked (gs
   stamps it; Clop's output has the same) → PLAN §2 PDF metadata note. ebook15 debug recipe uses the research's
   failure-#2 variant (LeaveColorUnchanged) — plain /ebook@1.5 lost nothing.
@@ -485,7 +485,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   debug log), K1–K6, card legibility (dark caption band 58 pt, two-line PDF status, warning line) with eye-free
   contrast tests L1–L4 (band luminance 0.13–0.16 over white, limit 0.35). Failing first: J06 83/20, J11 S1+K2–K6.
   Supervisor: build zero warnings; own runs J06 103/0, J11 104/0, J05 85/0, J10 85/0, J02 76/0, J03 121/0, J07 65/0;
-  ~/Academía sha OK (graduation/.DS_Store change at 20:57 = the user's Finder); real agent 12394 untouched.
+  private document hashes unchanged (Finder updated a .DS_Store file independently); real agent 12394 untouched.
   Snapshots (`/tmp/cloppy-qc/J06/snap-r2/`, montage `/tmp/cloppy-qc/J06/montage-white.png`): all card texts
   readable over white pages and light screenshots; Settings window shows the checkbox.
 - Merged: `c30d3e8` on 2026-10-15. Live reinstall = the user (J06 + clipboard switch + contract + readable cards).
@@ -555,7 +555,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   (0444 original → same "Permission denied" text; writable original tagged) and R9 (static: no O_RDWR/O_WRONLY open
   without O_CREAT in PNGOptimizer/PDFCompressor; failing first against round 1).
   Supervisor: build zero warnings; own runs under caffeinate: J13 79/0, J12 60/0, J06 103/0, J11 104/0, J05 85/0,
-  J10 85/0, J02 76/0, J03 121/0, J07 66/0 (779 checks); real settings.json sha, agent pid 12394, ~/Academía sha
+  J10 85/0, J02 76/0, J03 121/0, J07 66/0 (779 checks); real settings.json sha, agent pid 12394, personal document folders sha
   unchanged. PLAN §5.3 render-check timeout rule; DECISIONS #26–27.
 
 ## AUDIT-3 result (2026-10-16)
@@ -605,10 +605,10 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   rule; J07's live-agent check follows the install (the user had quit Cloppy). Worker: all eleven suites pass.
   **Rule broken:** /tmp/cloppy-fixtures had been wiped and the worker re-copied the fixtures from
   ~/Documents/ScreenShots (read only; supervisor verified the originals' ctime/mtime unchanged). → fixture backup
-  `~/Customization/cloppy-qc-fixtures/png`, AGENTS rule, DECISIONS #31.
+  `path/to/fixture-backup/png`, AGENTS rule, DECISIONS #31.
 - The user paused and then quit Cloppy at 12:00 (log: `paused`, `stopped (quit)`) — they found the menu.
 - /tmp cleanup also deleted the supervisor's `/tmp/cloppy-qc` (tools, baselines, J08 Clop snapshots, J10 rollback
-  app). QC workspace moved to `~/Customization/cloppy-qc/` (side-effects.sh re-created, new baseline 05:34Z incl.
+  app). QC workspace moved to `path/to/qc-workspace/` (side-effects.sh re-created, new baseline 05:34Z incl.
   Academía and settings.json hashes; run-suites.sh). CLAUDE.md lesson added.
 - J15 QC: build zero warnings; own runs (caffeinate): J15 44/0, J14 46/0, J13 78/0, J12 59/0, J06 105/0, J11 103/0,
   J05 85/0, J10 84/0, J02 76/0, J03 121/0, J07 65/2 (= its J03 re-run's C14: general changeCount 55→57, the user
@@ -635,7 +635,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   registered the build copy and 28 deleted worktree/test paths → `lsregister -u` on the build copy (no files
   touched); `-gc` left the dead entries (harmless). Remaining source = Alfred's application cache → user: Alfred
   Preferences → Advanced → Clear Application Cache. If it persists, move the build output out of Alfred's reach.
-- Icon mock-ups (supervisor, visual work; not app code): `~/Customization/cloppy-qc/icons/` — render.swift (AppKit +
+- Icon mock-ups (supervisor, visual work; not app code): `path/to/qc-workspace/icons/` — render.swift (AppKit +
   SF Symbols), option-1…6.png (1024 px), sheet.png (256/64/32/16 on light and dark). 1 Squeeze, 2 Shrink,
   3 C monogram (recommended: most legible at 16 px), 4 Light doc, 5 Compress, 6 Drop. Waiting for the user's choice;
   then refine it and have a worker add AppIcon.icns (iconutil) to build.sh/Info.plist.
@@ -646,7 +646,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   folders, LaunchAgent, log), markers → `com.lez.litdoc.*` (old recognised), output folder → LitDocBk.
 - Supervisor: PLAN §0 rename table + J17/J09d rows; DECISIONS #32–#35 (paused icon stays pause.circle, repo folder
   unchanged, old log kept, install.sh migration rules); AGENTS: both old and new live paths untouchable; CLAUDE title.
-  Icon assets: `~/Customization/cloppy-qc/icons/AppIcon.icns` (iconset rendered natively 16…1024 by litdoc-icon.swift;
+  Icon assets: `path/to/qc-workspace/icons/AppIcon.icns` (iconset rendered natively 16…1024 by litdoc-icon.swift;
   the leaf is SF `leaf.fill` — `feather` doesn't exist on this macOS).
 - J17 (app rename + icon + migration, worktree job/17-litdoc) and J09d (cleanup defaults → LitDocBk / Caches/LitDoc,
   worktree job/09d-litdoc in screenshot-cleanup) dispatched in parallel (disjoint repos).
@@ -668,7 +668,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - J17 round 2 (`7764fa4`, `a4163e7`): real install = build → temp plist → lint → migration → LitDoc bootstrap; L10
   (swiftc shim fails the build) and L11 (unlintable plist) leave the fake old layout byte-identical with no bootout of
   com.lez.cloppy; failing first 47/2. Worker: J17 49/0, J07 65/0, J10 85/0, J16 45/0. The Mac rebooted between
-  sessions (agent pid 70312 → 815; /tmp wiped → fixtures restored from ~/Customization/cloppy-qc-fixtures).
+  sessions (agent pid 70312 → 815; /tmp wiped → fixtures restored from path/to/fixture-backup).
   Supervisor: order confirmed in install.sh (lint l.635 → migration l.650 → bootstrap l.666); own full run started.
   Follow-up noted: after the user's migration, J13/J14's alias checks point at old Cloppy live paths that no longer
   exist → small test-only job later.
@@ -693,7 +693,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 - AGENTS.md: the live install is LitDoc (same bundle id as test builds); old Cloppy paths stay off-limits.
 - Found while scoping the follow-up: not only J13/J14 — nine suites (J05, J06, J10–J16) guard `REAL_LABEL=com.lez.cloppy`,
   so since the install they watch no live agent; J03 C13 and J16 R1/R4 front-app checks only reject com.lez.cloppy.
-- J18 dispatched (brief ~/Customization/cloppy-qc/briefs/J18.md) — DECISIONS #36.
+- J18 dispatched (brief path/to/qc-workspace/briefs/J18.md) — DECISIONS #36.
 - J18 worker report: all 13 suites pass (J02 76/0 … J17 49/0); the 4 dangling old-path aliases (old cache, CloppyBk
   opt/pdf, old settings.json) are no longer refused by install.sh (targets gone) → info lines; install.sh unchanged.
   Supervisor diff review: OK (guards → com.lez.litdoc + old label must stay unloaded; straggler pgrep patterns fixed;
@@ -709,10 +709,10 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
 ## 2026-10-20 — J19 (drop zone for file promises and raw PNG/PDF data)
 
 - User (2026-10-19): Preview page / Safari PNG drags showed no zone; "I want the drop zone to appear as long as i drag a
-  pdf or png". Supervisor probe (types only, ~/Customization/cloppy-qc/tools/dragtypes): both drag a file promise
+  pdf or png". Supervisor probe (types only, path/to/qc-workspace/tools/dragtypes): both drag a file promise
   (Preview: content type com.adobe.pdf + PDF data; Safari: public.png + PNG data, public.url, webarchive) and no file
   URL. Plan in PLAN §5.5 ("Drags that carry no file"), decisions in DECISIONS #38. User: "Go" (2026-10-20).
-- J19 dispatched (brief ~/Customization/cloppy-qc/briefs/J19.md).
+- J19 dispatched (brief path/to/qc-workspace/briefs/J19.md).
 - J19 worker report: all suites pass (J19 67/0, failing first on main 31/33). Finding: NSFilePromiseReceiver
   .receivePromisedFiles raises NSInternalInconsistencyException outside a real drag session → tests prove everything
   after the receipt (helper writes into the logged received-… folder; same validation); the real Preview/Safari
@@ -734,7 +734,7 @@ Job list and acceptance criteria: `PLAN.md` §10 and §9.
   Cause found in review: PromiseReaderBox keeps the reader URL even when errorOrNil is set and receiveItem checks
   the URL first → a failed promise looks like a success; the error is never logged and the data fallback never runs.
   The promised name read during the drag was "". Why the promise itself fails is still unknown.
-- J20 dispatched (brief ~/Customization/cloppy-qc/briefs/J20.md): error wins + logged + data fallback; diagnose the
+- J20 dispatched (brief path/to/qc-workspace/briefs/J20.md): error wins + logged + data fallback; diagnose the
   real failure (panel hidden before the receive? destination URL?) with enough logging for the next hand try;
   install.sh stops a hand-started LitDoc (exact installed path, SIGTERM) before bootstrapping.
 - J20 round 1 (c673518, cb4961e, fcfacec): reader error wins (URL dropped), `promise failed: <domain> <code>` logged,

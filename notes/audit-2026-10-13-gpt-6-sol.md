@@ -2,10 +2,10 @@
 
 - **Commit audited:** `bffdbae` (`main` at the start of `job/audit-1`)
 - **Model:** GPT-6 Sol
-- **Scope read:** `AGENTS.md`, `PLAN.md` (§1, §2, §4, §5.1, §5.2, §5.4, §6, §7, §8 and test plan), `JOBS.md`, `README.md`, every `Sources/*.swift`, `build.sh`, `install.sh`, `tests/J02.sh`, `tests/J03.sh`, `tests/J07.sh` and Swift test helpers; read-only review of `/Users/lez/Customization/screenshot-cleanup/cleanup.sh` and `tests/cleanup-test.sh`. J05 drop zone, J06 PDF and deferred clipboard watching are excluded.
+- **Scope read:** `AGENTS.md`, `PLAN.md` (§1, §2, §4, §5.1, §5.2, §5.4, §6, §7, §8 and test plan), `JOBS.md`, `README.md`, every `Sources/*.swift`, `build.sh`, `install.sh`, `tests/J02.sh`, `tests/J03.sh`, `tests/J07.sh` and Swift test helpers; read-only review of `screenshot-cleanup/cleanup.sh` and `tests/cleanup-test.sh`. J05 drop zone, J06 PDF and deferred clipboard watching are excluded.
 - **Commands run:** `git status --short --branch`; `./build.sh` (first in the sandbox, then with escalated filesystem access); `mkdir -p /tmp/cloppy-audit/input /tmp/cloppy-audit/output /tmp/cloppy-audit/cache`; `cp /tmp/cloppy-fixtures/png/*.png /tmp/cloppy-audit/input/`; `./install.sh --print --label com.lez.cloppy.test`; `./install.sh --print --prefix /tmp/cloppy-audit/test-install`; `/opt/homebrew/bin/pngquant --speed 4 --quality 0-100 --skip-if-larger --force --output /tmp/cloppy-audit/q-test.png -- /tmp/cloppy-audit/input/target.png` (exit 98); the scratch `python3 -c` experiments recorded under A01 and A02. Code inspection used `cat`, `nl`, `sed`, `rg`, and `wc`; these only read files.
 - **Runtime boundary:** All inputs and outputs were scratch copies under `/tmp/cloppy-audit/`. The watcher probe used `--pasteboard com.lez.cloppy.audit1`, `--debug-no-fsevents`, a scratch watch/cache/log/optimized directory, and terminated only its own PID. No real clipboard contents were read. No install, uninstall, launchctl, cleanup script, J07 test, or live Cloppy process was run or changed. `tests/J02.sh` and `tests/J03.sh` were inspected, not run.
-- **Build environment note:** The sandboxed `./build.sh` failed on `/Users/lez/.cache/clang/ModuleCache/...: Operation not permitted` and a resulting SDK/compiler mismatch. The same command outside that sandbox completed with exit 0: `Built /Users/lez/Customization/cloppy-worktrees/audit-1/build/Cloppy.app`. This is not counted as a Cloppy defect. A sandboxed watcher probe aborted before its startup log; the escalated scratch probe ran normally.
+- **Build environment note:** The sandboxed `./build.sh` failed on `~/.cache/clang/ModuleCache/...: Operation not permitted` and a resulting SDK/compiler mismatch. The same command outside that sandbox completed with exit 0: `Built path/to/worktrees/audit-1/build/Cloppy.app`. This is not counted as a Cloppy defect. A sandboxed watcher probe aborted before its startup log; the escalated scratch probe ran normally.
 
 ## Summary
 
@@ -80,7 +80,7 @@ The first duplicate joined source files of different sizes, so one requested res
 
 **Scenario.** `./install.sh --uninstall --label com.lez.cloppy.test` would boot out the test label, then remove the production app and production cache. Conversely, `./install.sh --uninstall --prefix /tmp/cloppy-audit/test-install` would boot out production while deleting only a test app. Both are accepted option forms.
 
-**Evidence — REASONED from code, with read-only `--print` checks.** `install.sh:149-160` says `launchctl bootout "$GUI/$LABEL"` followed by `rm -rf "$APP"` and, without a test prefix, `rm -rf "$HOME/Library/Caches/Cloppy"`. `./install.sh --print --label com.lez.cloppy.test` printed `app: /Users/lez/Library/Application Support/Cloppy/Cloppy.app` and `plist: /Users/lez/Library/LaunchAgents/com.lez.cloppy.test.plist`. `./install.sh --print --prefix /tmp/cloppy-audit/test-install` printed `label: com.lez.cloppy` and the test app/plist under `/tmp/cloppy-audit/test-install`. No uninstall was run.
+**Evidence — REASONED from code, with read-only `--print` checks.** `install.sh:149-160` says `launchctl bootout "$GUI/$LABEL"` followed by `rm -rf "$APP"` and, without a test prefix, `rm -rf "$HOME/Library/Caches/Cloppy"`. `./install.sh --print --label com.lez.cloppy.test` printed `app: ~/Library/Application Support/Cloppy/Cloppy.app` and `plist: ~/Library/LaunchAgents/com.lez.cloppy.test.plist`. `./install.sh --print --prefix /tmp/cloppy-audit/test-install` printed `label: com.lez.cloppy` and the test app/plist under `/tmp/cloppy-audit/test-install`. No uninstall was run.
 
 **Suggested fix.** Require paired test overrides, and validate a single coherent target before any `launchctl` call. For uninstall, use a fixed production tuple or a fully isolated test tuple; refuse crossed combinations.
 
@@ -130,7 +130,7 @@ The first duplicate joined source files of different sizes, so one requested res
 
 **Scenario.** While cleanup runs at login, an old `ScreenShots/a.png` is found; before the loop reaches it, another process renames that old file away and writes a new `a.png`. Cleanup trashes the new file even though it is younger than 30 days. The same applies to OptimizedPics. This is a race, not an assertion that it occurs in ordinary runs.
 
-**Evidence — REASONED from code; script not run.** `/Users/lez/Customization/screenshot-cleanup/cleanup.sh:31-35` executes `find ... -Btime +30d -print0` into `out`, then invokes `$TRASH "$f"` for each stored path. `tests/cleanup-test.sh` uses a static fake tree and does not replace a selected path between those steps.
+**Evidence — REASONED from code; script not run.** `screenshot-cleanup/cleanup.sh:31-35` executes `find ... -Btime +30d -print0` into `out`, then invokes `$TRASH "$f"` for each stored path. `tests/cleanup-test.sh` uses a static fake tree and does not replace a selected path between those steps.
 
 **Suggested fix.** Recheck file type, age, and identity immediately before trashing and avoid acting if they changed. For a strong guarantee against a concurrent rename/replacement, use an operation tied to an opened file identity rather than a path string.
 
